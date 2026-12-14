@@ -1,0 +1,22 @@
+name: Engineering delivery
+description: Specify a verifiable implementation or qualification
+title: "[Engineering] "
+body:
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and dependencies
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria and evidence
+    validations:
+      required: true
+  - type: textarea
+    id: reuse
+    attributes:
+      label: RAIDER reuse, risks and FinOps impact
+    validations:
+      required: true

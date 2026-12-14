@@ -1,16 +1,25 @@
 name: CI
-
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-
+  workflow_dispatch:
 permissions:
   contents: read
-
+concurrency:
+  group: bi-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  impact:
+    uses: EagleFox31/appfactory-project-automation/.github/workflows/reusable-impact-analysis.yml@20c6b99e8dd063a1cac72a5fc2cfa38829a1b899
+    with:
+      appfactory_ref: 20c6b99e8dd063a1cac72a5fc2cfa38829a1b899
+      config_path: .github/appfactory-impact.json
+      mode: ${{ github.event_name == 'workflow_dispatch' && 'all' || 'auto' }}
   frontend:
+    needs: impact
+    if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'frontend') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -19,12 +28,31 @@ jobs:
           node-version: 24
       - run: npm install
       - run: npm run build
-
   rust:
+    needs: impact
+    if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'rust') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Check Rust formatting
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-      - name: Check native crate
-        run: cargo check --manifest-path src-tauri/Cargo.toml
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - run: cargo check --manifest-path src-tauri/Cargo.toml
+  verdict:
+    if: always()
+    needs: [impact, frontend, rust]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify required gates
+        env:
+          IMPACT: ${{ needs.impact.result }}
+          FRONTEND: ${{ needs.frontend.result }}
+          RUST: ${{ needs.rust.result }}
+          GATES: ${{ needs.impact.outputs.gates }}
+        run: |
+          test "$IMPACT" = success
+          for gate in frontend rust; do
+            if jq -e --arg gate "$gate" 'index($gate) != null' <<< "$GATES" >/dev/null; then
+              if [ "$gate" = frontend ]; then test "$FRONTEND" = success; else test "$RUST" = success; fi
+            else
+              if [ "$gate" = frontend ]; then test "$FRONTEND" = skipped; else test "$RUST" = skipped; fi
+            fi
+          done

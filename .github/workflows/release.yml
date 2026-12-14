@@ -1,0 +1,24 @@
+name: Product release
+on:
+  workflow_dispatch:
+    inputs:
+      approve_release:
+        description: Confirm reviewed product release readiness and qualification
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+jobs:
+  release:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.approve_release }}
+    uses: EagleFox31/appfactory-project-automation/.github/workflows/release-tauri-desktop.yml@2856fc410ecd4b50b7ec5a58ac32d692dcd47170
+    with:
+      product-name: Trigenys-BI
+      working-directory: .
+      node-version: "24"
+      target-branch: main
+      release-config-file: release-please-config.json
+      release-manifest-file: .release-please-manifest.json

@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "name": "Trigenys BI",
+  "stage": "design",
+  "tagline": "La puissance des données, sans la complexité.",
+  "problem": "Les analystes ont besoin de transformer et explorer leurs données sans dépendre de barrières de licence ni d'interfaces trop complexes.",
+  "scenario": "Un analyste importe des ventes, définit ses relations et calcule une marge mensuelle avant de partager un rapport reproductible.",
+  "differentiation": "La simplicité est une couche au-dessus de modèles sémantiques vérifiables, non une réduction des capacités analytiques.",
+  "architecture": "Interface Tauri React, contrats analytiques Rust, adaptateurs de sources et moteur sélectionné après qualification comparative.",
+  "limitations": "Le dépôt est en phase design : aucune parité DAX, M, PBIX ou capacité entreprise n'est encore démontrée.",
+  "capabilities": [
+    {
+      "name": "Préparation visuelle",
+      "description": "Importer, profiler et transformer les sources de données.",
+      "status": "planned"
+    },
+    {
+      "name": "Modèles DAX",
+      "description": "Qualifier la sémantique des calculs et les relations.",
+      "status": "planned"
+    },
+    {
+      "name": "Rapports interactifs",
+      "description": "Composer des indicateurs et visualisations accessibles.",
+      "status": "planned"
+    },
+    {
+      "name": "Gouvernance entreprise",
+      "description": "Contrôler les accès et qualifier la publication interne.",
+      "status": "planned"
+    }
+  ],
+  "roadmap": [
+    {
+      "name": "Foundation",
+      "exitCriteria": "Audit des licences et des moteurs candidats avec preuves reproductibles."
+    },
+    {
+      "name": "POC",
+      "exitCriteria": "Comparaison des résultats DAX sur corpus synthétique et référence autorisée."
+    },
+    {
+      "name": "MVP",
+      "exitCriteria": "Parcours import, modèle, mesure et rapport qualifié."
+    }
+  ],
+  "references": [
+    {
+      "name": "VetroBI",
+      "url": "https://github.com/ludoviciphilip/VetroBI",
+      "relevance": "Candidat pour la préparation et la modélisation."
+    },
+    {
+      "name": "DashCraft",
+      "url": "https://github.com/Jxck-S/dashcraft",
+      "relevance": "Candidat pour les formats et expressions Microsoft."
+    },
+    {
+      "name": "MetricCraft",
+      "url": "https://github.com/UCSLabs/metriccraft",
+      "relevance": "Candidat pour les tests différentiels DAX."
+    },
+    {
+      "name": "AppFactory",
+      "url": "https://github.com/Trigenys/appfactory",
+      "relevance": "Contrats mutualisés de livraison et qualité."
+    }
+  ],
+  "requiredHeadings": [
+    "Vision",
+    "Architecture",
+    "Roadmap",
+    "Engineering",
+    "Limites"
+  ],
+  "requiredTerms": [
+    "DAX",
+    "Power Query",
+    "PBIX",
+    "RAIDER",
+    "FinOps"
+  ],
+  "requiredFiles": [
+    "docs/FOUNDATION.md"
+  ],
+  "presentation": {
+    "variant": "centered",
+    "headline": "La puissance des données, sans la complexité.",
+    "summary": "Une plateforme décisionnelle indépendante, pensée pour rendre l'analyse avancée accessible sans sacrifier la rigueur des calculs ni la maîtrise des données.",
+    "badges": [
+      {
+        "label": "Stage",
+        "value": "Design",
+        "color": "orange",
+        "href": "#maturite"
+      },
+      {
+        "label": "Desktop",
+        "value": "Rust + Tauri",
+        "color": "263238",
+        "href": "#architecture"
+      },
+      {
+        "label": "Governance",
+        "value": "RAIDER",
+        "color": "6d28d9",
+        "href": "#engineering"
+      },
+      {
+        "label": "Delivery",
+        "value": "AppFactory",
+        "color": "0969da",
+        "href": "#engineering"
+      }
+    ],
+    "navigation": [
+      {
+        "label": "Vision",
+        "href": "#vision"
+      },
+      {
+        "label": "Architecture",
+        "href": "#architecture"
+      },
+      {
+        "label": "Roadmap",
+        "href": "#roadmap"
+      },
+      {
+        "label": "Engineering",
+        "href": "#engineering"
+      },
+      {
+        "label": "Limites",
+        "href": "#limites"
+      }
+    ]
+  }
+}
