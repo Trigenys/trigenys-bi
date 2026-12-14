@@ -81,7 +81,8 @@
     "FinOps"
   ],
   "requiredFiles": [
-    "docs/FOUNDATION.md"
+    "docs/FOUNDATION.md",
+    "docs/brand/logo.svg"
   ],
   "presentation": {
     "variant": "centered",

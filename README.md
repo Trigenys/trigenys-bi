@@ -19,6 +19,10 @@
 ---
 <!-- appfactory:hero:end -->
 
+<p align="center">
+  <img src="docs/brand/logo.svg" alt="Trigenys BI logo" width="148" />
+</p>
+
 ## Vision
 
 Transformer des données en décisions, sans imposer à chaque analyste une maîtrise du code. Trigenys BI vise une alternative indépendante aux outils décisionnels traditionnels : une expérience accessible, avec les fonctions avancées disponibles progressivement et non verrouillées par l'interface.
