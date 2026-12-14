@@ -1,0 +1,60 @@
+name: DashCraft compatibility qualification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - integrations/dashcraft/**
+      - .github/workflows/dashcraft-qualification.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dashcraft-qualification-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  adapter:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test integrations/dashcraft/inspect.test.mjs
+  upstream-smoke:
+    needs: adapter
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Jxck-S/dashcraft
+          ref: 31343b2f366d665f43a0658191df960ab87eee75
+          path: .upstream/dashcraft
+          persist-credentials: false
+      - name: Verify pinned source and notices
+        working-directory: .upstream/dashcraft
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "31343b2f366d665f43a0658191df960ab87eee75"
+          test -f LICENSE-MIT
+          test -f LICENSE-APACHE
+          test -f THIRD_PARTY_NOTICES.md
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .upstream/dashcraft -> target
+          shared-key: dashcraft-31343b2
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build existing DashCraft CLI
+        working-directory: .upstream/dashcraft
+        run: cargo build --locked -p dashcraft-cli
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Inspect synthetic Acme PBIP via adapter
+        run: node integrations/dashcraft/smoke.mjs .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters/AcmeOutfitters.pbip
