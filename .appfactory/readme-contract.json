@@ -81,7 +81,8 @@
     "FinOps"
   ],
   "requiredFiles": [
-    "docs/FOUNDATION.md"
+    "docs/FOUNDATION.md",
+    "docs/brand/logo.svg"
   ],
   "presentation": {
     "variant": "centered",
@@ -134,6 +135,11 @@
         "label": "Limites",
         "href": "#limites"
       }
-    ]
+    ],
+    "logo": {
+      "src": "docs/brand/logo.svg",
+      "alt": "Trigenys BI logo",
+      "width": 148
+    }
   }
 }

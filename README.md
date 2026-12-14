@@ -1,6 +1,8 @@
 <!-- appfactory:hero:start -->
 <div align="center">
 
+<p><img src="docs/brand/logo.svg" alt="Trigenys BI logo" width="148" /></p>
+
 # Trigenys BI
 
 ### La puissance des données, sans la complexité.
