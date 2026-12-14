@@ -1,0 +1,41 @@
+app-id: dev.vetrobi.app
+runtime: org.gnome.Platform
+runtime-version: '47'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node22
+command: vetrobi
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=network
+  - --filesystem=home
+modules:
+  - name: vetrobi
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node22/bin
+    build-commands:
+      - corepack enable
+      - pnpm install --frozen-lockfile
+      - pnpm tauri build --bundles deb
+      - install -Dm755 src-tauri/target/release/vetrobi /app/bin/vetrobi
+      - install -Dm644 src-tauri/icons/128x128.png /app/share/icons/hicolor/128x128/apps/dev.vetrobi.app.png
+      - install -Dm644 src-tauri/icons/icon.png /app/share/icons/hicolor/512x512/apps/dev.vetrobi.app.png
+      # v0.13 Frente C: associação de arquivos (.pbip/.pbix/.insight) — o
+      # mesmo .desktop (com o fix de Exec=%f, ver
+      # packaging/linux/dev.vetrobi.app.desktop.hbs) e os tipos MIME
+      # próprios do VetroBI (packaging/linux/dev.vetrobi.app-mime.xml) do
+      # .deb, exportados pelo próprio flatpak-builder (ele roda
+      # update-desktop-database/update-mime-database no finish, sem
+      # precisar de nada extra aqui).
+      - install -Dm644 packaging/linux/dev.vetrobi.app-mime.xml /app/share/mime/packages/dev.vetrobi.app.xml
+      - sed 's/{{exec}}/vetrobi/g; s/{{icon}}/dev.vetrobi.app/g; s/{{name}}/VetroBI/g; s/{{categories}}/Development;/g; s/{{mime_type}}/application\/x-vetrobi-insight;application\/x-vetrobi-pbip;application\/x-vetrobi-pbix;/g' packaging/linux/dev.vetrobi.app.desktop.hbs | grep -v '{{#if' | grep -v '{{/if}}' > /tmp/dev.vetrobi.app.desktop
+      - install -Dm644 /tmp/dev.vetrobi.app.desktop /app/share/applications/dev.vetrobi.app.desktop
+    sources:
+      - type: git
+        url: https://github.com/ludoviciphilip/VetroBI.git
+        tag: v0.13.0

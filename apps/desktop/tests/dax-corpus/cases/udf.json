@@ -1,0 +1,48 @@
+{
+  "model": "vendas",
+  "category": "udf",
+  "cases": [
+    {
+      "id": "udf.scalar.margem",
+      "expr": "Margem(100, 60)",
+      "expected": 0.4,
+      "source": "Margem(receita: SCALAR VAL, custo: SCALAR VAL) => DIVIDE(receita - custo, receita)",
+      "notes": "UDF escalar simples: DIVIDE(100-60, 100) = 40/100 = 0.4, derivado à mão (nenhuma dependência do modelo)."
+    },
+    {
+      "id": "udf.val.literal_unaffected_by_calculate",
+      "expr": "TotalFiltradoVAL([Total Vendas])",
+      "expected": 1135,
+      "source": "learn.microsoft.com/dax/best-practices/dax-user-defined-functions (tabela VAL/EXPR); TotalFiltradoVAL(m: SCALAR VAL) => CALCULATE(m, d_Produto[Categoria] = \"Informatica\")",
+      "notes": "VAL: 'm' é avaliado UMA VEZ no contexto do chamador (irrestrito) ANTES do CALCULATE do corpo rodar -- vira o literal 1135 (soma de Valor em models/vendas.json: 25+80+36+150+50+160+60+20+300+80+24+150=1135). Como 'm' já é um valor constante (VAR), o CALCULATE interno não tem nada a reavaliar: resultado = 1135, IGUAL ao total irrestrito (prova que o filtro do CALCULATE não afetou um VAL já resolvido)."
+    },
+    {
+      "id": "udf.expr.affected_by_calculate",
+      "expr": "TotalFiltradoEXPR([Total Vendas])",
+      "expected": 920,
+      "source": "learn.microsoft.com/dax/best-practices/dax-user-defined-functions (tabela VAL/EXPR); TotalFiltradoEXPR(m: SCALAR EXPR) => CALCULATE(m, d_Produto[Categoria] = \"Informatica\")",
+      "notes": "EXPR: '[Total Vendas]' é substituído SEM AVALIAR dentro do corpo (macro), então o CALCULATE do corpo filtra a medida de verdade antes dela rodar. Vendas de produtos Informatica (ProdutoID 3 Mouse ou 4 Teclado) em models/vendas.json: linha2(Prod3,80)+linha4(Prod4,150)+linha6(Prod3,160)+linha9(Prod4,300)+linha10(Prod3,80)+linha12(Prod4,150) = 80+150+160+300+80+150 = 920. Contraste direto com udf.val.literal_unaffected_by_calculate (mesmo argumento, resultado diferente) prova a semântica VAL vs EXPR."
+    },
+    {
+      "id": "udf.table_param.countrows",
+      "expr": "ContarLinhas(d_Produto)",
+      "expected": 4,
+      "source": "ContarLinhas(t: TABLE) => COUNTROWS(t)",
+      "notes": "Parâmetro TABLE: 't' é substituído pela tabela 'd_Produto' (4 linhas: Caneta, Caderno, Mouse, Teclado em models/vendas.json), contado por COUNTROWS dentro do corpo da UDF. Esperado = 4, contagem direta das linhas do modelo."
+    },
+    {
+      "id": "udf.call_chain.udf_calling_udf",
+      "expr": "Quadruplo(3)",
+      "expected": 12,
+      "source": "Dobro(x: SCALAR VAL) => x * 2; Quadruplo(x: SCALAR VAL) => Dobro(Dobro(x))",
+      "notes": "UDF chamando UDF (não recursiva: Quadruplo chama Dobro duas vezes, Dobro não chama a si mesma). Dobro(3)=6; Dobro(6)=12. Derivado à mão (aritmética simples), sem depender do motor."
+    },
+    {
+      "id": "udf.recursion.direct_self_call_errors",
+      "expr": "Loop(1)",
+      "expected": { "error": true },
+      "source": "docs/V013.md Frente B: 'recursão bloqueada com erro claro' (requisito do contrato, não da documentação pública do DAX, que não define UDFs recursivas)",
+      "notes": "Loop(x: SCALAR VAL) => Loop(x) + 1 chama a si mesma diretamente. O motor detecta pelo grafo de chamadas estático das definições (dax::udf) e recusa com erro, em vez de recursão infinita/estouro de pilha. Esperado: erro, não um número."
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  v0.13 Frente C: tipos MIME próprios do VetroBI para o shared-mime-info do
+  freedesktop.org (packaging/linux/dev.vetrobi.app-mime.xml) — ver
+  docs/V013.md §C. O Power BI é Windows-only e nunca registrou tipos MIME
+  no Linux, então .pbip/.pbix/.insight não têm um MIME padrão do sistema:
+  definimos os nossos (application/x-vetrobi-*), com glob por extensão.
+
+  Instalado em /usr/share/mime/packages/ pelos pacotes .deb/.rpm/AppImage
+  (ver tauri.conf.json `bundle.linux.*.files` e packaging/flatpak). Quem
+  instala o pacote precisa rodar `update-mime-database` depois (os
+  pacotes .deb/.rpm fazem isso no postinst/trigger; o AUR via
+  `vetrobi-bin.install`) — nunca execute isso na máquina de quem só está
+  gerando os arquivos de empacotamento.
+-->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-vetrobi-insight">
+    <comment>Projeto VetroBI</comment>
+    <comment xml:lang="en">VetroBI project</comment>
+    <comment xml:lang="pt-BR">Projeto VetroBI</comment>
+    <icon name="dev.vetrobi.app"/>
+    <glob pattern="*.insight"/>
+  </mime-type>
+  <mime-type type="application/x-vetrobi-pbip">
+    <comment>Power BI project (.pbip)</comment>
+    <comment xml:lang="en">Power BI project (.pbip)</comment>
+    <comment xml:lang="pt-BR">Projeto Power BI (.pbip)</comment>
+    <icon name="dev.vetrobi.app"/>
+    <glob pattern="*.pbip"/>
+  </mime-type>
+  <mime-type type="application/x-vetrobi-pbix">
+    <comment>Power BI report (.pbix)</comment>
+    <comment xml:lang="en">Power BI report (.pbix)</comment>
+    <comment xml:lang="pt-BR">Relatório Power BI (.pbix)</comment>
+    <icon name="dev.vetrobi.app"/>
+    <glob pattern="*.pbix"/>
+  </mime-type>
+</mime-info>

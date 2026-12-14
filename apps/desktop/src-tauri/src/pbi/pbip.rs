@@ -1,0 +1,1668 @@
+use crate::engine::DuckDbStore;
+use crate::pbi::{
+    m_loader, map_pbi_visual_type, parse_legacy_report_json, parse_tmsl_model_json, split_query_ref,
+    tmdl, PbiCondFormatRuleMeta, PbiCondFormatStopMeta, PbiConditionalFormatMeta, PbiFilterMeta,
+    PbiPageMeta, PbiPowerQueryScript, PbiProjectSummary, PbiVisualMeta,
+};
+use serde_json::Value as JsonValue;
+use std::fs;
+use std::path::{Path, PathBuf};
+use walkdir::WalkDir;
+
+pub fn open_pbip_project(input_path: &Path, db: Option<&DuckDbStore>) -> Result<PbiProjectSummary, String> {
+    let pbip_file = resolve_pbip_file(input_path)?;
+    let root_dir = pbip_file
+        .parent()
+        .ok_or_else(|| "Diretório pai do .pbip inválido".to_string())?;
+    let project_name = pbip_file
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Projeto Power BI")
+        .to_string();
+
+    let pbip_raw = fs::read_to_string(&pbip_file)
+        .map_err(|e| format!("Erro ao ler '{}': {}", pbip_file.display(), e))?;
+    let pbip_json: JsonValue = serde_json::from_str(&pbip_raw).unwrap_or(JsonValue::Null);
+
+    let (report_dir, semantic_dir) = discover_pbip_folders(root_dir, &project_name, &pbip_json);
+
+    let mut tables = Vec::new();
+    let mut relationships = Vec::new();
+    let mut pages = Vec::new();
+    let mut power_query_scripts = Vec::new();
+    let mut warnings = Vec::new();
+    let mut roles = Vec::new();
+    let mut functions = Vec::new();
+
+    if let Some(sem_dir) = &semantic_dir {
+        let def_dir = sem_dir.join("definition");
+        let tables_dir = def_dir.join("tables");
+        if tables_dir.is_dir() {
+            for entry in WalkDir::new(&tables_dir).max_depth(2).into_iter().flatten() {
+                if entry.path().extension().and_then(|s| s.to_str()) == Some("tmdl") {
+                    if let Ok(content) = fs::read_to_string(entry.path()) {
+                        match tmdl::parse_table_tmdl(&content) {
+                            Ok(tbl) => {
+                                for p in &tbl.partitions {
+                                    if p.source_type.eq_ignore_ascii_case("m")
+                                        && !p.expression.is_empty()
+                                    {
+                                        power_query_scripts.push(PbiPowerQueryScript {
+                                            name: tbl.name.clone(),
+                                            script: p.expression.clone(),
+                                        });
+                                    }
+                                }
+                                if !tbl.name.starts_with("DateTableTemplate_")
+                                    && !tbl.name.starts_with("LocalDateTable_")
+                                {
+                                    tables.push(tbl);
+                                }
+                            }
+                            Err(err) => warnings.push(format!(
+                                "TMDL '{}': {}",
+                                entry.path().file_name().and_then(|s| s.to_str()).unwrap_or(""),
+                                err
+                            )),
+                        }
+                    }
+                }
+            }
+            let rels_file = def_dir.join("relationships.tmdl");
+            if rels_file.is_file() {
+                if let Ok(rel_content) = fs::read_to_string(&rels_file) {
+                    relationships = tmdl::parse_relationships_tmdl(&rel_content)
+                        .into_iter()
+                        .filter(|r| {
+                            !r.from_table.starts_with("LocalDateTable_")
+                                && !r.to_table.starts_with("LocalDateTable_")
+                                && !r.from_table.starts_with("DateTableTemplate_")
+                                && !r.to_table.starts_with("DateTableTemplate_")
+                        })
+                        .collect();
+                }
+            }
+            // v0.12 Frente A2 (RLS): standard Power BI TMDL, `definition/roles/*.tmdl`.
+            let roles_dir = def_dir.join("roles");
+            if roles_dir.is_dir() {
+                for entry in WalkDir::new(&roles_dir).max_depth(1).into_iter().flatten() {
+                    if entry.path().extension().and_then(|s| s.to_str()) == Some("tmdl") {
+                        if let Ok(content) = fs::read_to_string(entry.path()) {
+                            match tmdl::parse_role_tmdl(&content) {
+                                Some(role) => roles.push(role),
+                                None => warnings.push(format!(
+                                    "TMDL de papel '{}' sem declaração 'role'.",
+                                    entry.path().file_name().and_then(|s| s.to_str()).unwrap_or("")
+                                )),
+                            }
+                        }
+                    }
+                }
+            }
+            // v0.13 Frente B: UDF library TMDL round-trip.
+            let functions_file = def_dir.join("functions.tmdl");
+            if functions_file.is_file() {
+                if let Ok(content) = fs::read_to_string(&functions_file) {
+                    functions = tmdl::parse_functions_tmdl(&content);
+                }
+            }
+        } else {
+            let model_bim = sem_dir.join("model.bim");
+            if model_bim.is_file() {
+                let bim_raw = fs::read_to_string(&model_bim)
+                    .map_err(|e| format!("Erro ao ler model.bim: {}", e))?;
+                let (t, r) = parse_tmsl_model_json(&bim_raw)?;
+                tables = t;
+                relationships = r;
+            } else {
+                warnings.push("Pasta SemanticModel encontrada sem definition/tables/*.tmdl ou model.bim.".to_string());
+            }
+        }
+    } else {
+        warnings.push("Pasta .SemanticModel não encontrada ao lado do arquivo .pbip.".to_string());
+    }
+
+    if let Some(rep_dir) = &report_dir {
+        let pbir_pages_dir = rep_dir.join("definition").join("pages");
+        if pbir_pages_dir.is_dir() {
+            pages = parse_pbir_pages(&pbir_pages_dir);
+        } else {
+            let legacy_report = rep_dir.join("report.json");
+            if legacy_report.is_file() {
+                let raw = fs::read_to_string(&legacy_report)
+                    .map_err(|e| format!("Erro ao ler report.json: {}", e))?;
+                pages = parse_legacy_report_json(&raw)?;
+            } else {
+                warnings.push("Pasta .Report encontrada sem definition/pages ou report.json.".to_string());
+            }
+        }
+    } else {
+        warnings.push("Pasta .Report não encontrada ao lado do arquivo .pbip.".to_string());
+    }
+
+    let loaded_tables = if let Some(store) = db {
+        m_loader::materialize_pbip_tables(&tables, root_dir, store, &mut warnings)
+    } else {
+        Vec::new()
+    };
+
+    Ok(PbiProjectSummary {
+        source_type: "pbip".to_string(),
+        project_name,
+        root_path: root_dir.to_string_lossy().to_string(),
+        tables,
+        relationships,
+        pages,
+        power_query_scripts,
+        loaded_tables,
+        warnings,
+        roles,
+        functions,
+    })
+}
+
+fn resolve_pbip_file(path: &Path) -> Result<PathBuf, String> {
+    if path.is_file() {
+        return Ok(path.to_path_buf());
+    }
+    if path.is_dir() {
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|s| s.to_str()) == Some("pbip") {
+                    return Ok(p);
+                }
+            }
+        }
+    }
+    Err(format!("Nenhum arquivo .pbip encontrado em '{}'", path.display()))
+}
+
+fn discover_pbip_folders(
+    root_dir: &Path,
+    project_name: &str,
+    pbip_json: &JsonValue,
+) -> (Option<PathBuf>, Option<PathBuf>) {
+    let mut report_dir = None;
+    let mut semantic_dir = None;
+
+    if let Some(artifacts) = pbip_json.get("artifacts").and_then(|v| v.as_array()) {
+        for art in artifacts {
+            if let Some(rp) = art.get("report").and_then(|r| r.get("path")).and_then(|v| v.as_str()) {
+                let cand = root_dir.join(rp);
+                if cand.is_dir() {
+                    report_dir = Some(cand);
+                }
+            }
+            if let Some(sp) = art
+                .get("semanticModel")
+                .and_then(|r| r.get("path"))
+                .and_then(|v| v.as_str())
+            {
+                let cand = root_dir.join(sp);
+                if cand.is_dir() {
+                    semantic_dir = Some(cand);
+                }
+            }
+        }
+    }
+
+    if report_dir.is_none() {
+        let default_rep = root_dir.join(format!("{}.Report", project_name));
+        if default_rep.is_dir() {
+            report_dir = Some(default_rep);
+        }
+    }
+    if semantic_dir.is_none() {
+        let default_sem = root_dir.join(format!("{}.SemanticModel", project_name));
+        if default_sem.is_dir() {
+            semantic_dir = Some(default_sem);
+        } else {
+            let legacy_dataset = root_dir.join(format!("{}.Dataset", project_name));
+            if legacy_dataset.is_dir() {
+                semantic_dir = Some(legacy_dataset);
+            }
+        }
+    }
+
+    // Fallback: scan directory for *.Report / *.SemanticModel / *.Dataset
+    if report_dir.is_none() || semantic_dir.is_none() {
+        if let Ok(entries) = fs::read_dir(root_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if !p.is_dir() {
+                    continue;
+                }
+                let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                if report_dir.is_none() && name.ends_with(".Report") {
+                    report_dir = Some(p);
+                } else if semantic_dir.is_none()
+                    && (name.ends_with(".SemanticModel") || name.ends_with(".Dataset"))
+                {
+                    semantic_dir = Some(p);
+                }
+            }
+        }
+    }
+
+    (report_dir, semantic_dir)
+}
+
+fn parse_pbir_pages(pages_dir: &Path) -> Vec<PbiPageMeta> {
+    let mut pages = Vec::new();
+    let Ok(entries) = fs::read_dir(pages_dir) else {
+        return pages;
+    };
+
+    let mut page_dirs: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    page_dirs.sort();
+
+    for pdir in page_dirs {
+        let page_json_path = pdir.join("page.json");
+        if !page_json_path.is_file() {
+            continue;
+        }
+        let Ok(raw) = fs::read_to_string(&page_json_path) else {
+            continue;
+        };
+        let Ok(pj) = serde_json::from_str::<JsonValue>(&raw) else {
+            continue;
+        };
+
+        let id = pj
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                pdir.file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("page")
+                    .to_string()
+            });
+        let name = pj
+            .get("displayName")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&id)
+            .to_string();
+        let width = pj.get("width").and_then(|v| v.as_f64()).unwrap_or(1280.0);
+        let height = pj.get("height").and_then(|v| v.as_f64()).unwrap_or(720.0);
+        let page_filters = extract_pbir_filters(&pj);
+
+        let mut visuals = Vec::new();
+        let visuals_dir = pdir.join("visuals");
+        if visuals_dir.is_dir() {
+            if let Ok(v_entries) = fs::read_dir(&visuals_dir) {
+                let mut v_dirs: Vec<PathBuf> = v_entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.is_dir())
+                    .collect();
+                v_dirs.sort();
+
+                for (v_idx, vdir) in v_dirs.into_iter().enumerate() {
+                    let vj_path = vdir.join("visual.json");
+                    if let Ok(vraw) = fs::read_to_string(&vj_path) {
+                        if let Ok(vj) = serde_json::from_str::<JsonValue>(&vraw) {
+                            if let Some(vmeta) = parse_pbir_visual_json(&vj, &id, v_idx) {
+                                visuals.push(vmeta);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        pages.push(PbiPageMeta {
+            id,
+            name,
+            width,
+            height,
+            visuals,
+            filters: page_filters,
+        });
+    }
+
+    pages
+}
+
+fn parse_pbir_visual_json(vj: &JsonValue, page_id: &str, v_idx: usize) -> Option<PbiVisualMeta> {
+    let visual_obj = vj.get("visual")?;
+    let orig_type = visual_obj
+        .get("visualType")
+        .and_then(|v| v.as_str())
+        .unwrap_or("clusteredColumnChart")
+        .to_string();
+
+    let orig_lower = orig_type.to_lowercase();
+    if matches!(
+        orig_lower.as_str(),
+        "shape" | "image" | "basicshape"
+    ) {
+        return None;
+    }
+
+    let mut mapped_type = map_pbi_visual_type(&orig_type).to_string();
+
+    let pos = vj.get("position");
+    let x = pos.and_then(|p| p.get("x")).and_then(|v| v.as_f64()).unwrap_or(20.0);
+    let y = pos.and_then(|p| p.get("y")).and_then(|v| v.as_f64()).unwrap_or(20.0);
+    let w = pos.and_then(|p| p.get("width")).and_then(|v| v.as_f64()).unwrap_or(320.0);
+    let h = pos.and_then(|p| p.get("height")).and_then(|v| v.as_f64()).unwrap_or(240.0);
+
+    let mut table_hint: Option<String> = None;
+    let mut category_field: Option<String> = None;
+    let mut legend_field: Option<String> = None;
+    let mut value_fields = Vec::new();
+    let mut drill_fields: Vec<String> = Vec::new();
+    let mut legend_drill_fields: Vec<String> = Vec::new();
+
+    if let Some(qstate) = visual_obj
+        .get("query")
+        .and_then(|q| q.get("queryState"))
+        .and_then(|s| s.as_object())
+    {
+        for (role, role_obj) in qstate {
+            let role_l = role.to_lowercase();
+            let Some(projs) = role_obj.get("projections").and_then(|p| p.as_array()) else {
+                continue;
+            };
+            for proj in projs {
+                let qref = proj.get("queryRef").and_then(|v| v.as_str());
+                let extracted = if qref.is_some_and(|q| q.contains(".Variation.Date Hierarchy.")) {
+                    qref.map(normalize_pbir_query_ref)
+                } else if let Some(field) = proj.get("field") {
+                    extract_pbir_field_entity_prop(field)
+                        .or_else(|| qref.map(normalize_pbir_query_ref))
+                } else {
+                    qref.map(normalize_pbir_query_ref)
+                };
+
+                let Some((tbl, fld)) = extracted else {
+                    continue;
+                };
+
+                if let Some(ref t) = tbl {
+                    let is_measure_host = t.eq_ignore_ascii_case("medidas") || t.eq_ignore_ascii_case("measures");
+                    if table_hint.is_none() || (!is_measure_host && table_hint.as_deref().is_some_and(|cur| cur.eq_ignore_ascii_case("medidas"))) {
+                        table_hint = Some(t.clone());
+                    }
+                }
+
+                let is_slicer = mapped_type == "slicer";
+                if role_l == "category"
+                    || role_l == "rows"
+                    || role_l == "x"
+                    || (is_slicer && role_l == "values")
+                {
+                    let qualified = match &tbl {
+                        Some(t) if !t.eq_ignore_ascii_case("medidas") => format!("{}.{}", t, fld),
+                        _ => fld,
+                    };
+                    if category_field.is_none() {
+                        category_field = Some(qualified);
+                    } else if !is_slicer && !drill_fields.contains(&qualified) {
+                        // v0.10 Frente G: projeções seguintes = hierarquia de drill / linhas da matriz.
+                        drill_fields.push(qualified);
+                    }
+                } else if role_l == "series" || role_l == "columns" || role_l == "legend" {
+                    let qualified = match &tbl {
+                        Some(t) if !t.eq_ignore_ascii_case("medidas") => format!("{}.{}", t, fld),
+                        _ => fld,
+                    };
+                    if legend_field.is_none() {
+                        legend_field = Some(qualified);
+                    } else if mapped_type == "matrix" && !legend_drill_fields.contains(&qualified) {
+                        // v0.11 Rodada 2 (Frente I): projeções seguintes = níveis extras das colunas da matriz.
+                        legend_drill_fields.push(qualified);
+                    }
+                } else if role_l == "y"
+                    || role_l == "y2"
+                    || role_l == "values"
+                    || role_l == "size"
+                    || role_l == "data"
+                {
+                    value_fields.push(fld);
+                }
+            }
+        }
+    }
+
+    if mapped_type == "card" && value_fields.len() > 1 {
+        mapped_type = "multi-card".to_string();
+    }
+
+    let column_count = extract_pbir_column_count(visual_obj);
+    let slicer_mode = match orig_lower.as_str() {
+        "advancedslicervisual" => Some("tiles".to_string()),
+        "slicer" => Some("dropdown".to_string()),
+        _ => None,
+    };
+    let (action_type, action_target) = if mapped_type == "action-button" {
+        extract_pbir_action_link(visual_obj)
+    } else {
+        (None, None)
+    };
+    let text_content = if mapped_type == "textbox" {
+        extract_pbir_textbox_text(visual_obj)
+    } else {
+        None
+    };
+    let filters = extract_pbir_filters(vj);
+    let (sort_field, sort_order) =
+        extract_pbir_sort_definition(visual_obj, category_field.as_deref(), &value_fields);
+    let conditional_formats = extract_pbir_conditional_formats(visual_obj, category_field.as_deref(), &value_fields);
+    let slicer_self_filter = if mapped_type == "slicer" {
+        extract_pbir_slicer_self_filter(visual_obj)
+    } else {
+        PbirSlicerSelfFilter::default()
+    };
+    let slicer_show_search = if mapped_type == "slicer" {
+        extract_pbir_slicer_show_search(visual_obj)
+    } else {
+        None
+    };
+    // v0.12 Rodada 4 (Frente H): subtotal/total liga-desliga por nível (round-trip
+    // com `pbip_writer::write_pbip_project`, que grava nos mesmos objetos).
+    // Reconstrói a mesma lista de campos usada por `matrixRowFields`/
+    // `matrixColumnFields` (TS: `drillConfigFromPbiMeta`) para casar o
+    // `selector.metadata` de cada entrada por nível com seu índice.
+    let row_field_list: Vec<String> = category_field.iter().cloned().chain(drill_fields.iter().cloned()).collect();
+    let col_field_list: Vec<String> = legend_field.iter().cloned().chain(legend_drill_fields.iter().cloned()).collect();
+    let matrix_subtotals = extract_pbir_matrix_subtotals(visual_obj, &row_field_list, &col_field_list);
+    let matrix_totals = extract_pbir_matrix_totals(visual_obj);
+
+    let id = vj
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{}_v{}", page_id, v_idx + 1));
+    let mut title = extract_pbir_visual_title(visual_obj)
+        .or_else(|| value_fields.first().cloned())
+        .or_else(|| category_field.clone())
+        .unwrap_or_else(|| format!("Visual {}", v_idx + 1));
+
+    if mapped_type == "action-button" {
+        title = match action_type.as_deref() {
+            Some("back") => "Voltar".to_string(),
+            Some("page-navigation") => "Navegar".to_string(),
+            _ => "Botão".to_string(),
+        };
+    } else if mapped_type == "textbox" {
+        if let Some(ref txt) = text_content {
+            let first_line = txt.lines().next().unwrap_or("Texto").trim();
+            if !first_line.is_empty() {
+                title = first_line.chars().take(48).collect();
+            }
+        }
+    }
+
+    Some(PbiVisualMeta {
+        id,
+        visual_type: mapped_type,
+        original_visual_type: orig_type,
+        title,
+        x,
+        y,
+        w,
+        h,
+        table_hint,
+        category_field,
+        legend_field,
+        value_fields,
+        drill_fields,
+        legend_drill_fields,
+        column_count,
+        slicer_mode,
+        action_type,
+        action_target,
+        text_content,
+        filters,
+        sort_field,
+        sort_order,
+        conditional_formats,
+        slicer_between_start: slicer_self_filter.between_start,
+        slicer_between_end: slicer_self_filter.between_end,
+        slicer_relative_anchor: slicer_self_filter.relative_anchor,
+        slicer_relative_count: slicer_self_filter.relative_count,
+        slicer_relative_unit: slicer_self_filter.relative_unit,
+        slicer_relative_include_today: slicer_self_filter.relative_include_today,
+        slicer_show_search,
+        background_color: extract_pbir_container_color(visual_obj, vj, "background"),
+        border_color: extract_pbir_container_color(visual_obj, vj, "border"),
+        matrix_row_subtotals_enabled: matrix_subtotals.row_subtotals_enabled,
+        matrix_column_subtotals_enabled: matrix_subtotals.column_subtotals_enabled,
+        matrix_row_subtotals_per_level: matrix_subtotals.row_per_level,
+        matrix_column_subtotals_per_level: matrix_subtotals.column_per_level,
+        matrix_row_subtotals_position: matrix_subtotals.row_position,
+        matrix_subtotal_label: matrix_subtotals.label,
+        matrix_row_totals: matrix_totals.0,
+        matrix_column_totals: matrix_totals.1,
+    })
+}
+
+/// Reads the first entry of PBIR `visual.query.sortDefinition.sort` into a
+/// VetroBI (sortField, sortOrder) pair. Column fields that match the visual's
+/// category keep its (possibly table-qualified) name; measures stay bare.
+fn extract_pbir_sort_definition(
+    visual_obj: &JsonValue,
+    category_field: Option<&str>,
+    value_fields: &[String],
+) -> (Option<String>, Option<String>) {
+    let Some(first) = visual_obj
+        .get("query")
+        .and_then(|q| q.get("sortDefinition"))
+        .and_then(|sd| sd.get("sort"))
+        .and_then(|s| s.as_array())
+        .and_then(|a| a.first())
+    else {
+        return (None, None);
+    };
+    let order = first
+        .get("direction")
+        .and_then(|d| d.as_str())
+        .map(|d| if d.eq_ignore_ascii_case("descending") { "desc" } else { "asc" }.to_string());
+    let is_measure = first.get("field").and_then(|f| f.get("Measure")).is_some();
+    let field = first.get("field").and_then(extract_pbir_field_entity_prop).map(|(tbl, prop)| {
+        let bare_cat = category_field.map(|c| c.rsplit('.').next().unwrap_or(c));
+        if is_measure || value_fields.iter().any(|v| v.eq_ignore_ascii_case(&prop)) {
+            prop
+        } else if bare_cat.is_some_and(|c| c.eq_ignore_ascii_case(&prop)) {
+            category_field.unwrap_or(&prop).to_string()
+        } else {
+            match tbl {
+                Some(t) if !t.eq_ignore_ascii_case("medidas") => format!("{}.{}", t, prop),
+                _ => prop,
+            }
+        }
+    });
+    (field, order)
+}
+
+fn strip_pbir_literal(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.starts_with('\'') && trimmed.ends_with('\'') && trimmed.len() >= 2 {
+        return trimmed[1..trimmed.len() - 1].replace("''", "'");
+    }
+    if let Some(stripped) = trimmed.strip_suffix('L').or_else(|| trimmed.strip_suffix('D')) {
+        if stripped.chars().all(|c| c.is_ascii_digit() || c == '-' || c == '.') {
+            return stripped.to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
+fn extract_pbir_visual_title(visual_obj: &JsonValue) -> Option<String> {
+    let titles = visual_obj
+        .get("visualContainerObjects")
+        .and_then(|o| o.get("title"))
+        .and_then(|v| v.as_array())?;
+    for item in titles {
+        if let Some(raw) = item
+            .get("properties")
+            .and_then(|p| p.get("text"))
+            .and_then(|t| t.get("expr"))
+            .and_then(|e| e.get("Literal"))
+            .and_then(|l| l.get("Value"))
+            .and_then(|v| v.as_str())
+        {
+            let clean = strip_pbir_literal(raw);
+            if !clean.is_empty() {
+                return Some(clean);
+            }
+        }
+    }
+    None
+}
+
+/// Formatação condicional (v0.10 Frente B): lê `objects.values` (card de
+/// formatação por coluna de tabela/matriz) e `objects.dataPoint` (gráficos),
+/// mapeando `backColor`/`fontColor` com `FillRule` (`linearGradient2`/`3`)
+/// ou `Conditional` (regras, primeira que casa vence) e `dataBars`. Formatos
+/// não reconhecidos (ex.: medida-como-cor, ícones por `Conditional` em
+/// `icon.value`) são ignorados com segurança — ver relatório da Frente B.
+fn extract_pbir_conditional_formats(
+    visual_obj: &JsonValue,
+    category_field: Option<&str>,
+    value_fields: &[String],
+) -> Vec<PbiConditionalFormatMeta> {
+    let mut out = Vec::new();
+    let objects = match visual_obj.get("objects").and_then(|o| o.as_object()) {
+        Some(o) => o,
+        None => return out,
+    };
+
+    let default_field = value_fields
+        .first()
+        .cloned()
+        .or_else(|| category_field.map(str::to_string));
+
+    for card_name in ["values", "dataPoint"] {
+        let Some(entries) = objects.get(card_name).and_then(|v| v.as_array()) else {
+            continue;
+        };
+        for entry in entries {
+            let apply_to = entry
+                .get("selector")
+                .and_then(|s| s.get("metadata"))
+                .and_then(|m| m.as_str())
+                .map(|m| normalize_pbir_query_ref(m).1)
+                .or_else(|| default_field.clone());
+            let Some(apply_to) = apply_to else { continue };
+            let Some(props) = entry.get("properties").and_then(|p| p.as_object()) else {
+                continue;
+            };
+
+            if let Some(color_prop) = props.get("backColor") {
+                if let Some(cf) = parse_pbir_color_property(color_prop, "background", &apply_to) {
+                    out.push(cf);
+                }
+            }
+            if let Some(color_prop) = props.get("fontColor") {
+                if let Some(cf) = parse_pbir_color_property(color_prop, "fontColor", &apply_to) {
+                    out.push(cf);
+                }
+            }
+            if let Some(data_bars) = props.get("dataBars") {
+                if let Some(cf) = parse_pbir_data_bars(data_bars, &apply_to) {
+                    out.push(cf);
+                }
+            }
+            if let Some(icon_prop) = props.get("icon") {
+                if let Some(cf) = parse_pbir_icon_conditional(icon_prop, &apply_to) {
+                    out.push(cf);
+                }
+            }
+        }
+    }
+
+    out
+}
+
+/// Lê o literal de cor de um nó PBIR (`solid.color.expr.Literal.Value`),
+/// devolvendo o hex sem aspas (ex.: `"'#FF0000'"` -> `"#FF0000"`).
+fn extract_pbir_solid_color_literal(node: &JsonValue) -> Option<String> {
+    let raw = node
+        .get("solid")
+        .and_then(|s| s.get("color"))
+        .and_then(|c| c.get("expr"))
+        .and_then(|e| e.get("Literal"))
+        .and_then(|l| l.get("Value"))
+        .and_then(|v| v.as_str())?;
+    let clean = strip_pbir_literal(raw);
+    if clean.is_empty() {
+        None
+    } else {
+        Some(clean)
+    }
+}
+
+fn extract_pbir_number_literal(node: &JsonValue) -> Option<f64> {
+    let raw = node.get("Literal").and_then(|l| l.get("Value")).and_then(|v| v.as_str())?;
+    strip_pbir_literal(raw).parse::<f64>().ok()
+}
+
+/// `backColor`/`fontColor` pode ser cor fixa (não é condicional — ignorado),
+/// `FillRule` (gradiente) ou `Conditional` (regras).
+fn parse_pbir_color_property(node: &JsonValue, target: &str, apply_to: &str) -> Option<PbiConditionalFormatMeta> {
+    let expr = node.get("solid").and_then(|s| s.get("color")).and_then(|c| c.get("expr"))?;
+
+    if let Some(fill_rule) = expr.get("FillRule") {
+        return parse_pbir_fill_rule(fill_rule, target, apply_to);
+    }
+    if let Some(conditional) = expr.get("Conditional") {
+        return parse_pbir_conditional_cases(conditional, target, apply_to);
+    }
+    // Literal simples (cor fixa, sem variação por valor): não é formatação
+    // condicional, então é ignorado aqui com segurança.
+    None
+}
+
+fn parse_pbir_stop(node: &JsonValue) -> Option<PbiCondFormatStopMeta> {
+    let color = node
+        .get("color")
+        .and_then(|c| c.get("expr"))
+        .and_then(|e| e.get("Literal"))
+        .and_then(|l| l.get("Value"))
+        .and_then(|v| v.as_str())
+        .map(strip_pbir_literal)?;
+    let value = node.get("value").and_then(extract_pbir_number_literal);
+    let kind = if value.is_some() { "number".to_string() } else { "lowest".to_string() };
+    Some(PbiCondFormatStopMeta { kind, value, color })
+}
+
+fn parse_pbir_fill_rule(fill_rule: &JsonValue, target: &str, apply_to: &str) -> Option<PbiConditionalFormatMeta> {
+    if let Some(g2) = fill_rule.get("linearGradient2") {
+        let mut min = parse_pbir_stop(g2.get("min")?)?;
+        let mut max = parse_pbir_stop(g2.get("max")?)?;
+        if min.value.is_none() {
+            min.kind = "lowest".to_string();
+        }
+        if max.value.is_none() {
+            max.kind = "highest".to_string();
+        }
+        return Some(PbiConditionalFormatMeta {
+            target: target.to_string(),
+            apply_to: apply_to.to_string(),
+            mode: "gradient".to_string(),
+            rules: Vec::new(),
+            gradient_min: Some(min),
+            gradient_mid: None,
+            gradient_max: Some(max),
+            data_bar_positive: None,
+            data_bar_negative: None,
+            icon_set: None,
+        });
+    }
+    if let Some(g3) = fill_rule.get("linearGradient3") {
+        let mut min = parse_pbir_stop(g3.get("min")?)?;
+        let mid = parse_pbir_stop(g3.get("mid")?)?;
+        let mut max = parse_pbir_stop(g3.get("max")?)?;
+        if min.value.is_none() {
+            min.kind = "lowest".to_string();
+        }
+        if max.value.is_none() {
+            max.kind = "highest".to_string();
+        }
+        return Some(PbiConditionalFormatMeta {
+            target: target.to_string(),
+            apply_to: apply_to.to_string(),
+            mode: "gradient".to_string(),
+            rules: Vec::new(),
+            gradient_min: Some(min),
+            gradient_mid: Some(mid),
+            gradient_max: Some(max),
+            data_bar_positive: None,
+            data_bar_negative: None,
+            icon_set: None,
+        });
+    }
+    // Outras formas de FillRule (ex.: linearGradient com apenas uma parada,
+    // ou formas específicas de outra versão do schema) não são reconhecidas.
+    None
+}
+
+/// `ComparisonKind`: 0=Equal, 1=GreaterThan, 2=GreaterThanOrEqual,
+/// 3=LessThan, 4=LessThanOrEqual — conferido contra o schema oficial
+/// (`QueryComparisonKind` em
+/// developer.microsoft.com/json-schemas/fabric/item/report/definition/semanticQuery/1.4.0/schema.json).
+/// A Rodada 1 tinha 3 e 4 trocados (3=LessThanOrEqual, 4=LessThan); corrigido
+/// na Frente H — ver `test_comparison_kind_matches_pbir_schema`. Cases são
+/// avaliados na ordem; a primeira que casa vence, como no motor
+/// (`src/engine/conditionalFormat.ts`).
+fn comparison_kind_to_operator(kind: i64) -> Option<&'static str> {
+    match kind {
+        0 => Some("=="),
+        1 => Some(">"),
+        2 => Some(">="),
+        3 => Some("<"),
+        4 => Some("<="),
+        _ => None,
+    }
+}
+
+/// Inverso de `comparison_kind_to_operator`, usado pelo exportador para
+/// regravar `Conditional.Cases` no PBIR a partir de `ConditionalFormatRule`.
+pub fn operator_to_comparison_kind(op: &str) -> Option<i64> {
+    match op {
+        "==" => Some(0),
+        ">" => Some(1),
+        ">=" => Some(2),
+        "<" => Some(3),
+        "<=" => Some(4),
+        _ => None, // "between" não tem ComparisonKind único no PBIR (ver pbip_writer).
+    }
+}
+
+fn parse_pbir_conditional_cases(conditional: &JsonValue, target: &str, apply_to: &str) -> Option<PbiConditionalFormatMeta> {
+    let cases = conditional.get("Cases").and_then(|c| c.as_array())?;
+    let mut rules = Vec::new();
+    for case in cases {
+        let comparison = case.get("Condition").and_then(|c| c.get("Comparison"))?;
+        let kind = comparison.get("ComparisonKind").and_then(|k| k.as_i64())?;
+        let operator = comparison_kind_to_operator(kind)?;
+        let threshold = comparison
+            .get("Right")
+            .and_then(extract_pbir_number_literal)?;
+        let color = case
+            .get("Value")
+            .and_then(|v| v.get("Literal"))
+            .and_then(|l| l.get("Value"))
+            .and_then(|v| v.as_str())
+            .map(strip_pbir_literal)?;
+        rules.push(PbiCondFormatRuleMeta {
+            operator: operator.to_string(),
+            value: threshold,
+            value2: None,
+            color,
+        });
+    }
+    if rules.is_empty() {
+        return None;
+    }
+    Some(PbiConditionalFormatMeta {
+        target: target.to_string(),
+        apply_to: apply_to.to_string(),
+        mode: "rules".to_string(),
+        rules,
+        gradient_min: None,
+        gradient_mid: None,
+        gradient_max: None,
+        data_bar_positive: None,
+        data_bar_negative: None,
+        icon_set: None,
+    })
+}
+
+fn parse_pbir_data_bars(node: &JsonValue, apply_to: &str) -> Option<PbiConditionalFormatMeta> {
+    let positive = node.get("positiveColor").and_then(extract_pbir_solid_color_literal);
+    let negative = node.get("negativeColor").and_then(extract_pbir_solid_color_literal);
+    if positive.is_none() && negative.is_none() {
+        return None;
+    }
+    Some(PbiConditionalFormatMeta {
+        target: "dataBar".to_string(),
+        apply_to: apply_to.to_string(),
+        mode: "rules".to_string(),
+        rules: Vec::new(),
+        gradient_min: None,
+        gradient_mid: None,
+        gradient_max: None,
+        data_bar_positive: positive,
+        data_bar_negative: negative,
+        icon_set: None,
+    })
+}
+
+/// Infere o conjunto de ícones (`'arrows' | 'traffic' | 'flags'`) a partir
+/// do nome literal do ícone PBIR (ex.: `'ArrowsIcon0'`, `'TrafficIcon2'`,
+/// `'FlagsIcon1'`). O VetroBI escreve esses nomes no exportador
+/// (`pbip_writer::icon_literal_for_rule`); nomes reais do Power BI Desktop
+/// (ex.: `'SymbolMedium'`) não identificam o conjunto de forma confiável —
+/// nesse caso cai no padrão `'arrows'`.
+fn icon_set_from_literal(name: &str) -> &'static str {
+    let lower = name.to_lowercase();
+    if lower.contains("traffic") || lower.contains("circle") {
+        "traffic"
+    } else if lower.contains("flag") {
+        "flags"
+    } else {
+        "arrows"
+    }
+}
+
+/// Ícones por `Conditional` (v0.10 Frente H): `properties.icon.value.expr.Conditional`,
+/// com `Cases` no mesmo formato de `parse_pbir_conditional_cases`, mas o
+/// `Value.Literal.Value` de cada caso é o nome do ícone (string), não uma
+/// cor. O conjunto de ícones é inferido do primeiro nome reconhecido (ver
+/// `icon_set_from_literal`); a cor de cada regra fica vazia (o motor usa a
+/// cor padrão do conjunto por posição — `ICON_SETS` em
+/// `src/engine/conditionalFormat.ts`).
+fn parse_pbir_icon_conditional(icon_node: &JsonValue, apply_to: &str) -> Option<PbiConditionalFormatMeta> {
+    let conditional = icon_node.get("value").and_then(|v| v.get("expr")).and_then(|e| e.get("Conditional"))?;
+    let cases = conditional.get("Cases").and_then(|c| c.as_array())?;
+    let mut rules = Vec::new();
+    let mut icon_set: Option<&'static str> = None;
+    for case in cases {
+        let comparison = case.get("Condition").and_then(|c| c.get("Comparison"))?;
+        let kind = comparison.get("ComparisonKind").and_then(|k| k.as_i64())?;
+        let operator = comparison_kind_to_operator(kind)?;
+        let threshold = comparison.get("Right").and_then(extract_pbir_number_literal)?;
+        let icon_name = case
+            .get("Value")
+            .and_then(|v| v.get("Literal"))
+            .and_then(|l| l.get("Value"))
+            .and_then(|v| v.as_str())
+            .map(strip_pbir_literal)
+            .unwrap_or_default();
+        if icon_set.is_none() && !icon_name.is_empty() {
+            icon_set = Some(icon_set_from_literal(&icon_name));
+        }
+        rules.push(PbiCondFormatRuleMeta {
+            operator: operator.to_string(),
+            value: threshold,
+            value2: None,
+            color: String::new(),
+        });
+    }
+    if rules.is_empty() {
+        return None;
+    }
+    Some(PbiConditionalFormatMeta {
+        target: "icon".to_string(),
+        apply_to: apply_to.to_string(),
+        mode: "rules".to_string(),
+        rules,
+        gradient_min: None,
+        gradient_mid: None,
+        gradient_max: None,
+        data_bar_positive: None,
+        data_bar_negative: None,
+        icon_set: Some(icon_set.unwrap_or("arrows").to_string()),
+    })
+}
+
+/// Self-filter do segmentador (`objects.general.properties.filter`), onde o
+/// Power BI guarda a seleção padrão/intervalo do segmentador (ver
+/// "Slicer Default Selected Values" na documentação PBIR). A Frente H lê
+/// `Between` (modo `'between'`) e `DateSpan`/`DateAdd` (modo `'relative-date'`)
+/// aqui para fechar o round-trip; a caixa de busca (`showSearch`) é lida à
+/// parte em `extract_pbir_slicer_show_search`.
+#[derive(Default)]
+struct PbirSlicerSelfFilter {
+    between_start: Option<String>,
+    between_end: Option<String>,
+    relative_anchor: Option<String>,
+    relative_count: Option<f64>,
+    relative_unit: Option<String>,
+    relative_include_today: Option<bool>,
+}
+
+fn strip_literal_any(node: &JsonValue) -> Option<String> {
+    let raw = node.get("Literal").and_then(|l| l.get("Value")).and_then(|v| v.as_str())?;
+    Some(strip_pbir_literal(raw))
+}
+
+fn extract_pbir_slicer_self_filter(visual_obj: &JsonValue) -> PbirSlicerSelfFilter {
+    let condition = visual_obj
+        .get("objects")
+        .and_then(|o| o.get("general"))
+        .and_then(|g| g.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|e| e.get("properties"))
+        .and_then(|p| p.get("filter"))
+        .and_then(|f| f.get("filter"))
+        .and_then(|f| f.get("Where"))
+        .and_then(|w| w.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|w0| w0.get("Condition"));
+    let Some(condition) = condition else {
+        return PbirSlicerSelfFilter::default();
+    };
+    if let Some(between) = condition.get("Between") {
+        let start = between.get("LowerBound").and_then(strip_literal_any);
+        let end = between.get("UpperBound").and_then(strip_literal_any);
+        return PbirSlicerSelfFilter { between_start: start, between_end: end, ..Default::default() };
+    }
+    if let Some(date_span) = condition.get("DateSpan") {
+        let anchor = date_span.get("anchor").and_then(|v| v.as_str()).map(str::to_string);
+        let count = date_span.get("count").and_then(|v| v.as_f64());
+        let unit = date_span.get("unit").and_then(|v| v.as_str()).map(str::to_string);
+        let include_today = date_span.get("includeToday").and_then(|v| v.as_bool());
+        return PbirSlicerSelfFilter {
+            relative_anchor: anchor,
+            relative_count: count,
+            relative_unit: unit,
+            relative_include_today: include_today,
+            ..Default::default()
+        };
+    }
+    PbirSlicerSelfFilter::default()
+}
+
+/// v0.12 Rodada 4 (Frente H): `objects.subTotals` do `pivotTable` — lido de
+/// `visual.json` igual é gravado por `pbip_writer::build_pbir_matrix_subtotal_objects`.
+/// Esquema confirmado contra a documentação oficial do "Total and Subtotal
+/// API" (`learn.microsoft.com/power-bi/developer/visuals/total-subtotal-api`:
+/// `rowSubtotals`/`rowSubtotalsPerLevel`/`columnSubtotals`/`columnSubtotalsPerLevel`/
+/// `levelSubtotalEnabled`/`rowSubtotalsType` no objeto `subTotals`) e contra
+/// exemplos reais de tema/relatório PBIR (`rowSubtotalsPosition`,
+/// `rowSubtotalsLabel`) levantados para esta frente — ver relatório.
+/// Entrada 0 = propriedades gerais; entradas seguintes (com `selector.metadata`
+/// = campo qualificado) = `levelSubtotalEnabled: false` por nível desligado.
+#[derive(Default)]
+struct PbirMatrixSubtotals {
+    row_subtotals_enabled: Option<bool>,
+    column_subtotals_enabled: Option<bool>,
+    row_per_level: Vec<bool>,
+    column_per_level: Vec<bool>,
+    row_position: Option<String>,
+    label: Option<String>,
+}
+
+fn extract_pbir_bool_literal(node: &JsonValue) -> Option<bool> {
+    let raw = node.get("expr").and_then(|e| e.get("Literal")).and_then(|l| l.get("Value")).and_then(|v| v.as_str())?;
+    Some(strip_pbir_literal(raw).eq_ignore_ascii_case("true"))
+}
+
+fn extract_pbir_string_literal(node: &JsonValue) -> Option<String> {
+    let raw = node.get("expr").and_then(|e| e.get("Literal")).and_then(|l| l.get("Value")).and_then(|v| v.as_str())?;
+    let clean = strip_pbir_literal(raw);
+    if clean.is_empty() { None } else { Some(clean) }
+}
+
+fn extract_pbir_matrix_subtotals(visual_obj: &JsonValue, row_fields: &[String], col_fields: &[String]) -> PbirMatrixSubtotals {
+    let mut out = PbirMatrixSubtotals::default();
+    let Some(entries) = visual_obj.get("objects").and_then(|o| o.get("subTotals")).and_then(|v| v.as_array()) else {
+        return out;
+    };
+    out.row_per_level = vec![true; row_fields.len()];
+    out.column_per_level = vec![true; col_fields.len()];
+    for entry in entries {
+        let Some(props) = entry.get("properties").and_then(|p| p.as_object()) else { continue };
+        let selector = entry.get("selector").and_then(|s| s.get("metadata")).and_then(|v| v.as_str());
+        if let Some(field) = selector {
+            // Entrada por nível: `levelSubtotalEnabled: false` desliga aquele campo
+            // (linha OU coluna — procura nos dois, o campo só existe num dos lados).
+            let enabled = props.get("levelSubtotalEnabled").and_then(extract_pbir_bool_literal).unwrap_or(true);
+            let (tbl, bare) = normalize_pbir_query_ref(field);
+            let matches = |f: &str| f.eq_ignore_ascii_case(field) || f.eq_ignore_ascii_case(&bare) || tbl.as_deref().is_some_and(|t| f.eq_ignore_ascii_case(&format!("{}.{}", t, bare)));
+            if let Some(i) = row_fields.iter().position(|f| matches(f)) {
+                out.row_per_level[i] = enabled;
+            } else if let Some(i) = col_fields.iter().position(|f| matches(f)) {
+                out.column_per_level[i] = enabled;
+            }
+            continue;
+        }
+        if let Some(v) = props.get("rowSubtotals").and_then(extract_pbir_bool_literal) {
+            out.row_subtotals_enabled = Some(v);
+        }
+        if let Some(v) = props.get("columnSubtotals").and_then(extract_pbir_bool_literal) {
+            out.column_subtotals_enabled = Some(v);
+        }
+        if let Some(v) = props.get("rowSubtotalsPosition").and_then(extract_pbir_string_literal) {
+            out.row_position = Some(v);
+        }
+        if let Some(v) = props.get("rowSubtotalsLabel").and_then(extract_pbir_string_literal) {
+            out.label = Some(v);
+        }
+    }
+    out
+}
+
+/// `objects.total` (card "Totais" do Power BI Desktop): `rowTotals`/`columnTotals`
+/// — nomes de propriedade conforme pedidos no contrato desta frente
+/// (`docs/V012.md` Rodada 4); não confirmados 1:1 contra o schema oficial (que
+/// documenta só um `totals` booleano único em exemplos de tema), então o
+/// round-trip é fechado pelo PRÓPRIO escritor desta frente — ver relatório.
+fn extract_pbir_matrix_totals(visual_obj: &JsonValue) -> (Option<bool>, Option<bool>) {
+    let Some(entry) = visual_obj
+        .get("objects")
+        .and_then(|o| o.get("total"))
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+    else {
+        return (None, None);
+    };
+    let Some(props) = entry.get("properties").and_then(|p| p.as_object()) else {
+        return (None, None);
+    };
+    (
+        props.get("rowTotals").and_then(extract_pbir_bool_literal),
+        props.get("columnTotals").and_then(extract_pbir_bool_literal),
+    )
+}
+
+/// Caixa de busca do segmentador: `objects.searchBox[0].properties.show`.
+/// Nome de objeto/propriedade por convenção (o card de formatação do
+/// segmentador nativo inclui `searchBox` segundo a referência PBIR
+/// consultada), não confirmado contra o schema oficial — documentado no
+/// relatório da Frente H. O round-trip funciona porque o exportador grava
+/// no mesmo lugar.
+fn extract_pbir_slicer_show_search(visual_obj: &JsonValue) -> Option<bool> {
+    let raw = visual_obj
+        .get("objects")
+        .and_then(|o| o.get("searchBox"))
+        .and_then(|arr| arr.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|e| e.get("properties"))
+        .and_then(|p| p.get("show"))
+        .and_then(|s| s.get("expr"))
+        .and_then(|e| e.get("Literal"))
+        .and_then(|l| l.get("Value"))
+        .and_then(|v| v.as_str())?;
+    Some(strip_pbir_literal(raw).eq_ignore_ascii_case("true"))
+}
+
+/// Cor de fundo/borda do visual: `visual.visualContainerObjects.<card>[0].properties.color`
+/// (card = `"background"` ou `"border"`), espelhando o que o exportador
+/// grava em `save_pbip_project` (Frente H).
+fn extract_pbir_container_color(visual_obj: &JsonValue, _vj: &JsonValue, card: &str) -> Option<String> {
+    visual_obj
+        .get("visualContainerObjects")
+        .and_then(|o| o.get(card))
+        .and_then(|arr| arr.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|e| e.get("properties"))
+        .and_then(|p| p.get("color"))
+        .and_then(extract_pbir_solid_color_literal)
+}
+
+fn extract_pbir_column_count(visual_obj: &JsonValue) -> Option<u32> {
+    let layouts = visual_obj
+        .get("objects")
+        .and_then(|o| o.get("layout"))
+        .and_then(|v| v.as_array())?;
+    for lay in layouts {
+        if let Some(raw) = lay
+            .get("properties")
+            .and_then(|p| p.get("columnCount"))
+            .and_then(|c| c.get("expr"))
+            .and_then(|e| e.get("Literal"))
+            .and_then(|l| l.get("Value"))
+            .and_then(|v| v.as_str())
+        {
+            if let Ok(parsed) = strip_pbir_literal(raw).parse::<u32>() {
+                if parsed > 0 {
+                    return Some(parsed);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn extract_pbir_action_link(visual_obj: &JsonValue) -> (Option<String>, Option<String>) {
+    let Some(links) = visual_obj
+        .get("visualContainerObjects")
+        .and_then(|o| o.get("visualLink"))
+        .and_then(|v| v.as_array())
+    else {
+        return (None, None);
+    };
+
+    let mut action_type = None;
+    let mut action_target = None;
+
+    for link in links {
+        let Some(props) = link.get("properties") else {
+            continue;
+        };
+        if let Some(raw_type) = props
+            .get("type")
+            .and_then(|t| t.get("expr"))
+            .and_then(|e| e.get("Literal"))
+            .and_then(|l| l.get("Value"))
+            .and_then(|v| v.as_str())
+        {
+            let clean = strip_pbir_literal(raw_type).to_lowercase();
+            action_type = Some(match clean.as_str() {
+                "back" => "back".to_string(),
+                "pagenavigation" | "page-navigation" => "page-navigation".to_string(),
+                other => other.to_string(),
+            });
+        }
+        if let Some(raw_target) = props
+            .get("navigationSection")
+            .and_then(|t| t.get("expr"))
+            .and_then(|e| e.get("Literal"))
+            .and_then(|l| l.get("Value"))
+            .and_then(|v| v.as_str())
+        {
+            let clean = strip_pbir_literal(raw_target);
+            if !clean.is_empty() {
+                action_target = Some(clean);
+            }
+        }
+    }
+
+    (action_type, action_target)
+}
+
+fn extract_pbir_textbox_text(visual_obj: &JsonValue) -> Option<String> {
+    let general = visual_obj
+        .get("objects")
+        .and_then(|o| o.get("general"))
+        .and_then(|v| v.as_array())?;
+    let mut lines = Vec::new();
+    for item in general {
+        let Some(paragraphs) = item
+            .get("properties")
+            .and_then(|p| p.get("paragraphs"))
+            .and_then(|p| p.as_array())
+        else {
+            continue;
+        };
+        for para in paragraphs {
+            let mut para_text = String::new();
+            if let Some(runs) = para.get("textRuns").and_then(|r| r.as_array()) {
+                for run in runs {
+                    if let Some(val) = run.get("value").and_then(|v| v.as_str()) {
+                        para_text.push_str(val);
+                    }
+                }
+            }
+            if !para_text.is_empty() {
+                lines.push(para_text);
+            }
+        }
+    }
+    if lines.is_empty() {
+        None
+    } else {
+        Some(lines.join("\n"))
+    }
+}
+
+fn extract_pbir_filters(container: &JsonValue) -> Vec<PbiFilterMeta> {
+    let mut out = Vec::new();
+    let Some(filters) = container
+        .get("filterConfig")
+        .and_then(|fc| fc.get("filters"))
+        .and_then(|f| f.as_array())
+    else {
+        return out;
+    };
+
+    for f in filters {
+        let Some((Some(table), column)) = f.get("field").and_then(extract_pbir_field_entity_prop)
+        else {
+            continue;
+        };
+        let Some(where_arr) = f
+            .get("filter")
+            .and_then(|flt| flt.get("Where"))
+            .and_then(|w| w.as_array())
+        else {
+            continue;
+        };
+        let mut values = Vec::new();
+        for clause in where_arr {
+            let Some(cond) = clause.get("Condition") else {
+                continue;
+            };
+            if let Some(in_vals) = cond
+                .get("In")
+                .and_then(|i| i.get("Values"))
+                .and_then(|v| v.as_array())
+            {
+                for row in in_vals {
+                    let Some(tuple) = row.as_array() else {
+                        continue;
+                    };
+                    if let Some(lit) = tuple
+                        .first()
+                        .and_then(|cell| cell.get("Literal"))
+                        .and_then(|l| l.get("Value"))
+                        .and_then(|v| v.as_str())
+                    {
+                        values.push(strip_pbir_literal(lit));
+                    }
+                }
+            } else if let Some(cmp) = cond.get("Comparison") {
+                if cmp.get("ComparisonKind").and_then(|k| k.as_i64()) == Some(0) {
+                    if let Some(lit) = cmp
+                        .get("Right")
+                        .and_then(|r| r.get("Literal"))
+                        .and_then(|l| l.get("Value"))
+                        .and_then(|v| v.as_str())
+                    {
+                        values.push(strip_pbir_literal(lit));
+                    }
+                }
+            }
+        }
+        if !values.is_empty() {
+            out.push(PbiFilterMeta {
+                table,
+                column,
+                values,
+            });
+        }
+    }
+
+    out
+}
+
+fn normalize_pbir_query_ref(qref: &str) -> (Option<String>, String) {
+    // Handle Date Hierarchy refs like "dCalendario.Data.Variation.Date Hierarchy.Year"
+    if qref.contains(".Variation.Date Hierarchy.") {
+        let mut parts = qref.split('.');
+        let tbl = parts.next().map(|s| s.trim().to_string());
+        let level = qref.rsplit('.').next().unwrap_or("Data").trim();
+        let mapped_col = match level.to_lowercase().as_str() {
+            "year" => "Ano",
+            "month" => "Mês",
+            "day" => "Dia",
+            "quarter" => "Trimestre",
+            _ => "Data",
+        };
+        return (tbl, mapped_col.to_string());
+    }
+    split_query_ref(qref)
+}
+
+fn extract_pbir_field_entity_prop(field: &JsonValue) -> Option<(Option<String>, String)> {
+    let node = field
+        .get("Column")
+        .or_else(|| field.get("Measure"))?;
+    let entity = node
+        .get("Expression")
+        .and_then(|e| e.get("SourceRef"))
+        .and_then(|s| s.get("Entity"))
+        .and_then(|v| v.as_str())
+        .map(str::to_string);
+    let prop = node.get("Property").and_then(|v| v.as_str())?.to_string();
+    Some((entity, prop))
+}
+
+#[cfg(test)]
+#[path = "tests_drill_import.rs"]
+mod drill_import_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn test_open_pbip_project_tmdl_and_pbir() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+
+        let pbip_path = root.join("Vendas.pbip");
+        fs::write(
+            &pbip_path,
+            r#"{"version":"1.0","artifacts":[{"report":{"path":"Vendas.Report"}},{"semanticModel":{"path":"Vendas.SemanticModel"}}]}"#,
+        )
+        .unwrap();
+
+        let tables_dir = root.join("Vendas.SemanticModel/definition/tables");
+        fs::create_dir_all(&tables_dir).unwrap();
+        fs::write(
+            tables_dir.join("f_Vendas.tmdl"),
+            "table f_Vendas\n\tmeasure Receita = SUM(f_Vendas[Valor])\n\tcolumn Categoria\n\t\tdataType: string\n\tcolumn Valor\n\t\tdataType: double\n",
+        )
+        .unwrap();
+
+        let visuals_dir = root.join("Vendas.Report/definition/pages/page1/visuals/vis1");
+        fs::create_dir_all(&visuals_dir).unwrap();
+        fs::write(
+            root.join("Vendas.Report/definition/pages/page1/page.json"),
+            r#"{"name":"page1","displayName":"Visão Geral","width":1280,"height":720}"#,
+        )
+        .unwrap();
+        fs::write(
+            visuals_dir.join("visual.json"),
+            r#"{"name":"vis1","position":{"x":40,"y":50,"width":500,"height":300},"visual":{"visualType":"pivotTable","query":{"queryState":{"Rows":{"projections":[{"queryRef":"f_Vendas.Categoria"}]},"Values":{"projections":[{"queryRef":"f_Vendas.Receita"}]}}}}}"#,
+        )
+        .unwrap();
+
+        let summary = open_pbip_project(&pbip_path, None).expect("open pbip");
+        assert_eq!(summary.source_type, "pbip");
+        assert_eq!(summary.project_name, "Vendas");
+        assert_eq!(summary.tables.len(), 1);
+        assert_eq!(summary.tables[0].measures.len(), 1);
+        assert_eq!(summary.pages.len(), 1);
+        assert_eq!(summary.pages[0].name, "Visão Geral");
+        assert_eq!(summary.pages[0].visuals.len(), 1);
+        assert_eq!(summary.pages[0].visuals[0].visual_type, "matrix");
+        assert_eq!(summary.pages[0].visuals[0].category_field.as_deref(), Some("f_Vendas.Categoria"));
+        assert_eq!(summary.pages[0].visuals[0].value_fields, vec!["Receita"]);
+    }
+
+    #[test]
+    fn test_pbir_prefers_field_property_over_stale_query_ref_and_keeps_date_hierarchy() {
+        let vj: JsonValue = serde_json::json!({
+            "name": "vis_renamed",
+            "position": { "x": 10, "y": 20, "width": 400, "height": 200 },
+            "visual": {
+                "visualType": "cardVisual",
+                "query": {
+                    "queryState": {
+                        "Category": {
+                            "projections": [
+                                {
+                                    "field": {
+                                        "Column": {
+                                            "Expression": { "SourceRef": { "Entity": "dCalendario" } },
+                                            "Property": "Data"
+                                        }
+                                    },
+                                    "queryRef": "dCalendario.Data.Variation.Date Hierarchy.Year",
+                                    "nativeQueryRef": "Data Year"
+                                }
+                            ]
+                        },
+                        "Data": {
+                            "projections": [
+                                {
+                                    "field": {
+                                        "Measure": {
+                                            "Expression": { "SourceRef": { "Entity": "Medidas" } },
+                                            "Property": "Salários"
+                                        }
+                                    },
+                                    "queryRef": "Medidas.Despesas com Pessoal",
+                                    "nativeQueryRef": "Salários"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        });
+
+        let meta = parse_pbir_visual_json(&vj, "page1", 0).expect("parsed visual");
+        assert_eq!(meta.category_field.as_deref(), Some("dCalendario.Ano"));
+        assert_eq!(meta.value_fields, vec!["Salários"]);
+    }
+
+    #[test]
+    fn test_pbir_v03_column_count_tiles_slicer_action_button_and_filters() {
+        let card_vj: JsonValue = serde_json::json!({
+            "name": "vis_card3",
+            "position": { "x": 0, "y": 0, "width": 600, "height": 180 },
+            "visual": {
+                "visualType": "cardVisual",
+                "query": {
+                    "queryState": {
+                        "Data": {
+                            "projections": [
+                                { "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "Medidas" } }, "Property": "A" } } },
+                                { "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "Medidas" } }, "Property": "B" } } },
+                                { "field": { "Measure": { "Expression": { "SourceRef": { "Entity": "Medidas" } }, "Property": "C" } } }
+                            ]
+                        }
+                    }
+                },
+                "objects": {
+                    "layout": [
+                        { "properties": { "columnCount": { "expr": { "Literal": { "Value": "3L" } } } } }
+                    ]
+                }
+            },
+            "filterConfig": {
+                "filters": [
+                    {
+                        "field": { "Column": { "Expression": { "SourceRef": { "Entity": "dCalendario" } }, "Property": "Ano" } },
+                        "filter": {
+                            "Where": [
+                                { "Condition": { "In": { "Values": [[{ "Literal": { "Value": "2026L" } }]] } } }
+                            ]
+                        }
+                    }
+                ]
+            }
+        });
+        let card_meta = parse_pbir_visual_json(&card_vj, "p1", 0).expect("cardVisual");
+        assert_eq!(card_meta.visual_type, "multi-card");
+        assert_eq!(card_meta.column_count, Some(3));
+        assert_eq!(card_meta.filters.len(), 1);
+        assert_eq!(card_meta.filters[0].table, "dCalendario");
+        assert_eq!(card_meta.filters[0].column, "Ano");
+        assert_eq!(card_meta.filters[0].values, vec!["2026"]);
+
+        let slicer_vj: JsonValue = serde_json::json!({
+            "name": "vis_tiles",
+            "position": { "x": 0, "y": 0, "width": 300, "height": 80 },
+            "visual": {
+                "visualType": "advancedSlicerVisual",
+                "query": {
+                    "queryState": {
+                        "Values": {
+                            "projections": [
+                                { "field": { "Column": { "Expression": { "SourceRef": { "Entity": "dCalendario" } }, "Property": "Mês" } } }
+                            ]
+                        }
+                    }
+                }
+            }
+        });
+        let slicer_meta = parse_pbir_visual_json(&slicer_vj, "p1", 1).expect("advancedSlicer");
+        assert_eq!(slicer_meta.visual_type, "slicer");
+        assert_eq!(slicer_meta.slicer_mode.as_deref(), Some("tiles"));
+
+        let btn_vj: JsonValue = serde_json::json!({
+            "name": "vis_btn",
+            "position": { "x": 0, "y": 0, "width": 100, "height": 40 },
+            "visual": {
+                "visualType": "actionButton",
+                "visualContainerObjects": {
+                    "visualLink": [
+                        {
+                            "properties": {
+                                "type": { "expr": { "Literal": { "Value": "'Back'" } } }
+                            }
+                        }
+                    ]
+                }
+            }
+        });
+        let btn_meta = parse_pbir_visual_json(&btn_vj, "p1", 2).expect("actionButton");
+        assert_eq!(btn_meta.visual_type, "action-button");
+        assert_eq!(btn_meta.action_type.as_deref(), Some("back"));
+    }
+
+    fn load_condfmt_fixture(name: &str) -> JsonValue {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/condfmt").join(name);
+        let raw = fs::read_to_string(&path).unwrap_or_else(|e| panic!("fixture {:?}: {}", path, e));
+        serde_json::from_str(&raw).unwrap()
+    }
+
+    #[test]
+    fn test_pbir_conditional_format_gradient2_from_fixture() {
+        let vj = load_condfmt_fixture("gradient2_table.json");
+        let meta = parse_pbir_visual_json(&vj, "p1", 0).expect("tableEx com gradiente");
+        assert_eq!(meta.conditional_formats.len(), 1);
+        let cf = &meta.conditional_formats[0];
+        assert_eq!(cf.target, "background");
+        assert_eq!(cf.apply_to, "Receita");
+        assert_eq!(cf.mode, "gradient");
+        let min = cf.gradient_min.as_ref().unwrap();
+        let max = cf.gradient_max.as_ref().unwrap();
+        assert_eq!(min.kind, "lowest");
+        assert_eq!(min.color, "#FF0000");
+        assert_eq!(max.kind, "highest");
+        assert_eq!(max.color, "#00FF00");
+        assert!(cf.gradient_mid.is_none());
+    }
+
+    #[test]
+    fn test_pbir_conditional_format_rules_from_fixture_first_match_wins_order() {
+        let vj = load_condfmt_fixture("rules_card.json");
+        let meta = parse_pbir_visual_json(&vj, "p1", 0).expect("cardVisual com regras");
+        assert_eq!(meta.conditional_formats.len(), 1);
+        let cf = &meta.conditional_formats[0];
+        assert_eq!(cf.target, "fontColor");
+        assert_eq!(cf.apply_to, "Margem");
+        assert_eq!(cf.mode, "rules");
+        assert_eq!(cf.rules.len(), 2);
+        // ComparisonKind 1 = GreaterThan -> ">"; ordem preservada (1a regra testada primeiro)
+        assert_eq!(cf.rules[0].operator, ">");
+        assert_eq!(cf.rules[0].value, 1000.0);
+        assert_eq!(cf.rules[0].color, "#16A34A");
+        // ComparisonKind 4 = LessThanOrEqual -> "<="
+        assert_eq!(cf.rules[1].operator, "<=");
+        assert_eq!(cf.rules[1].value, 0.0);
+        assert_eq!(cf.rules[1].color, "#DC2626");
+    }
+
+    #[test]
+    fn test_comparison_kind_matches_pbir_schema() {
+        // QueryComparisonKind oficial (semanticQuery/1.4.0/schema.json):
+        // 0=Equal, 1=GreaterThan, 2=GreaterThanOrEqual, 3=LessThan, 4=LessThanOrEqual.
+        assert_eq!(comparison_kind_to_operator(0), Some("=="));
+        assert_eq!(comparison_kind_to_operator(1), Some(">"));
+        assert_eq!(comparison_kind_to_operator(2), Some(">="));
+        assert_eq!(comparison_kind_to_operator(3), Some("<"));
+        assert_eq!(comparison_kind_to_operator(4), Some("<="));
+        assert_eq!(comparison_kind_to_operator(99), None);
+        for (op, kind) in [("==", 0), (">", 1), (">=", 2), ("<", 3), ("<=", 4)] {
+            assert_eq!(operator_to_comparison_kind(op), Some(kind));
+        }
+        assert_eq!(operator_to_comparison_kind("between"), None);
+    }
+
+    #[test]
+    fn test_pbir_conditional_format_data_bars_from_fixture() {
+        let vj = load_condfmt_fixture("databars_table.json");
+        let meta = parse_pbir_visual_json(&vj, "p1", 0).expect("tableEx com barras de dados");
+        assert_eq!(meta.conditional_formats.len(), 1);
+        let cf = &meta.conditional_formats[0];
+        assert_eq!(cf.target, "dataBar");
+        assert_eq!(cf.apply_to, "Saldo");
+        assert_eq!(cf.data_bar_positive.as_deref(), Some("#3B82F6"));
+        assert_eq!(cf.data_bar_negative.as_deref(), Some("#EF4444"));
+    }
+
+    #[test]
+    fn test_pbir_conditional_format_icons_from_fixture() {
+        let vj = load_condfmt_fixture("icons_table.json");
+        let meta = parse_pbir_visual_json(&vj, "p1", 0).expect("tableEx com ícones");
+        assert_eq!(meta.conditional_formats.len(), 1);
+        let cf = &meta.conditional_formats[0];
+        assert_eq!(cf.target, "icon");
+        assert_eq!(cf.apply_to, "Variacao");
+        assert_eq!(cf.icon_set.as_deref(), Some("arrows"));
+        assert_eq!(cf.rules.len(), 2);
+        // ComparisonKind 1 = GreaterThan -> ">"
+        assert_eq!(cf.rules[0].operator, ">");
+        assert_eq!(cf.rules[0].value, 0.0);
+        // ComparisonKind 3 = LessThan -> "<"
+        assert_eq!(cf.rules[1].operator, "<");
+        assert_eq!(cf.rules[1].value, 0.0);
+    }
+
+    #[test]
+    fn test_pbir_conditional_format_plain_literal_color_is_ignored_safely() {
+        // backColor fixo (sem FillRule/Conditional) não é "condicional" — não deve gerar ConditionalFormat.
+        let vj: JsonValue = serde_json::json!({
+            "name": "vis_plain",
+            "position": { "x": 0, "y": 0, "width": 200, "height": 100 },
+            "visual": {
+                "visualType": "tableEx",
+                "query": { "queryState": { "Values": { "projections": [{ "queryRef": "f_Vendas.Receita" }] } } },
+                "objects": {
+                    "values": [
+                        {
+                            "properties": {
+                                "backColor": { "solid": { "color": { "expr": { "Literal": { "Value": "'#CCCCCC'" } } } } }
+                            },
+                            "selector": { "metadata": "f_Vendas.Receita" }
+                        }
+                    ]
+                }
+            }
+        });
+        let meta = parse_pbir_visual_json(&vj, "p1", 0).expect("tableEx com cor fixa");
+        assert!(meta.conditional_formats.is_empty());
+    }
+
+    #[test]
+    fn extract_pbir_textbox_text_joins_runs_and_paragraphs() {
+        let visual_obj = serde_json::json!({
+            "objects": {
+                "general": [
+                    {
+                        "properties": {
+                            "paragraphs": [
+                                { "textRuns": [{ "value": "Olá, " }, { "value": "VetroBI!" }] },
+                                { "textRuns": [{ "value": "" }] },
+                                { "textRuns": [{ "value": "Segunda linha" }] }
+                            ]
+                        }
+                    }
+                ]
+            }
+        });
+        assert_eq!(
+            extract_pbir_textbox_text(&visual_obj).as_deref(),
+            Some("Olá, VetroBI!\nSegunda linha")
+        );
+        assert_eq!(extract_pbir_textbox_text(&serde_json::json!({})), None);
+    }
+}

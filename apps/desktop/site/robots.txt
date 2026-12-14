@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ludoviciphilip.github.io/VetroBI/sitemap.xml
