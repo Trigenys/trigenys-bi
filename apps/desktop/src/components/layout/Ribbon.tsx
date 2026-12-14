@@ -36,7 +36,6 @@ import {
   Undo2,
   Redo2,
   Home,
-  Download,
   Keyboard,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
@@ -153,8 +152,6 @@ export const Ribbon: React.FC<{
     setProjectName,
     setShowWelcomeScreen,
     addRecentProject,
-    setUpdateModalOpen,
-    availableUpdate,
     tables,
     sourcePbipPath,
   } = useBiStore(useShallow(s => ({
@@ -207,8 +204,6 @@ export const Ribbon: React.FC<{
     setProjectName: s.setProjectName,
     setShowWelcomeScreen: s.setShowWelcomeScreen,
     addRecentProject: s.addRecentProject,
-    setUpdateModalOpen: s.setUpdateModalOpen,
-    availableUpdate: s.availableUpdate,
     tables: s.tables,
     sourcePbipPath: s.sourcePbipPath,
   })));
@@ -553,16 +548,6 @@ export const Ribbon: React.FC<{
             <FolderOpen className="w-3 h-3 text-amber-400" />
             <span>{t.topBar.openInsight}</span>
           </button>
-          {availableUpdate?.updateAvailable && (
-            <button
-              onClick={() => setUpdateModalOpen(true)}
-              className="px-2 py-0.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold transition-colors text-[10px] flex items-center gap-1 cursor-pointer"
-              title="Nova versão disponível para download e atualização"
-            >
-              <Download className="w-3 h-3" />
-              <span>Atualização v{availableUpdate.latestVersion}</span>
-            </button>
-          )}
         </div>
 
         <div className="flex items-center gap-2.5 text-[11px] text-slate-300">
@@ -1234,13 +1219,6 @@ export const Ribbon: React.FC<{
         {activeRibbonTab === 'ajuda' && (
           <>
             <div className="flex items-center gap-2 px-2 border-r border-slate-200 dark:border-slate-800">
-              <button
-                onClick={() => setUpdateModalOpen(true)}
-                className="flex flex-col items-center p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-emerald-700 dark:text-emerald-400 cursor-pointer"
-              >
-                <Download className="w-5 h-5" />
-                <span className="text-[10px] font-semibold mt-0.5">Atualizações</span>
-              </button>
               <button
                 onClick={() => setActiveView('daxcompliance')}
                 className="flex flex-col items-center p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-amber-700 dark:text-amber-400 cursor-pointer"
