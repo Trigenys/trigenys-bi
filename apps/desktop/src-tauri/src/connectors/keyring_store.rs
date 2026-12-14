@@ -8,8 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-pub const KEYRING_SERVICE: &str = "dev.vetrobi.app";
-const LEGACY_KEYRING_SERVICE: &str = "dev.prismbi.app";
+pub const KEYRING_SERVICE: &str = "com.trigenys.bi";
 
 /// Abstração sobre o armazenamento de segredos, indexado por uma chave
 /// lógica (`connection_id`, ou `"ai:gemini"` para a chave de IA).
@@ -37,10 +36,6 @@ impl NativeKeyringStore {
             .map_err(|e| format!("Falha ao acessar o chaveiro do sistema: {}", e))
     }
 
-    fn legacy_entry(&self, key: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(LEGACY_KEYRING_SERVICE, key)
-            .map_err(|e| format!("Falha ao acessar o chaveiro do sistema: {}", e))
-    }
 }
 
 impl Default for NativeKeyringStore {
@@ -59,11 +54,7 @@ impl CredentialStore for NativeKeyringStore {
     fn get(&self, key: &str) -> Result<Option<String>, String> {
         match self.entry(key)?.get_password() {
             Ok(pw) => Ok(Some(pw)),
-            Err(keyring::Error::NoEntry) => match self.legacy_entry(key)?.get_password() {
-                Ok(pw) => Ok(Some(pw)),
-                Err(keyring::Error::NoEntry) => Ok(None),
-                Err(e) => Err(format!("Falha ao ler credencial do chaveiro: {}", e)),
-            },
+            Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(format!("Falha ao ler credencial do chaveiro: {}", e)),
         }
     }
@@ -72,10 +63,6 @@ impl CredentialStore for NativeKeyringStore {
         match self.entry(key)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => {}
             Err(e) => return Err(format!("Falha ao remover credencial do chaveiro: {}", e)),
-        }
-        match self.legacy_entry(key)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(format!("Falha ao remover credencial do chaveiro: {}", e)),
         }
     }
 }

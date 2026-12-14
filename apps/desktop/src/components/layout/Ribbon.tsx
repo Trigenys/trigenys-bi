@@ -281,7 +281,7 @@ export const Ribbon: React.FC<{
 
   const handleExportPbip = async () => {
     if (!isTauriRuntime()) {
-      alert('Exportação para pasta .pbip requer o app desktop VetroBI (Tauri).');
+      alert('Exportação para pasta .pbip requer o app desktop Trigenys BI (Tauri).');
       return;
     }
     const folder = await pickFolderDialog('Selecione a pasta para salvar o projeto .pbip');
@@ -336,7 +336,7 @@ export const Ribbon: React.FC<{
 
     try {
       const savedPath = await savePbipProject(folder, {
-        projectName: state.projectName || projectName || 'VetroBI',
+        projectName: state.projectName || projectName || 'Trigenys BI',
         tables: state.tables.map(t => ({
           name: t.name,
           isHidden: t.isHidden,
@@ -515,8 +515,8 @@ export const Ribbon: React.FC<{
       <div className="flex items-center justify-between px-3 py-1 bg-slate-900 text-white text-xs">
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5 font-bold tracking-wide text-amber-400">
-            <img src="/icon.png" alt="VetroBI" className="w-4 h-4 rounded-xs" />
-            <span>VetroBI</span>
+            <img src="/trigenys-bi.svg" alt="Trigenys BI" className="w-4 h-4 rounded-xs" />
+            <span>Trigenys BI</span>
             {isTauriRuntime() && (
               <span className="ml-1 px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-semibold">
                 DuckDB Nativo

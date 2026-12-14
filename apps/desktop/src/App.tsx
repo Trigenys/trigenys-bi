@@ -29,7 +29,6 @@ import { LimitationsModal } from './components/modals/LimitationsModal';
 import { ThemeManagerModal } from './components/modals/ThemeManagerModal';
 import { AiSettingsModal } from './components/modals/AiSettingsModal';
 import { CanvasSizeModal } from './components/modals/CanvasSizeModal';
-import { UpdateModal } from './components/modals/UpdateModal';
 import { WelcomeScreen } from './components/welcome/WelcomeScreen';
 import { DesktopOnlyScreen } from './components/welcome/DesktopOnlyScreen';
 import { ErrorBoundary } from './components/shared/ErrorBoundary';
@@ -38,8 +37,7 @@ import { KeyboardShortcutsModal } from './components/modals/KeyboardShortcutsMod
 import { PowerBiImportModal } from './components/modals/PowerBiImportModal';
 import { CommandPalette } from './components/palette/CommandPalette';
 import { useGlobalShortcuts } from './services/shortcuts/useGlobalShortcuts';
-import { isTauriRuntime, checkForUpdatesNative, getStartupFile, listenOpenFile } from './bridge/tauriBridge';
-import { APP_VERSION } from './version';
+import { isTauriRuntime, getStartupFile, listenOpenFile } from './bridge/tauriBridge';
 import { useUiPrefs } from './store/useUiPrefs';
 
 export default function App() {
@@ -52,7 +50,6 @@ export default function App() {
   const setShowWelcomeScreen = useBiStore(s => s.setShowWelcomeScreen);
   const isPresentationMode = useBiStore(s => s.isPresentationMode);
   const setIsPresentationMode = useBiStore(s => s.setIsPresentationMode);
-  const setAvailableUpdate = useBiStore(s => s.setAvailableUpdate);
   const pendingExternalOpenPath = useBiStore(s => s.pendingExternalOpenPath);
   const setPendingExternalOpenPath = useBiStore(s => s.setPendingExternalOpenPath);
   const hasUnsavedChanges = useBiStore(s => s.hasUnsavedChanges);
@@ -74,17 +71,7 @@ export default function App() {
   // v0.11 (atalhos de teclado): hook global único — ver src/services/shortcuts.
   useGlobalShortcuts();
 
-  // Silent background check for app updates on startup (Tauri desktop only)
-  useEffect(() => {
-    if (!isTauriRuntime()) return;
-    checkForUpdatesNative(APP_VERSION)
-      .then(res => {
-        if (res.updateAvailable) {
-          setAvailableUpdate(res);
-        }
-      })
-      .catch(() => {});
-  }, [setAvailableUpdate]);
+  // Upstream auto-update is disabled until Trigenys release trust is qualified.
 
   // v0.8.0: migra a chave Gemini de localStorage para o keyring do Linux
   // na primeira execução sob Tauri (no-op se já migrada ou fora do Tauri).
@@ -155,7 +142,7 @@ export default function App() {
     return (
       <>
         <WelcomeScreen />
-        <UpdateModal />
+
         <KeyboardShortcutsModal />
         <ShortcutToast />
         <CommandPalette />
@@ -251,7 +238,7 @@ export default function App() {
       <ThemeManagerModal />
       <AiSettingsModal />
       <CanvasSizeModal />
-      <UpdateModal />
+
       <KeyboardShortcutsModal />
       <ShortcutToast />
       <CommandPalette />

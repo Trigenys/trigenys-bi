@@ -1052,7 +1052,8 @@ export interface UpdateInstallResult {
 }
 
 export async function checkForUpdatesNative(currentVersion: string): Promise<UpdateCheckResult> {
-  return await invoke<UpdateCheckResult>('check_for_updates', { currentVersion });
+  void currentVersion;
+  throw new Error('Trigenys BI updates are disabled pending release qualification.');
 }
 
 /**
@@ -1060,7 +1061,7 @@ export async function checkForUpdatesNative(currentVersion: string): Promise<Upd
  * Por segurança o frontend não escolhe URL nem hash.
  */
 export async function downloadAndInstallUpdateNative(): Promise<UpdateInstallResult> {
-  return await invoke<UpdateInstallResult>('download_and_install_update');
+  throw new Error('Trigenys BI updates are disabled pending release qualification.');
 }
 
 // ---------------------------------------------------------------------

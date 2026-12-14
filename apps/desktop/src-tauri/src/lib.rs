@@ -664,7 +664,7 @@ fn credentials_get(state: State<'_, AppState>, key: String) -> Result<Option<Str
 fn app_cache_base_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("VetroBI")
+        .join("TrigenysBI")
 }
 
 #[tauri::command]
@@ -716,22 +716,7 @@ fn project_cache_invalidate(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Migra dados do PrismBI (identifier antigo) para o VetroBI ANTES de
-    // qualquer janela/webview ser criada — veja migrate_legacy.rs. Usa a
-    // crate `dirs` diretamente (sem AppHandle) para rodar o mais cedo
-    // possível em run(), sem depender da inicialização do Tauri.
-    migrate_legacy::migrate_legacy_app_dirs(
-        &[
-            dirs::data_dir(),
-            dirs::config_dir(),
-            dirs::cache_dir(),
-            dirs::data_local_dir(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>(),
-    );
-
+    // Trigenys BI must not migrate or access another product's local profile.
     let db = DuckDbStore::new_in_memory().expect("Falha ao inicializar DuckDB nativo");
 
     tauri::Builder::default()
@@ -777,8 +762,6 @@ pub fn run() {
             dax_validate,
             query_table_native,
             query_scatter_native,
-            check_for_updates,
-            download_and_install_update,
             db_connect,
             db_list_schemas,
             db_list_tables,
