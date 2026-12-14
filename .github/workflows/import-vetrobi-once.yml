@@ -1,0 +1,43 @@
+name: Import pinned VetroBI source
+on:
+  push:
+    branches: [bootstrap/vetrobi-import]
+    paths: [.github/workflows/import-vetrobi-once.yml]
+permissions:
+  contents: write
+concurrency:
+  group: vetrobi-import-once
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: Import source tree without executing upstream code
+        env:
+          UPSTREAM_COMMIT: 2d3b5c2a87d342806b151a11f88e54f0039245ad
+          UPSTREAM_TREE: 1d6e45b0246455284b8fb4dc8ae7fd8e8bd8207d
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = Trigenys/trigenys-bi
+          test "$GITHUB_REF" = refs/heads/bootstrap/vetrobi-import
+          test ! -e apps/desktop
+          git fetch --no-tags --depth=1 https://github.com/ludoviciphilip/VetroBI.git "$UPSTREAM_COMMIT"
+          test "$(git rev-parse FETCH_HEAD)" = "$UPSTREAM_COMMIT"
+          test "$(git rev-parse FETCH_HEAD^{tree})" = "$UPSTREAM_TREE"
+          git read-tree --prefix=apps/desktop/ -u FETCH_HEAD
+          git rm .github/workflows/import-vetrobi-once.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "vendor: import VetroBI 0.13.0 exact upstream snapshot" -m "Upstream: https://github.com/ludoviciphilip/VetroBI/commit/$UPSTREAM_COMMIT"
+          test "$(git rev-parse HEAD:apps/desktop)" = "$UPSTREAM_TREE"
+          if git ls-remote --exit-code origin refs/heads/integration/vetrobi-source >/dev/null 2>&1; then
+            echo "::error::Import target already exists; refuse overwrite."
+            exit 1
+          fi
+          git push origin HEAD:refs/heads/integration/vetrobi-source
+          printf 'Imported commit: %s\nUpstream commit: %s\nExact source tree: %s\n' "$(git rev-parse HEAD)" "$UPSTREAM_COMMIT" "$UPSTREAM_TREE" >> "$GITHUB_STEP_SUMMARY"
