@@ -1,0 +1,16 @@
+name: Product README Quality
+on:
+  pull_request:
+    paths: [README.md, .appfactory/readme-contract.json, docs/FOUNDATION.md, .github/workflows/readme-quality.yml]
+  push:
+    branches: [main]
+    paths: [README.md, .appfactory/readme-contract.json, docs/FOUNDATION.md, .github/workflows/readme-quality.yml]
+permissions:
+  contents: read
+jobs:
+  readme:
+    uses: Trigenys/appfactory/.github/workflows/reusable-readme-quality.yml@3f1a50dfa338b3715324b5af16901177840160e5
+    with:
+      manifest_path: .appfactory/readme-contract.json
+      readme_path: README.md
+      appfactory_ref: 3f1a50dfa338b3715324b5af16901177840160e5

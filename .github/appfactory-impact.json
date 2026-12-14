@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "fallback": "all",
+  "ignorePaths": [
+    "README.md",
+    "docs/**",
+    ".appfactory/readme-contract.json"
+  ],
+  "surfaces": {
+    "frontend": {
+      "paths": [
+        "src/**",
+        "package.json",
+        "package-lock.json",
+        "index.html",
+        "vite.config.*",
+        "tsconfig*.json"
+      ],
+      "gates": [
+        "frontend",
+        "rust"
+      ]
+    },
+    "native": {
+      "paths": [
+        "src-tauri/**"
+      ],
+      "gates": [
+        "rust"
+      ]
+    },
+    "control": {
+      "paths": [
+        ".github/**",
+        ".appfactory/**",
+        "appfactory.json",
+        "release-please-config.json",
+        ".release-please-manifest.json"
+      ],
+      "gates": [
+        "frontend",
+        "rust"
+      ]
+    }
+  }
+}
