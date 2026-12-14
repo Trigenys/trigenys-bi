@@ -9,8 +9,8 @@ permissions:
   contents: read
 jobs:
   readme:
-    uses: Trigenys/appfactory/.github/workflows/reusable-readme-quality.yml@3f1a50dfa338b3715324b5af16901177840160e5
+    uses: Trigenys/appfactory/.github/workflows/reusable-readme-quality.yml@2a515fea77f9973594627b14731bbf59bae57f7b
     with:
       manifest_path: .appfactory/readme-contract.json
       readme_path: README.md
-      appfactory_ref: 3f1a50dfa338b3715324b5af16901177840160e5
+      appfactory_ref: 2a515fea77f9973594627b14731bbf59bae57f7b
