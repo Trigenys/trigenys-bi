@@ -120,16 +120,16 @@ describe('i18n & Multi-Currency System', () => {
   });
 
   describe('Translation Dictionary Completeness', () => {
-    it('includes all supported languages (pt-BR, en-US, es-ES)', () => {
-      expect(SUPPORTED_LANGUAGES.map(l => l.code)).toEqual(['pt-BR', 'en-US', 'es-ES']);
+    it('includes all supported languages (pt-BR, en-US, es-ES, fr-FR)', () => {
+      expect(SUPPORTED_LANGUAGES.map(l => l.code)).toEqual(['pt-BR', 'en-US', 'es-ES', 'fr-FR']);
     });
 
-    it('includes all supported currencies (BRL, USD, EUR)', () => {
-      expect(SUPPORTED_CURRENCIES.map(c => c.code)).toEqual(['BRL', 'USD', 'EUR']);
+    it('includes all supported currencies (BRL, USD, EUR, XAF)', () => {
+      expect(SUPPORTED_CURRENCIES.map(c => c.code)).toEqual(['BRL', 'USD', 'EUR', 'XAF']);
     });
 
-    it('translates common keys in all 3 languages without empty strings', () => {
-      const langs: SupportedLanguage[] = ['pt-BR', 'en-US', 'es-ES'];
+    it('translates common keys in all 4 languages without empty strings', () => {
+      const langs: SupportedLanguage[] = ['pt-BR', 'en-US', 'es-ES', 'fr-FR'];
       langs.forEach(lang => {
         const t = getTranslation(lang);
         expect(t.common.save.length).toBeGreaterThan(0);
@@ -154,5 +154,29 @@ describe('i18n & Multi-Currency System', () => {
       expect(en.nav.report).toBe('Report');
       expect(es.nav.report).toBe('Informe');
     });
+  });
+});
+
+describe('Trigenys BI French and Central African CFA formatting', () => {
+  it('uses the complete French dictionary and keeps interpolation tokens', () => {
+    const fr = getTranslation('fr-FR');
+    expect(fr.common.save).toBe('Enregistrer');
+    expect(fr.ribbonActions.getData).toBe('Obtenir des données');
+    expect(fr.exportPdf.progressLabel).toContain('{current}');
+    const keys = (value: object, prefix = ''): string[] =>
+      Object.entries(value).flatMap(([k, v]) => typeof v === 'object'
+        ? keys(v, prefix + k + '.') : [prefix + k]).sort();
+    expect(keys(fr)).toEqual(keys(getTranslation('en-US')));
+  });
+
+  it('formats XAF without decimals, without currency conversion', () => {
+    expect(getCurrencySymbol('XAF')).toBe('FCFA');
+    const expected = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'XAF' });
+    expect(formatCurrency(125000, 'XAF', 'fr-FR')).toBe(expected.format(125000));
+    expect(formatCurrency(null, 'XAF', 'fr-FR')).toBe(expected.format(0));
+    expect(formatValue(125000, 'Currency', { locale: 'fr-FR', currency: 'XAF' })).toBe(expected.format(125000));
+    expect(formatNumber(125000, 0, 'fr-FR')).toBe('125\u202f000');
+    expect(formatValue(true, 'Yes/No', 'fr-FR')).toBe('Oui');
+    expect(formatValue(new Date(Date.UTC(2025, 4, 15)), 'Long Date', 'fr-FR')).toBe('jeudi 15 mai 2025');
   });
 });

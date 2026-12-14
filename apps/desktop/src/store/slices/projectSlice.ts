@@ -15,10 +15,10 @@ import { PRESET_THEMES } from './uiSlice';
 import { BiState, ProjectSlice } from '../types';
 
 const savedLang = (typeof localStorage !== 'undefined' ? localStorage.getItem('insighthub_language') : null) as SupportedLocale | null;
-const initialLanguage: SupportedLocale = savedLang && (savedLang === 'pt-BR' || savedLang === 'en-US' || savedLang === 'es-ES') ? savedLang : 'pt-BR';
+const initialLanguage: SupportedLocale = savedLang && (savedLang === 'pt-BR' || savedLang === 'en-US' || savedLang === 'es-ES' || savedLang === 'fr-FR') ? savedLang : 'pt-BR';
 
 const savedCurr = (typeof localStorage !== 'undefined' ? localStorage.getItem('insighthub_currency') : null) as SupportedCurrency | null;
-const initialCurrency: SupportedCurrency = savedCurr && (savedCurr === 'BRL' || savedCurr === 'USD' || savedCurr === 'EUR') ? savedCurr : 'BRL';
+const initialCurrency: SupportedCurrency = savedCurr && (savedCurr === 'BRL' || savedCurr === 'USD' || savedCurr === 'EUR' || savedCurr === 'XAF') ? savedCurr : 'BRL';
 
 setGlobalLocale(initialLanguage);
 setGlobalCurrency(initialCurrency);

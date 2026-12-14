@@ -1,5 +1,5 @@
-export type SupportedLanguage = 'pt-BR' | 'en-US' | 'es-ES';
-export type SupportedCurrency = 'BRL' | 'USD' | 'EUR';
+export type SupportedLanguage = 'pt-BR' | 'en-US' | 'es-ES' | 'fr-FR';
+export type SupportedCurrency = 'BRL' | 'USD' | 'EUR' | 'XAF';
 
 export interface CurrencyConfig {
   code: SupportedCurrency;
