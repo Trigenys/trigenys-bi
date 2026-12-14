@@ -1,0 +1,203 @@
+// @vitest-environment jsdom
+/**
+ * v0.13 Rodada 2 (Frente F): testes de PONTA A PONTA da busca de dados nativa
+ * do `VisualCard` (bridge mockada) — ESCRITOS ANTES da extração do hook
+ * `useVisualData` (ver contrato: "primeiro escreva testes... só depois
+ * extraia"). Cobrem: quais comandos a bridge recebe, com quais filtros, o
+ * que é renderizado, troca de filtro, filtro cruzado e paginação da tabela.
+ * Depois da extração, estes testes continuam passando inalterados — provam
+ * que a extração não mudou comportamento.
+ */
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+// ECharts não roda de verdade no jsdom (sem canvas real) — sem isto, o
+// dispose assíncrono do gráfico corrompe o teste SEGUINTE (exceção não
+// capturada depois do `cleanup()`). Estes testes verificam a BUSCA DE
+// DADOS, não a renderização do gráfico em si (coberta noutro lugar).
+vi.mock('echarts-for-react', () => ({
+  default: () => null,
+}));
+
+vi.mock('../../../bridge/tauriBridge', async () => {
+  const actual = await vi.importActual<any>('../../../bridge/tauriBridge');
+  return {
+    ...actual,
+    isTauriRuntime: vi.fn(() => true),
+    queryVisualNative: vi.fn(),
+    queryTableNative: vi.fn(),
+    queryScatterNative: vi.fn(),
+  };
+});
+
+import { VisualCard } from '../VisualCard';
+import { useBiStore } from '../../../store/useBiStore';
+import { queryVisualNative, queryTableNative, queryScatterNative } from '../../../bridge/tauriBridge';
+import { Visual, Table } from '../../../types/bi';
+
+afterEach(() => cleanup());
+
+function makeTable(): Table {
+  return {
+    id: 'fVendas',
+    name: 'fVendas',
+    originalName: 'fVendas',
+    columns: [
+      { id: 'c1', name: 'Categoria', originalName: 'Categoria', dataType: 'text' },
+      { id: 'c2', name: 'Regiao', originalName: 'Regiao', dataType: 'text' },
+      { id: 'c3', name: 'Valor', originalName: 'Valor', dataType: 'number' },
+    ],
+    rows: [],
+  } as Table;
+}
+
+function barVisual(): Visual {
+  return {
+    id: 'v1',
+    type: 'bar',
+    title: 'Vendas',
+    x: 0,
+    y: 0,
+    w: 300,
+    h: 200,
+    dataConfig: {
+      tableId: 'fVendas',
+      xAxisField: 'Categoria',
+      yAxisFields: ['Valor'],
+      aggregation: 'SUM',
+    },
+    formatConfig: { showTitle: true },
+  };
+}
+
+function tableVisual(): Visual {
+  return {
+    id: 'v2',
+    type: 'table',
+    title: 'Tabela',
+    x: 0,
+    y: 0,
+    w: 300,
+    h: 200,
+    dataConfig: { tableId: 'fVendas' },
+    formatConfig: { showTitle: true },
+  };
+}
+
+function nativeVisualResult(overrides?: any) {
+  return {
+    categories: ['A', 'B'],
+    series: [{ name: 'Valor', data: [10, 20] }],
+    summaryValue: 30,
+    queryTimeMs: 1.2,
+    engine: 'rust',
+    categoryKeys: [['A'], ['B']],
+    legendKeys: [],
+    matrix: null,
+    ...overrides,
+  };
+}
+
+function nativeTableResult(rows: any[][], offset = 0, total = rows.length) {
+  return {
+    columns: ['Categoria', 'Regiao', 'Valor'],
+    rows: rows.map(values => ({ values })),
+    totalRowCount: total,
+    columnMinMax: {},
+    totalRow: null,
+  };
+}
+
+let dataVersionCounter = 1;
+
+beforeEach(() => {
+  dataVersionCounter += 1;
+  useBiStore.setState({
+    tables: [makeTable()],
+    measures: [],
+    filters: [],
+    pages: [{ id: 'p1', name: 'Página 1', visuals: [] } as any],
+    activePageId: 'p1',
+    dataVersion: dataVersionCounter,
+  } as any);
+  vi.mocked(queryVisualNative).mockReset();
+  vi.mocked(queryTableNative).mockReset();
+  vi.mocked(queryScatterNative).mockReset();
+});
+
+describe('VisualCard: busca de dados nativa (query_visual_native) — bar chart', () => {
+  it('chama queryVisualNative com tableId/xAxisField/yAxisFields/aggregation/filtros corretos', async () => {
+    vi.mocked(queryVisualNative).mockResolvedValue(nativeVisualResult() as any);
+    render(<VisualCard visual={barVisual()} isSelected={false} onSelect={() => {}} />);
+    await waitFor(() => expect(queryVisualNative).toHaveBeenCalledTimes(1));
+    const req = vi.mocked(queryVisualNative).mock.calls[0][0];
+    expect(req.tableId).toBe('fVendas');
+    expect(req.xAxisField).toBe('Categoria');
+    expect(req.yAxisFields).toEqual(['Valor']);
+    expect(req.aggregation).toBe('SUM');
+    expect(req.filters).toEqual([]);
+  });
+
+  it('troca de filtro no store refaz a consulta com os novos filtros', async () => {
+    vi.mocked(queryVisualNative).mockResolvedValue(nativeVisualResult() as any);
+    render(<VisualCard visual={barVisual()} isSelected={false} onSelect={() => {}} />);
+    await waitFor(() => expect(queryVisualNative).toHaveBeenCalledTimes(1));
+
+    useBiStore.setState({
+      filters: [{ id: 'f1', level: 'page', tableId: 'fVendas', column: 'Regiao', operator: 'equals', value: 'Norte' } as any],
+    });
+
+    await waitFor(() => expect(queryVisualNative).toHaveBeenCalledTimes(2));
+    const req2 = vi.mocked(queryVisualNative).mock.calls[1][0];
+    expect(req2.filters).toEqual([{ tableId: 'fVendas', column: 'Regiao', operator: 'equals', values: ['Norte'] }]);
+  });
+
+  it('não refaz a consulta quando a MESMA chave de cache não muda (re-render sem mudança de dados)', async () => {
+    vi.mocked(queryVisualNative).mockResolvedValue(nativeVisualResult() as any);
+    const { rerender } = render(<VisualCard visual={barVisual()} isSelected={false} onSelect={() => {}} />);
+    await waitFor(() => expect(queryVisualNative).toHaveBeenCalledTimes(1));
+    rerender(<VisualCard visual={barVisual()} isSelected={true} onSelect={() => {}} />);
+    // `isSelected` não entra na chave de cache (`nativeCacheKey`) — sem nova consulta.
+    expect(queryVisualNative).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('VisualCard: busca de dados nativa — tabela (query_table_native, paginação)', () => {
+  it('chama queryTableNative com os primeiros campos da tabela e offset 0 na primeira carga', async () => {
+    vi.mocked(queryTableNative).mockResolvedValue(nativeTableResult([['A', 'Norte', 10], ['B', 'Sul', 20]], 0, 2) as any);
+    render(<VisualCard visual={tableVisual()} isSelected={false} onSelect={() => {}} />);
+    await waitFor(() => expect(queryTableNative).toHaveBeenCalled());
+    const req = vi.mocked(queryTableNative).mock.calls[0][0];
+    expect(req.tableId).toBe('fVendas');
+    expect(req.rawFields).toEqual(['Categoria', 'Regiao', 'Valor']);
+    expect(req.offset).toBe(0);
+    await waitFor(() => expect(screen.getByText('A')).toBeTruthy());
+    expect(screen.getByText('B')).toBeTruthy();
+  });
+
+  it('clicar em "Próxima página" refaz a consulta com offset avançado (tamanho de página do motor)', async () => {
+    vi.mocked(queryTableNative).mockResolvedValue(nativeTableResult([['A', 'Norte', 10]], 0, 100) as any);
+    render(<VisualCard visual={tableVisual()} isSelected={false} onSelect={() => {}} />);
+    await waitFor(() => expect(screen.getByText('A')).toBeTruthy());
+
+    vi.mocked(queryTableNative).mockResolvedValue(nativeTableResult([['C', 'Leste', 30]], 50, 100) as any);
+    fireEvent.click(screen.getByTitle('Próxima página'));
+
+    await waitFor(() => expect(queryTableNative).toHaveBeenCalledTimes(2));
+    const req2 = vi.mocked(queryTableNative).mock.calls[1][0];
+    expect(req2.offset).toBe(50); // NATIVE_TABLE_PAGE_SIZE
+    await waitFor(() => expect(screen.getByText('C')).toBeTruthy());
+  });
+
+  it('clicar numa célula aplica filtro cruzado (setCrossFilter) sem exigir nova consulta de queryTableNative para a MESMA página', async () => {
+    vi.mocked(queryTableNative).mockResolvedValue(nativeTableResult([['A', 'Norte', 10]], 0, 1) as any);
+    render(<VisualCard visual={tableVisual()} isSelected={false} onSelect={() => {}} />);
+    await waitFor(() => expect(screen.getByText('A')).toBeTruthy());
+    fireEvent.click(screen.getByText('Norte'));
+    // setCrossFilter grava no store → vira um novo `filters` → nova consulta (com o filtro).
+    await waitFor(() => expect(queryTableNative).toHaveBeenCalledTimes(2));
+    const req2 = vi.mocked(queryTableNative).mock.calls[1][0];
+    expect(req2.filters).toEqual([{ tableId: 'fVendas', column: 'Regiao', operator: 'equals', values: ['Norte'] }]);
+  });
+});

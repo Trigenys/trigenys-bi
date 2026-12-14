@@ -1,0 +1,39 @@
+{
+  "description": "Modelo pequeno para paridade de agrupamento sem diferenciar maiusculas/minusculas (VertiPaq): d_Regiao tem 'Norte'/'norte'/'NORTE' como variantes de caixa da MESMA regiao, e um relacionamento cuja chave de texto ('abc'/'ABC') tambem precisa casar sem diferenciar caixa. Acentos NAO sao ignorados ('e' != 'é'). Verificavel a mao.",
+  "tables": [
+    {
+      "name": "d_Regiao",
+      "columns": [
+        { "name": "Codigo", "type": "text" },
+        { "name": "Nome", "type": "text" }
+      ],
+      "rows": [
+        ["abc", "Norte"],
+        ["xyz", "Sul"],
+        ["e", "Vogal E"]
+      ]
+    },
+    {
+      "name": "f_Vendas",
+      "columns": [
+        { "name": "Codigo", "type": "text" },
+        { "name": "Regiao", "type": "text" },
+        { "name": "Vendedor", "type": "text" },
+        { "name": "Valor", "type": "number" }
+      ],
+      "rows": [
+        ["ABC", "Norte", "Ana", 10],
+        ["abc", "norte", "Bia", 20],
+        ["abc", "NORTE", "Ana", 40],
+        ["xyz", "Sul", "Caio", 5],
+        ["é", "Vogal E", "Dia", 3]
+      ]
+    }
+  ],
+  "relationships": [
+    { "from": "f_Vendas[Codigo]", "to": "d_Regiao[Codigo]", "crossFilter": "single", "active": true }
+  ],
+  "measures": [
+    { "table": "f_Vendas", "name": "Total Vendas", "formula": "SUM(f_Vendas[Valor])" }
+  ]
+}

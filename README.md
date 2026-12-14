@@ -29,7 +29,7 @@ Transformer des données en décisions, sans imposer à chaque analyste une maî
 
 ## Maturite
 
-**Design — fondation technique initialisée.** Le squelette desktop est fourni par AppFactory ; aucune fonctionnalité décisionnelle n'est annoncée comme livrée.
+**Design — fondation technique initialisée.** Le socle complet VetroBI v0.13.0 est importé sous `apps/desktop/` (frontend et backend). Les fonctionnalités amont restent à qualifier dans Trigenys BI ; aucune livraison produit n'est annoncée.
 
 | Capacité cible | État |
 | --- | --- |
@@ -50,7 +50,7 @@ flowchart LR
   E --> F[Desktop Tauri / React]
 ```
 
-Architecture cible, non implémentée. Les moteurs candidats seront étudiés séparément : [VetroBI](https://github.com/ludoviciphilip/VetroBI), [DashCraft](https://github.com/Jxck-S/dashcraft), [MetricCraft](https://github.com/UCSLabs/metriccraft) et [dax-rs](https://github.com/daxrs/dax-rs). Aucun code tiers n'est adopté avant audit juridique et tests de conformité.
+Socle retenu : VetroBI. Les autres composants seront intégrés aux frontières définies dans [ADR-001](docs/architecture/ADR-001-reuse-first-assembly.md) : [VetroBI](https://github.com/ludoviciphilip/VetroBI), [DashCraft](https://github.com/Jxck-S/dashcraft), [MetricCraft](https://github.com/UCSLabs/metriccraft) et [dax-rs](https://github.com/daxrs/dax-rs). Le code VetroBI est importé à révision fixe, avec sa licence 0BSD ; les dépendances, la conformité et la redistribution restent à qualifier avant livraison.
 
 ## Roadmap
 
@@ -64,14 +64,15 @@ Architecture cible, non implémentée. Les moteurs candidats seront étudiés s�
 
 RAIDER / Reuse First : [AppFactory](https://github.com/Trigenys/appfactory) et [Trigenys Engineering OS](https://github.com/Trigenys/trigenys-engineering-os). CI impact-aware, FinOps, Project Automation et releases doivent réutiliser les contrats existants. Voir [fondation](docs/FOUNDATION.md), [issues](https://github.com/Trigenys/trigenys-bi/issues) et [Actions](https://github.com/Trigenys/trigenys-bi/actions).
 
-Démarrage du squelette (Node 24, Rust et prérequis Tauri) :
+Démarrage local du socle amont (Node 22, pnpm 12, Rust et prérequis Tauri) :
 
 ```bash
-npm install
-npm run tauri dev
+cd apps/desktop
+pnpm install --frozen-lockfile
+pnpm tauri dev
 ```
 
 ## Limites
 
-Pas de parité intégrale avec Power BI, de certification ou de support production à ce stade. Produit indépendant, non affilié à Microsoft. Aucune donnée client réelle, aucun secret ni export de facturation dans le dépôt public. La licence du produit et les obligations des dépendances restent à statuer avant redistribution de code tiers.
+Pas de parité intégrale avec Power BI, de certification ou de support production à ce stade. Produit indépendant, non affilié à Microsoft. Aucune donnée client réelle, aucun secret ni export de facturation dans le dépôt public. La licence amont est conservée ; les obligations des dépendances, l'identité de l'installateur, les clés de mise à jour et la licence du produit restent à qualifier avant redistribution. Le socle brut n'est pas une release Trigenys.
 

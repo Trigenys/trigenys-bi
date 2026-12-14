@@ -1,0 +1,97 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "VetroBI",
+  "version": "0.13.0",
+  "identifier": "dev.vetrobi.app",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "VetroBI",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:1420 https: http:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["insight"],
+        "name": "Projeto VetroBI",
+        "description": "Projeto VetroBI",
+        "role": "Editor",
+        "mimeType": "application/x-vetrobi-insight"
+      },
+      {
+        "ext": ["pbip"],
+        "name": "Projeto Power BI",
+        "description": "Projeto Power BI (.pbip)",
+        "role": "Editor",
+        "mimeType": "application/x-vetrobi-pbip"
+      },
+      {
+        "ext": ["pbix"],
+        "name": "Relatório Power BI",
+        "description": "Relatório Power BI (.pbix)",
+        "role": "Editor",
+        "mimeType": "application/x-vetrobi-pbix"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "conflicts": ["prismbi"],
+        "replaces": ["prismbi"],
+        "provides": ["prismbi"],
+        "desktopTemplate": "../packaging/linux/dev.vetrobi.app.desktop.hbs",
+        "files": {
+          "/usr/share/mime/packages/dev.vetrobi.app.xml": "../packaging/linux/dev.vetrobi.app-mime.xml"
+        }
+      },
+      "rpm": {
+        "conflicts": ["prismbi"],
+        "obsoletes": ["prismbi"],
+        "provides": ["prismbi"],
+        "desktopTemplate": "../packaging/linux/dev.vetrobi.app.desktop.hbs",
+        "files": {
+          "/usr/share/mime/packages/dev.vetrobi.app.xml": "../packaging/linux/dev.vetrobi.app-mime.xml"
+        }
+      },
+      "appimage": {
+        "files": {
+          "/usr/share/mime/packages/dev.vetrobi.app.xml": "../packaging/linux/dev.vetrobi.app-mime.xml"
+        }
+      }
+    },
+    "windows": {
+      "wix": {
+        "language": "pt-BR",
+        "upgradeCode": "6f4d6c9a-9e3b-4b7a-9c2d-2a9f0b7c5d6e"
+      },
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": true
+      }
+    }
+  }
+}

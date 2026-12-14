@@ -1,0 +1,229 @@
+name: Release Packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (build & sign only, never publishes a GitHub Release)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux (AppImage, .deb, .rpm)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          # Mesmo cache no CI e na release (o DuckDB leva ~1 h para compilar
+          # no Windows sem cache). Só a main salva: PRs e tags restauram o
+          # cache da main (o GitHub permite ler o do branch padrão) e o limite
+          # de 10 GB do repositório não expulsa o cache bom.
+          shared-key: linux
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install Tauri & packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf rpm libfuse2
+
+      - name: Install frontend dependencies & run tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm test
+
+      - name: Run Rust tests
+        working-directory: src-tauri
+        run: cargo test --lib --test dax_corpus
+
+      - name: Build Tauri bundles (AppImage, deb, rpm)
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: pnpm tauri build --bundles appimage,deb,rpm
+
+      # O WebKitGTK embutido (Ubuntu 22.04) é antigo e deixa o canvas lento em
+      # distros atuais: o hook faz o AppImage usar o webkit2gtk-4.1 do sistema
+      # quando compatível (fallback automático para o embutido).
+      - name: Post-process AppImage (system WebKitGTK hook)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          for f in src-tauri/target/release/bundle/appimage/*.AppImage; do
+            APPIMAGE_EXTRACT_AND_RUN=1 scripts/appimage-postprocess.sh "$f" "$RUNNER_TEMP/appimagetool"
+            # Sanidade: o hook precisa estar dentro do AppImage final.
+            (cd "$RUNNER_TEMP" && rm -rf squashfs-root && APPIMAGE_EXTRACT_AND_RUN=1 "$GITHUB_WORKSPACE/$f" --appimage-extract AppRun >/dev/null && grep -q 00-vetrobi-system-webkit.sh squashfs-root/AppRun)
+          done
+
+      - name: Collect Linux release artifacts
+        run: |
+          mkdir -p release-assets-linux
+          find src-tauri/target/release/bundle -type f \( -name '*.AppImage' -o -name '*.deb' -o -name '*.rpm' \) -exec cp {} release-assets-linux/ \;
+          ls -lh release-assets-linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-linux
+          path: release-assets-linux/*
+          if-no-files-found: error
+
+  build-windows:
+    name: Build Windows (MSI + portable ZIP)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          # Mesmo cache no CI e na release (o DuckDB leva ~1 h para compilar
+          # no Windows sem cache). Só a main salva: PRs e tags restauram o
+          # cache da main (o GitHub permite ler o do branch padrão) e o limite
+          # de 10 GB do repositório não expulsa o cache bom.
+          shared-key: windows
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install frontend dependencies & run tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm test
+
+      - name: Run Rust tests
+        working-directory: src-tauri
+        run: cargo test --lib --test dax_corpus
+
+      - name: Build Tauri bundle (MSI)
+        # v0.10.0: bundle.windows.wix.language agora é só "pt-BR" (era
+        # ["pt-BR", "en-US"]), então este passo gera UM único
+        # VetroBI_<versão>_x64_pt-BR.msi, não mais dois instaladores por
+        # release. O app tem i18n próprio, então o idioma do instalador
+        # importa pouco; o updater (src-tauri/src/updater.rs) espera esse
+        # nome exato.
+        run: pnpm tauri build --bundles msi
+
+      - name: Collect Windows release artifacts (MSI + portable ZIP)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets-windows | Out-Null
+          # Um único MSI (pt-BR) desde a v0.10.0: ver comentário no passo de build acima.
+          Get-ChildItem -Recurse -Path src-tauri/target/release/bundle -Filter *.msi |
+            Copy-Item -Destination release-assets-windows
+
+          $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $portableDir = "portable-staging"
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          Copy-Item src-tauri/target/release/vetrobi.exe -Destination $portableDir/vetrobi.exe
+
+          $zipName = "VetroBI_${version}_x64-portable.zip"
+          Compress-Archive -Path "$portableDir/vetrobi.exe" -DestinationPath "release-assets-windows/$zipName" -Force
+
+          Get-ChildItem release-assets-windows
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-windows
+          path: release-assets-windows/*
+          if-no-files-found: error
+
+  publish:
+    name: Sign & Publish release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download all platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          pattern: release-assets-*
+          merge-multiple: true
+
+      - name: Generate ONE SHA256SUMS.txt for every asset (Linux + Windows)
+        run: |
+          ls -lh release-assets
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+
+      # O updater do app (src-tauri/src/updater.rs) só instala se
+      # SHA256SUMS.txt tiver assinatura Ed25519 válida da chave oficial.
+      # Sem o secret a release falha aqui, em vez de publicar sem assinatura.
+      - name: Sign SHA256SUMS.txt (Ed25519)
+        env:
+          VETROBI_UPDATE_SIGNING_KEY: ${{ secrets.VETROBI_UPDATE_SIGNING_KEY || secrets.PRISMBI_UPDATE_SIGNING_KEY }}
+          EXPECTED_PUBKEY_HEX: efbc7fdbf5234578df4e71300a8e6d16fc6f518b075e6357c4c2b4ee17a2a3f6
+        run: |
+          if [ -z "$VETROBI_UPDATE_SIGNING_KEY" ]; then
+            echo "::error::Secret VETROBI_UPDATE_SIGNING_KEY ausente: releases sem assinatura não são instaláveis pelo updater."
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/update-signing.pem"
+          printf '%s\n' "$VETROBI_UPDATE_SIGNING_KEY" > "$key"
+          actual=$(openssl pkey -in "$key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n')
+          if [ "$actual" != "$EXPECTED_PUBKEY_HEX" ]; then
+            echo "::error::A chave do secret não corresponde à chave pública embutida no app."
+            exit 1
+          fi
+          openssl pkeyutl -sign -inkey "$key" -rawin -in release-assets/SHA256SUMS.txt -out release-assets/SHA256SUMS.txt.sig
+          openssl pkey -in "$key" -pubout -out "$RUNNER_TEMP/pub.pem"
+          openssl pkeyutl -verify -pubin -inkey "$RUNNER_TEMP/pub.pem" -rawin -in release-assets/SHA256SUMS.txt -sigfile release-assets/SHA256SUMS.txt.sig
+          rm -f "$key"
+
+      - name: Release notes (docs/release-notes/<tag>.md when present)
+        id: notes
+        run: |
+          f="docs/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$f" ]; then echo "path=$f" >> "$GITHUB_OUTPUT"; else echo "" > "$RUNNER_TEMP/empty.md"; echo "path=$RUNNER_TEMP/empty.md" >> "$GITHUB_OUTPUT"; fi
+
+      # workflow_dispatch nunca publica (mesmo com dry_run desmarcado): serve
+      # só para validar build + assinatura numa branch, sem criar release/tag.
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          body_path: ${{ steps.notes.outputs.path }}
+          generate_release_notes: true
+
+      - name: Dry-run summary (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          echo "### Dry run — no GitHub Release was published" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Signed SHA256SUMS.txt covers:" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat release-assets/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"

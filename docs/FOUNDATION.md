@@ -1,8 +1,8 @@
 # Foundation — Trigenys BI
 
 ## Decision boundaries
-- Desktop scaffold only; engine selection is pending comparative qualification.
-- Reuse-first: VetroBI, DashCraft, MetricCraft and dax-rs are candidates, not dependencies. Record upstream commit, SPDX license, dependency obligations, compatibility and benchmarks before adoption.
+- VetroBI is the selected desktop application base; its exact upstream tree is imported under apps/desktop. Qualification is pending. See ADR-001 and UPSTREAM_BASELINE.md.
+- Reuse-first: VetroBI is vendored; DashCraft, MetricCraft and dax-rs are candidates, not integrated dependencies. Record upstream commit, SPDX license, dependency obligations, compatibility and benchmarks before adoption.
 - Public repository: synthetic datasets only, no client identity, credentials or billing exports. Product licensing decision pending.
 - No billable infrastructure provisioned. No release until product and installer qualification.
 

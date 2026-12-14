@@ -6,7 +6,7 @@
   "problem": "Les analystes ont besoin de transformer et explorer leurs données sans dépendre de barrières de licence ni d'interfaces trop complexes.",
   "scenario": "Un analyste importe des ventes, définit ses relations et calcule une marge mensuelle avant de partager un rapport reproductible.",
   "differentiation": "La simplicité est une couche au-dessus de modèles sémantiques vérifiables, non une réduction des capacités analytiques.",
-  "architecture": "Interface Tauri React, contrats analytiques Rust, adaptateurs de sources et moteur sélectionné après qualification comparative.",
+  "architecture": "Socle VetroBI React/Tauri/Rust/DuckDB, importé à révision fixe; adaptateurs DashCraft, corpus MetricCraft et service XMLA optionnel sous qualification.",
   "limitations": "Le dépôt est en phase design : aucune parité DAX, M, PBIX ou capacité entreprise n'est encore démontrée.",
   "capabilities": [
     {
@@ -82,7 +82,10 @@
   ],
   "requiredFiles": [
     "docs/FOUNDATION.md",
-    "docs/brand/logo.svg"
+    "docs/brand/logo.svg",
+    "docs/architecture/ADR-001-reuse-first-assembly.md",
+    "docs/architecture/UPSTREAM_BASELINE.md",
+    "apps/desktop/LICENSE.md"
   ],
   "presentation": {
     "variant": "centered",

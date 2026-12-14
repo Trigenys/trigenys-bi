@@ -1,0 +1,40 @@
+# Maintainer: Luis Felipe de Almeida Vieira
+#
+# Usa o binário do .deb oficial ligado ao webkit2gtk-4.1 do sistema, em vez
+# de reempacotar o AppImage: o WebKitGTK embutido no AppImage (Ubuntu 22.04)
+# é antigo e deixa o canvas visivelmente mais lento em distros atuais.
+# Atualize pkgver/sha256sums com scripts/update-aur-pkgbuild.sh <versão>.
+pkgname=vetrobi-bin
+pkgver=0.12.1
+pkgrel=1
+pkgdesc="Open-source Power BI alternative: native BI desktop app that opens .pbip/.pbix, with a Rust DAX engine, Power Query editor and DuckDB"
+arch=('x86_64')
+url="https://github.com/ludoviciphilip/VetroBI"
+license=("LicenseRef-Mutualist-1.3")
+depends=('webkit2gtk-4.1' 'gtk3' 'libsecret' 'hicolor-icon-theme')
+provides=('vetrobi')
+conflicts=('vetrobi' 'prismbi' 'prismbi-bin')
+replaces=('prismbi-bin')
+options=('!strip' '!debug')
+# v0.13 Frente C: o .desktop com MimeType= e o MIME XML do VetroBI já vêm
+# dentro do .deb (gerados pelo tauri-bundler a partir de
+# `tauri.conf.json`'s `bundle.fileAssociations`/`packaging/linux/**`),
+# mas o pacman (ao contrário do dpkg) não roda update-desktop-database/
+# update-mime-database por trigger — o .install faz isso.
+install=vetrobi-bin.install
+_deb="VetroBI_${pkgver}_amd64.deb"
+source=("${_deb}::${url}/releases/download/v${pkgver}/${_deb}"
+        "LICENSE.md::https://raw.githubusercontent.com/ludoviciphilip/VetroBI/v${pkgver}/LICENSE.md")
+sha256sums=('64c215be1b14fa05d86e82e6837afd6fad500576c6d5730210f833bf44b5547e'
+            '82c96d8e5199361f90098229b3374d96666c3edb17fcc74e9a6e81859dd428ef')
+noextract=("${_deb}")
+
+package() {
+  cd "${srcdir}"
+  bsdtar -xf "${_deb}" data.tar.gz
+  bsdtar -xf data.tar.gz -C "${pkgdir}"
+  chmod 755 "${pkgdir}/usr/bin/vetrobi"
+  find "${pkgdir}/usr/share" -type d -exec chmod 755 {} +
+  find "${pkgdir}/usr/share" -type f -exec chmod 644 {} +
+  install -Dm644 "${srcdir}/LICENSE.md" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE.md"
+}

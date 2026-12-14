@@ -1,0 +1,3442 @@
+{
+  "AND": {
+    "name": "AND",
+    "category": "Lógica / Condicional",
+    "syntax": "AND(logical1, logical2)",
+    "description": "Verifica se ambos os argumentos são verdadeiros. Retorna TRUE se ambos forem verdadeiros, senão FALSE.",
+    "example": "AND([Vendas] > 1000, [Margem] > 0.2)"
+  },
+  "OR": {
+    "name": "OR",
+    "category": "Lógica / Condicional",
+    "syntax": "OR(logical1, logical2)",
+    "description": "Verifica se ao menos um argumento é verdadeiro. Retorna TRUE se pelo menos um for verdadeiro.",
+    "example": "OR([Regiao] = \"Sul\", [Regiao] = \"Sudeste\")"
+  },
+  "NOT": {
+    "name": "NOT",
+    "category": "Lógica / Condicional",
+    "syntax": "NOT(logical)",
+    "description": "Inverte o valor lógico de FALSE para TRUE ou de TRUE para FALSE.",
+    "example": "NOT(ISBLANK([Cliente]))"
+  },
+  "TRUE": {
+    "name": "TRUE",
+    "aliases": [
+      "VERDADEIRO"
+    ],
+    "category": "Lógica / Condicional",
+    "syntax": "TRUE()",
+    "description": "Retorna a constante booleana TRUE.",
+    "example": "TRUE()"
+  },
+  "FALSE": {
+    "name": "FALSE",
+    "aliases": [
+      "FALSO"
+    ],
+    "category": "Lógica / Condicional",
+    "syntax": "FALSE()",
+    "description": "Retorna a constante booleana FALSE.",
+    "example": "FALSE()"
+  },
+  "BLANK": {
+    "name": "BLANK",
+    "aliases": [
+      "NULO"
+    ],
+    "category": "Lógica / Condicional",
+    "syntax": "BLANK()",
+    "description": "Retorna um valor em branco (BLANK / nulo) equivalente a uma célula não preenchida.",
+    "example": "IF([Valor] <= 0, BLANK(), [Valor])"
+  },
+  "ERROR": {
+    "name": "ERROR",
+    "category": "Lógica / Condicional",
+    "syntax": "ERROR(text)",
+    "description": "Gera um erro de execução DAX explícito interrompendo a avaliação ou sendo capturado por IFERROR.",
+    "example": "ERROR(\"Valor inesperado\")"
+  },
+  "IF": {
+    "name": "IF",
+    "category": "Lógica / Condicional",
+    "syntax": "IF(logical_test, value_if_true, [value_if_false])",
+    "description": "Verifica uma condição e retorna um valor se for TRUE e outro se for FALSE. Possui avaliação preguiçosa (short-circuit).",
+    "example": "IF([Valor] >= 1000, \"Alto\", \"Normal\")"
+  },
+  "IF.EAGER": {
+    "name": "IF.EAGER",
+    "category": "Lógica / Condicional",
+    "syntax": "IF.EAGER(logical_test, value_if_true, [value_if_false])",
+    "description": "Versão ansiosa de IF que avalia ambas as ramificações de execução.",
+    "example": "IF.EAGER([Valor] >= 1000, [DescontoA], [DescontoB])"
+  },
+  "IFERROR": {
+    "name": "IFERROR",
+    "category": "Lógica / Condicional",
+    "syntax": "IFERROR(value, value_if_error)",
+    "description": "Retorna value_if_error se a expressão resultar em erro, senão retorna o próprio valor.",
+    "example": "IFERROR([Valor] / [Meta], 0)"
+  },
+  "SWITCH": {
+    "name": "SWITCH",
+    "category": "Lógica / Condicional",
+    "syntax": "SWITCH(expression, val1, result1, [val2, result2, ...], [else])",
+    "description": "Avalia uma expressão contra uma lista de valores e retorna o primeiro resultado coincidente (ex: SWITCH(TRUE(), ...)).",
+    "example": "SWITCH([Status], \"A\", \"Ativo\", \"I\", \"Inativo\", \"Outro\")"
+  },
+  "COALESCE": {
+    "name": "COALESCE",
+    "category": "Lógica / Condicional",
+    "syntax": "COALESCE(expr1, expr2, ...)",
+    "description": "Retorna a primeira expressão que não é BLANK (ou vazia em colunas calculadas).",
+    "example": "COALESCE([Telefone], [Celular], \"Sem contato\")"
+  },
+  "IFS": {
+    "name": "IFS",
+    "category": "Lógica / Condicional",
+    "syntax": "IFS(cond1, val1, cond2, val2, [default])",
+    "description": "Avalia múltiplas condições em cascata até encontrar a primeira verdadeira.",
+    "example": "IFS([Nota] >= 9, \"A\", [Nota] >= 7, \"B\", \"C\")"
+  },
+  "BITAND": {
+    "name": "BITAND",
+    "category": "Lógica / Condicional",
+    "syntax": "BITAND(number1, number2)",
+    "description": "Retorna o resultado bit a bit AND entre dois inteiros.",
+    "example": "BITAND(5, 3)"
+  },
+  "BITOR": {
+    "name": "BITOR",
+    "category": "Lógica / Condicional",
+    "syntax": "BITOR(number1, number2)",
+    "description": "Retorna o resultado bit a bit OR entre dois inteiros.",
+    "example": "BITOR(5, 3)"
+  },
+  "BITXOR": {
+    "name": "BITXOR",
+    "category": "Lógica / Condicional",
+    "syntax": "BITXOR(number1, number2)",
+    "description": "Retorna o resultado bit a bit XOR (ou exclusivo) entre dois inteiros.",
+    "example": "BITXOR(5, 3)"
+  },
+  "BITLSHIFT": {
+    "name": "BITLSHIFT",
+    "category": "Lógica / Condicional",
+    "syntax": "BITLSHIFT(number, shift_amount)",
+    "description": "Desloca os bits do número para a esquerda pela quantidade especificada.",
+    "example": "BITLSHIFT(4, 2)"
+  },
+  "BITRSHIFT": {
+    "name": "BITRSHIFT",
+    "category": "Lógica / Condicional",
+    "syntax": "BITRSHIFT(number, shift_amount)",
+    "description": "Desloca os bits do número para a direita pela quantidade especificada.",
+    "example": "BITRSHIFT(16, 2)"
+  },
+  "ISBLANK": {
+    "name": "ISBLANK",
+    "aliases": [
+      "ISNULL",
+      "ISEMPTY"
+    ],
+    "category": "Informação",
+    "syntax": "ISBLANK(value)",
+    "description": "Retorna TRUE se o valor for BLANK (ou nulo/vazio).",
+    "example": "ISBLANK([Comissao])"
+  },
+  "ISERROR": {
+    "name": "ISERROR",
+    "category": "Informação",
+    "syntax": "ISERROR(value)",
+    "description": "Retorna TRUE se a expressão resultar em erro.",
+    "example": "ISERROR(1/0)"
+  },
+  "ISNUMBER": {
+    "name": "ISNUMBER",
+    "aliases": [
+      "ISNUMERIC"
+    ],
+    "category": "Informação",
+    "syntax": "ISNUMBER(value)",
+    "description": "Retorna TRUE se o valor for um número válido, senão FALSE.",
+    "example": "ISNUMBER([Codigo])"
+  },
+  "ISTEXT": {
+    "name": "ISTEXT",
+    "aliases": [
+      "ISSTRING"
+    ],
+    "category": "Informação",
+    "syntax": "ISTEXT(value)",
+    "description": "Retorna TRUE se o valor for um texto/string.",
+    "example": "ISTEXT([Descricao])"
+  },
+  "ISNONTEXT": {
+    "name": "ISNONTEXT",
+    "category": "Informação",
+    "syntax": "ISNONTEXT(value)",
+    "description": "Retorna TRUE se o valor NÃO for um texto (por exemplo números, datas ou em branco).",
+    "example": "ISNONTEXT([Preco])"
+  },
+  "ISLOGICAL": {
+    "name": "ISLOGICAL",
+    "aliases": [
+      "ISBOOLEAN"
+    ],
+    "category": "Informação",
+    "syntax": "ISLOGICAL(value)",
+    "description": "Retorna TRUE se o valor for um booleano (TRUE/FALSE).",
+    "example": "ISLOGICAL([Ativo])"
+  },
+  "ISEVEN": {
+    "name": "ISEVEN",
+    "category": "Informação",
+    "syntax": "ISEVEN(number)",
+    "description": "Retorna TRUE se o número inteiro for par.",
+    "example": "ISEVEN([Quantidade])"
+  },
+  "ISODD": {
+    "name": "ISODD",
+    "category": "Informação",
+    "syntax": "ISODD(number)",
+    "description": "Retorna TRUE se o número inteiro for ímpar.",
+    "example": "ISODD([Quantidade])"
+  },
+  "ISINTEGER": {
+    "name": "ISINTEGER",
+    "aliases": [
+      "ISINT64"
+    ],
+    "category": "Informação",
+    "syntax": "ISINTEGER(value)",
+    "description": "Retorna TRUE se o valor for um número inteiro.",
+    "example": "ISINTEGER([Parcelas])"
+  },
+  "ISDECIMAL": {
+    "name": "ISDECIMAL",
+    "aliases": [
+      "ISDOUBLE",
+      "ISCURRENCY"
+    ],
+    "category": "Informação",
+    "syntax": "ISDECIMAL(value)",
+    "description": "Retorna TRUE se o valor for numérico e contiver casas decimais fracionárias.",
+    "example": "ISDECIMAL([PrecoUnitario])"
+  },
+  "ISDATETIME": {
+    "name": "ISDATETIME",
+    "category": "Informação",
+    "syntax": "ISDATETIME(value)",
+    "description": "Retorna TRUE se o valor puder ser interpretado como data e hora.",
+    "example": "ISDATETIME([DataVenda])"
+  },
+  "CONCAT": {
+    "name": "CONCAT",
+    "category": "Texto",
+    "syntax": "CONCAT(text1, text2, ...)",
+    "description": "Concatena argumentos de texto em uma única sequência.",
+    "example": "CONCAT(\"A\", \"B\", \"C\")"
+  },
+  "UPPER": {
+    "name": "UPPER",
+    "aliases": [
+      "TEXT.UPPER"
+    ],
+    "category": "Texto",
+    "syntax": "UPPER(text)",
+    "description": "Converte todas as letras de um texto em maiúsculas.",
+    "example": "UPPER(\"dado\")"
+  },
+  "LOWER": {
+    "name": "LOWER",
+    "aliases": [
+      "TEXT.LOWER"
+    ],
+    "category": "Texto",
+    "syntax": "LOWER(text)",
+    "description": "Converte todas as letras de um texto em minúsculas.",
+    "example": "LOWER(\"DADO\")"
+  },
+  "PROPER": {
+    "name": "PROPER",
+    "aliases": [
+      "CAPITALIZE"
+    ],
+    "category": "Texto",
+    "syntax": "PROPER(text)",
+    "description": "Converte a primeira letra de cada palavra em maiúscula e o restante em minúscula.",
+    "example": "PROPER(\"insight hub\")"
+  },
+  "TRIM": {
+    "name": "TRIM",
+    "category": "Texto",
+    "syntax": "TRIM(text)",
+    "description": "Remove todos os espaços em branco de um texto, exceto espaços únicos entre palavras.",
+    "example": "TRIM(\"   Power   BI   \")"
+  },
+  "LEN": {
+    "name": "LEN",
+    "category": "Texto",
+    "syntax": "LEN(text)",
+    "description": "Retorna a quantidade de caracteres em uma cadeia de texto.",
+    "example": "LEN(\"Insight\")"
+  },
+  "LEFT": {
+    "name": "LEFT",
+    "category": "Texto",
+    "syntax": "LEFT(text, [num_chars])",
+    "description": "Retorna a quantidade de caracteres especificada a partir do início (esquerda) do texto.",
+    "example": "LEFT(\"Curitiba\", 3)"
+  },
+  "RIGHT": {
+    "name": "RIGHT",
+    "category": "Texto",
+    "syntax": "RIGHT(text, [num_chars])",
+    "description": "Retorna a quantidade de caracteres especificada a partir do fim (direita) do texto.",
+    "example": "RIGHT(\"Curitiba\", 4)"
+  },
+  "MID": {
+    "name": "MID",
+    "category": "Texto",
+    "syntax": "MID(text, start_num, num_chars)",
+    "description": "Retorna uma cadeia de caracteres de um texto a partir da posição inicial (base 1).",
+    "example": "MID(\"InsightHub\", 8, 3)"
+  },
+  "SUBSTITUTE": {
+    "name": "SUBSTITUTE",
+    "category": "Texto",
+    "syntax": "SUBSTITUTE(text, old_text, new_text, [instance_num])",
+    "description": "Substitui texto existente por novo texto em uma cadeia de caracteres.",
+    "example": "SUBSTITUTE(\"a-b-c\", \"-\", \"/\", 2)"
+  },
+  "REPLACE": {
+    "name": "REPLACE",
+    "category": "Texto",
+    "syntax": "REPLACE(old_text, start_num, num_chars, new_text)",
+    "description": "Substitui parte de uma cadeia de texto por um texto diferente com base na posição inicial e no comprimento.",
+    "example": "REPLACE(\"ABC123\", 4, 3, \"456\")"
+  },
+  "CONTAINS": {
+    "name": "CONTAINS",
+    "category": "Texto",
+    "syntax": "CONTAINS(text_or_table, search_term)",
+    "description": "Verifica se o texto contém o termo especificado (ou tabela contém linha).",
+    "example": "CONTAINS([Descricao], \"Premium\")"
+  },
+  "DIVIDE": {
+    "name": "DIVIDE",
+    "category": "Matemática",
+    "syntax": "DIVIDE(numerator, denominator, [alternate_result])",
+    "description": "Realiza divisão segura retornando resultado alternativo ou BLANK em caso de divisão por zero.",
+    "example": "DIVIDE([Vendas], [Meta], 0)"
+  },
+  "ROUND": {
+    "name": "ROUND",
+    "category": "Matemática",
+    "syntax": "ROUND(number, num_digits)",
+    "description": "Arredonda um número para o número de casas decimais especificado.",
+    "example": "ROUND(2.5, 0)"
+  },
+  "ABS": {
+    "name": "ABS",
+    "category": "Matemática",
+    "syntax": "ABS(number)",
+    "description": "Retorna o valor absoluto de um número.",
+    "example": "ABS(-5.5)"
+  },
+  "INT": {
+    "name": "INT",
+    "category": "Matemática",
+    "syntax": "INT(number)",
+    "description": "Arredonda um número para baixo até o inteiro mais próximo em direção a infinito negativo.",
+    "example": "INT(-1.5)"
+  },
+  "FLOOR": {
+    "name": "FLOOR",
+    "category": "Matemática",
+    "syntax": "FLOOR(number, significance)",
+    "description": "Arredonda um número para baixo, em direção a zero, até o múltiplo mais próximo da significância.",
+    "example": "FLOOR(2.5, 1)"
+  },
+  "POWER": {
+    "name": "POWER",
+    "category": "Matemática",
+    "syntax": "POWER(number, power)",
+    "description": "Retorna o resultado de um número elevado a uma potência.",
+    "example": "POWER(2, 3)"
+  },
+  "SQRT": {
+    "name": "SQRT",
+    "category": "Matemática",
+    "syntax": "SQRT(number)",
+    "description": "Retorna a raiz quadrada positiva de um número.",
+    "example": "SQRT(16)"
+  },
+  "MOD": {
+    "name": "MOD",
+    "category": "Matemática",
+    "syntax": "MOD(number, divisor)",
+    "description": "Retorna o resto da divisão. No DAX: MOD(n, d) = n - d * INT(n / d).",
+    "example": "MOD(-3, 2)"
+  },
+  "YEAR": {
+    "name": "YEAR",
+    "category": "Data",
+    "syntax": "YEAR(date)",
+    "description": "Retorna o ano de uma data como um inteiro de 4 dígitos.",
+    "example": "YEAR(\"2024-02-29\")"
+  },
+  "MONTH": {
+    "name": "MONTH",
+    "category": "Data",
+    "syntax": "MONTH(date)",
+    "description": "Retorna o mês como um número de 1 (janeiro) a 12 (dezembro).",
+    "example": "MONTH(\"2024-02-29\")"
+  },
+  "DAY": {
+    "name": "DAY",
+    "category": "Data",
+    "syntax": "DAY(date)",
+    "description": "Retorna o dia do mês (um número de 1 a 31).",
+    "example": "DAY(\"2024-02-29\")"
+  },
+  "TODAY": {
+    "name": "TODAY",
+    "aliases": [
+      "HOJE"
+    ],
+    "category": "Data",
+    "syntax": "TODAY()",
+    "description": "Retorna a data atual no formato YYYY-MM-DD (função volátil).",
+    "example": "TODAY()"
+  },
+  "NOW": {
+    "name": "NOW",
+    "aliases": [
+      "AGORA"
+    ],
+    "category": "Data",
+    "syntax": "NOW()",
+    "description": "Retorna a data e hora atuais (função volátil).",
+    "example": "NOW()"
+  },
+  "DATEDIFF": {
+    "name": "DATEDIFF",
+    "category": "Data",
+    "syntax": "DATEDIFF(date1, date2, interval)",
+    "description": "Retorna a contagem de limites de intervalo ultrapassados entre duas datas.",
+    "example": "DATEDIFF(\"2024-01-01\", \"2024-03-01\", \"month\")"
+  },
+  "FORMAT": {
+    "name": "FORMAT",
+    "category": "Texto",
+    "syntax": "FORMAT(value, format_string)",
+    "description": "Converte um valor em texto de acordo com a cadeia de caracteres de formato especificada.",
+    "example": "FORMAT(1234.5, \"#,0.00\")"
+  },
+  "INDEX": {
+    "name": "INDEX",
+    "category": "Janela e Ranking",
+    "syntax": "INDEX(position, [relation], [orderBy], [blanks], [partitionBy], [matchBy])",
+    "description": "Retorna a linha na posição especificada dentro da relação ordenada. No dialeto de coluna, INDEX() retorna o índice da linha atual.",
+    "example": "INDEX(1, ALL(d_Produto), ORDERBY(d_Produto[Preco], DESC))"
+  },
+  "CEILING": {
+    "name": "CEILING",
+    "category": "Matemática",
+    "syntax": "CEILING(number, significance)",
+    "description": "Arredonda um número para cima, afastando-se de zero, até o múltiplo mais próximo da significância.",
+    "example": "CEILING(2.5, 1)"
+  },
+  "ISO.CEILING": {
+    "name": "ISO.CEILING",
+    "category": "Matemática",
+    "syntax": "ISO.CEILING(number, [significance])",
+    "description": "Arredonda um número para cima até o múltiplo mais próximo, independentemente do sinal da significância.",
+    "example": "ISO.CEILING(4.3, 2)"
+  },
+  "MROUND": {
+    "name": "MROUND",
+    "category": "Matemática",
+    "syntax": "MROUND(number, multiple)",
+    "description": "Retorna um número arredondado para o múltiplo desejado.",
+    "example": "MROUND(10, 3)"
+  },
+  "ROUNDUP": {
+    "name": "ROUNDUP",
+    "category": "Matemática",
+    "syntax": "ROUNDUP(number, num_digits)",
+    "description": "Arredonda um número para cima, afastando-se de zero.",
+    "example": "ROUNDUP(2.1, 0)"
+  },
+  "ROUNDDOWN": {
+    "name": "ROUNDDOWN",
+    "category": "Matemática",
+    "syntax": "ROUNDDOWN(number, num_digits)",
+    "description": "Arredonda um número para baixo, aproximando-se de zero.",
+    "example": "ROUNDDOWN(2.9, 0)"
+  },
+  "TRUNC": {
+    "name": "TRUNC",
+    "category": "Matemática",
+    "syntax": "TRUNC(number, [num_digits])",
+    "description": "Trunca um número para um inteiro removendo a parte fracionária, ou para casas especificadas.",
+    "example": "TRUNC(-1.5)"
+  },
+  "EVEN": {
+    "name": "EVEN",
+    "category": "Matemática",
+    "syntax": "EVEN(number)",
+    "description": "Arredonda um número para cima até o inteiro par mais próximo, afastando-se de zero.",
+    "example": "EVEN(1.5)"
+  },
+  "ODD": {
+    "name": "ODD",
+    "category": "Matemática",
+    "syntax": "ODD(number)",
+    "description": "Arredonda um número para cima até o inteiro ímpar mais próximo, afastando-se de zero.",
+    "example": "ODD(1.5)"
+  },
+  "SIGN": {
+    "name": "SIGN",
+    "category": "Matemática",
+    "syntax": "SIGN(number)",
+    "description": "Retorna o sinal de um número: 1 se positivo, 0 se zero/BLANK, -1 se negativo.",
+    "example": "SIGN(-15)"
+  },
+  "QUOTIENT": {
+    "name": "QUOTIENT",
+    "category": "Matemática",
+    "syntax": "QUOTIENT(numerator, denominator)",
+    "description": "Retorna a parte inteira de uma divisão em direção a zero.",
+    "example": "QUOTIENT(5, 2)"
+  },
+  "SQRTPI": {
+    "name": "SQRTPI",
+    "category": "Matemática",
+    "syntax": "SQRTPI(number)",
+    "description": "Retorna a raiz quadrada de (número * Pi).",
+    "example": "SQRTPI(2)"
+  },
+  "EXP": {
+    "name": "EXP",
+    "category": "Matemática",
+    "syntax": "EXP(number)",
+    "description": "Retorna \"e\" elevado à potência de um número especificado.",
+    "example": "EXP(1)"
+  },
+  "LN": {
+    "name": "LN",
+    "category": "Matemática",
+    "syntax": "LN(number)",
+    "description": "Retorna o logaritmo natural de um número.",
+    "example": "LN(2.7182818)"
+  },
+  "LOG": {
+    "name": "LOG",
+    "category": "Matemática",
+    "syntax": "LOG(number, [base])",
+    "description": "Retorna o logaritmo de um número na base especificada (padrão 10).",
+    "example": "LOG(8, 2)"
+  },
+  "LOG10": {
+    "name": "LOG10",
+    "category": "Matemática",
+    "syntax": "LOG10(number)",
+    "description": "Retorna o logaritmo de base 10 de um número.",
+    "example": "LOG10(100)"
+  },
+  "FACT": {
+    "name": "FACT",
+    "category": "Matemática",
+    "syntax": "FACT(number)",
+    "description": "Retorna o fatorial de um número inteiro não negativo.",
+    "example": "FACT(5)"
+  },
+  "GCD": {
+    "name": "GCD",
+    "category": "Matemática",
+    "syntax": "GCD(number1, number2, ...)",
+    "description": "Retorna o máximo divisor comum (MDC) de dois ou mais inteiros.",
+    "example": "GCD(24, 36)"
+  },
+  "LCM": {
+    "name": "LCM",
+    "category": "Matemática",
+    "syntax": "LCM(number1, number2, ...)",
+    "description": "Retorna o mínimo múltiplo comum (MMC) de dois ou mais inteiros.",
+    "example": "LCM(4, 6)"
+  },
+  "PI": {
+    "name": "PI",
+    "category": "Matemática",
+    "syntax": "PI()",
+    "description": "Retorna o valor da constante matemática Pi (3.141592653589793).",
+    "example": "PI()"
+  },
+  "DEGREES": {
+    "name": "DEGREES",
+    "category": "Matemática",
+    "syntax": "DEGREES(angle)",
+    "description": "Converte radianos em graus.",
+    "example": "DEGREES(PI())"
+  },
+  "RADIANS": {
+    "name": "RADIANS",
+    "category": "Matemática",
+    "syntax": "RADIANS(angle)",
+    "description": "Converte graus em radianos.",
+    "example": "RADIANS(180)"
+  },
+  "RAND": {
+    "name": "RAND",
+    "category": "Matemática",
+    "syntax": "RAND()",
+    "description": "Retorna um número decimal aleatório maior ou igual a 0 e menor que 1 (função volátil).",
+    "example": "RAND()"
+  },
+  "RANDBETWEEN": {
+    "name": "RANDBETWEEN",
+    "category": "Matemática",
+    "syntax": "RANDBETWEEN(bottom, top)",
+    "description": "Retorna um número inteiro aleatório entre os limites especificados inclusive.",
+    "example": "RANDBETWEEN(1, 100)"
+  },
+  "SIN": {
+    "name": "SIN",
+    "category": "Matemática",
+    "syntax": "SIN(number)",
+    "description": "Retorna o seno de um ângulo fornecido em radianos.",
+    "example": "SIN(PI() / 2)"
+  },
+  "COS": {
+    "name": "COS",
+    "category": "Matemática",
+    "syntax": "COS(number)",
+    "description": "Retorna o cosseno de um ângulo fornecido em radianos.",
+    "example": "COS(0)"
+  },
+  "TAN": {
+    "name": "TAN",
+    "category": "Matemática",
+    "syntax": "TAN(number)",
+    "description": "Retorna a tangente de um ângulo fornecido em radianos.",
+    "example": "TAN(PI() / 4)"
+  },
+  "COT": {
+    "name": "COT",
+    "category": "Matemática",
+    "syntax": "COT(number)",
+    "description": "Retorna a cotangente de um ângulo fornecido em radianos.",
+    "example": "COT(PI() / 4)"
+  },
+  "ASIN": {
+    "name": "ASIN",
+    "category": "Matemática",
+    "syntax": "ASIN(number)",
+    "description": "Retorna o arco seno de um número em radianos (-pi/2 a pi/2).",
+    "example": "ASIN(1)"
+  },
+  "ACOS": {
+    "name": "ACOS",
+    "category": "Matemática",
+    "syntax": "ACOS(number)",
+    "description": "Retorna o arco cosseno de um número em radianos (0 a pi).",
+    "example": "ACOS(1)"
+  },
+  "ATAN": {
+    "name": "ATAN",
+    "category": "Matemática",
+    "syntax": "ATAN(number)",
+    "description": "Retorna o arco tangente de um número em radianos (-pi/2 a pi/2).",
+    "example": "ATAN(1)"
+  },
+  "ACOT": {
+    "name": "ACOT",
+    "category": "Matemática",
+    "syntax": "ACOT(number)",
+    "description": "Retorna o arco cotangente de um número em radianos (0 a pi).",
+    "example": "ACOT(1)"
+  },
+  "SINH": {
+    "name": "SINH",
+    "category": "Matemática",
+    "syntax": "SINH(number)",
+    "description": "Retorna o seno hiperbólico de um número.",
+    "example": "SINH(1)"
+  },
+  "COSH": {
+    "name": "COSH",
+    "category": "Matemática",
+    "syntax": "COSH(number)",
+    "description": "Retorna o cosseno hiperbólico de um número.",
+    "example": "COSH(0)"
+  },
+  "TANH": {
+    "name": "TANH",
+    "category": "Matemática",
+    "syntax": "TANH(number)",
+    "description": "Retorna a tangente hiperbólica de um número.",
+    "example": "TANH(1)"
+  },
+  "COTH": {
+    "name": "COTH",
+    "category": "Matemática",
+    "syntax": "COTH(number)",
+    "description": "Retorna a cotangente hiperbólica de um número.",
+    "example": "COTH(1)"
+  },
+  "ASINH": {
+    "name": "ASINH",
+    "category": "Matemática",
+    "syntax": "ASINH(number)",
+    "description": "Retorna o arco seno hiperbólico de um número.",
+    "example": "ASINH(1)"
+  },
+  "ACOSH": {
+    "name": "ACOSH",
+    "category": "Matemática",
+    "syntax": "ACOSH(number)",
+    "description": "Retorna o arco cosseno hiperbólico de um número (maior ou igual a 1).",
+    "example": "ACOSH(1)"
+  },
+  "ATANH": {
+    "name": "ATANH",
+    "category": "Matemática",
+    "syntax": "ATANH(number)",
+    "description": "Retorna o arco tangente hiperbólico de um número (-1 < x < 1).",
+    "example": "ATANH(0.5)"
+  },
+  "ACOTH": {
+    "name": "ACOTH",
+    "category": "Matemática",
+    "syntax": "ACOTH(number)",
+    "description": "Retorna o arco cotangente hiperbólico de um número (|x| > 1).",
+    "example": "ACOTH(2)"
+  },
+  "REPT": {
+    "name": "REPT",
+    "category": "Texto",
+    "syntax": "REPT(text, number_times)",
+    "description": "Repete o texto um determinado número de vezes.",
+    "example": "REPT(\"*-\", 3)"
+  },
+  "FIND": {
+    "name": "FIND",
+    "category": "Texto",
+    "syntax": "FIND(find_text, within_text, [start_num], [not_found_value])",
+    "description": "Retorna a posição inicial da primeira cadeia de texto dentro de outra cadeia (diferencia maiúsculas de minúsculas).",
+    "example": "FIND(\"Hub\", \"InsightHub\")"
+  },
+  "SEARCH": {
+    "name": "SEARCH",
+    "category": "Texto",
+    "syntax": "SEARCH(find_text, within_text, [start_num], [not_found_value])",
+    "description": "Retorna o número da posição inicial de um texto dentro de outro, não diferenciando maiúsculas de minúsculas e aceitando curingas (? e *).",
+    "example": "SEARCH(\"hub\", \"InsightHub\")"
+  },
+  "EXACT": {
+    "name": "EXACT",
+    "category": "Texto",
+    "syntax": "EXACT(text1, text2)",
+    "description": "Compara duas cadeias de texto e retorna TRUE se forem exatamente idênticas (diferencia maiúsculas de minúsculas), senão FALSE.",
+    "example": "EXACT(\"Insight\", \"insight\")"
+  },
+  "CONCATENATE": {
+    "name": "CONCATENATE",
+    "category": "Texto",
+    "syntax": "CONCATENATE(text1, text2)",
+    "description": "Concatena duas cadeias de texto em uma só cadeia.",
+    "example": "CONCATENATE(\"Insight\", \"Hub\")"
+  },
+  "COMBINEVALUES": {
+    "name": "COMBINEVALUES",
+    "category": "Texto",
+    "syntax": "COMBINEVALUES(delimiter, expression1, expression2, ...)",
+    "description": "Concatena dois ou mais valores de texto em uma única cadeia usando o delimitador especificado.",
+    "example": "COMBINEVALUES(\"-\", \"A\", \"B\", \"C\")"
+  },
+  "FIXED": {
+    "name": "FIXED",
+    "category": "Texto",
+    "syntax": "FIXED(number, [decimals], [no_commas])",
+    "description": "Arredonda um número para o número de casas decimais especificado e retorna o resultado como texto formatado.",
+    "example": "FIXED(1234.567, 1)"
+  },
+  "VALUE": {
+    "name": "VALUE",
+    "category": "Texto",
+    "syntax": "VALUE(text)",
+    "description": "Converte uma cadeia de caracteres de texto que representa um número em um número.",
+    "example": "VALUE(\"1.234,50\")"
+  },
+  "UNICHAR": {
+    "name": "UNICHAR",
+    "category": "Texto",
+    "syntax": "UNICHAR(number)",
+    "description": "Retorna o caractere Unicode referenciado pelo valor numérico fornecido.",
+    "example": "UNICHAR(65)"
+  },
+  "UNICODE": {
+    "name": "UNICODE",
+    "category": "Texto",
+    "syntax": "UNICODE(text)",
+    "description": "Retorna o número (ponto de código) correspondente ao primeiro caractere do texto.",
+    "example": "UNICODE(\"A\")"
+  },
+  "CONTAINSSTRING": {
+    "name": "CONTAINSSTRING",
+    "category": "Texto",
+    "syntax": "CONTAINSSTRING(within_text, find_text)",
+    "description": "Retorna TRUE se within_text contiver find_text (não diferencia maiúsculas de minúsculas).",
+    "example": "CONTAINSSTRING(\"InsightHub\", \"hub\")"
+  },
+  "CONTAINSSTRINGEXACT": {
+    "name": "CONTAINSSTRINGEXACT",
+    "category": "Texto",
+    "syntax": "CONTAINSSTRINGEXACT(within_text, find_text)",
+    "description": "Retorna TRUE se within_text contiver find_text (diferencia maiúsculas de minúsculas).",
+    "example": "CONTAINSSTRINGEXACT(\"InsightHub\", \"Hub\")"
+  },
+  "TEXTCONTAINS": {
+    "name": "TEXTCONTAINS",
+    "category": "Texto",
+    "syntax": "TEXTCONTAINS(within_text, find_text, [comparison_type])",
+    "description": "Verifica se uma cadeia contém outra. comparison_type 0 = linguístico (ignora maiúsculas), 1 = ordinal (exato).",
+    "example": "TEXTCONTAINS(\"InsightHub\", \"hub\", 0)"
+  },
+  "TEXTSIMILARITY": {
+    "name": "TEXTSIMILARITY",
+    "category": "Texto",
+    "syntax": "TEXTSIMILARITY(text1, text2)",
+    "description": "Calcula o índice de similaridade entre dois textos (0.0 a 1.0). Implementado via razão de distância Levenshtein normalizada.",
+    "example": "TEXTSIMILARITY(\"Curitiba\", \"Curitiba\")"
+  },
+  "DATE": {
+    "name": "DATE",
+    "category": "Data",
+    "syntax": "DATE(year, month, day)",
+    "description": "Cria uma data a partir do ano, mês e dia especificados, normalizando automaticamente estouros.",
+    "example": "DATE(2024, 14, 1)"
+  },
+  "DATEVALUE": {
+    "name": "DATEVALUE",
+    "category": "Data",
+    "syntax": "DATEVALUE(date_text)",
+    "description": "Converte uma data em formato de texto para um valor de data.",
+    "example": "DATEVALUE(\"2024-02-15\")"
+  },
+  "TIME": {
+    "name": "TIME",
+    "category": "Data",
+    "syntax": "TIME(hour, minute, second)",
+    "description": "Converte horas, minutos e segundos em um horário formatado como HH:MM:SS.",
+    "example": "TIME(14, 30, 0)"
+  },
+  "TIMEVALUE": {
+    "name": "TIMEVALUE",
+    "category": "Data",
+    "syntax": "TIMEVALUE(time_text)",
+    "description": "Converte um horário em formato de texto para a fração decimal do dia correspondente.",
+    "example": "TIMEVALUE(\"12:00:00\")"
+  },
+  "QUARTER": {
+    "name": "QUARTER",
+    "category": "Data",
+    "syntax": "QUARTER(date)",
+    "description": "Retorna o trimestre da data como um número de 1 a 4.",
+    "example": "QUARTER(\"2024-02-29\")"
+  },
+  "HOUR": {
+    "name": "HOUR",
+    "category": "Data",
+    "syntax": "HOUR(datetime)",
+    "description": "Retorna a hora como um número de 0 (meia-noite) a 23.",
+    "example": "HOUR(\"2024-01-01 14:30:00\")"
+  },
+  "MINUTE": {
+    "name": "MINUTE",
+    "category": "Data",
+    "syntax": "MINUTE(datetime)",
+    "description": "Retorna o minuto como um número de 0 a 59.",
+    "example": "MINUTE(\"2024-01-01 14:30:00\")"
+  },
+  "SECOND": {
+    "name": "SECOND",
+    "category": "Data",
+    "syntax": "SECOND(datetime)",
+    "description": "Retorna o segundo como um número de 0 a 59.",
+    "example": "SECOND(\"2024-01-01 14:30:45\")"
+  },
+  "WEEKDAY": {
+    "name": "WEEKDAY",
+    "category": "Data",
+    "syntax": "WEEKDAY(date, [return_type])",
+    "description": "Retorna o dia da semana como número de acordo com return_type (1, 2, 3, 11-17).",
+    "example": "WEEKDAY(\"2024-02-29\", 1)"
+  },
+  "WEEKNUM": {
+    "name": "WEEKNUM",
+    "category": "Data",
+    "syntax": "WEEKNUM(date, [return_type])",
+    "description": "Retorna o número da semana no ano de acordo com return_type (1, 2, 11-17, 21).",
+    "example": "WEEKNUM(\"2024-02-29\", 2)"
+  },
+  "YEARFRAC": {
+    "name": "YEARFRAC",
+    "category": "Data",
+    "syntax": "YEARFRAC(start_date, end_date, [basis])",
+    "description": "Calcula a fração do ano representada pelo número de dias entre duas datas (bases 0 a 4).",
+    "example": "YEARFRAC(\"2024-01-01\", \"2024-07-01\", 1)"
+  },
+  "EDATE": {
+    "name": "EDATE",
+    "category": "Data",
+    "syntax": "EDATE(start_date, months)",
+    "description": "Retorna a data que corresponde ao número de meses antes ou depois da data inicial.",
+    "example": "EDATE(\"2024-01-31\", 1)"
+  },
+  "EOMONTH": {
+    "name": "EOMONTH",
+    "category": "Data",
+    "syntax": "EOMONTH(start_date, months)",
+    "description": "Retorna a data do último dia do mês antes ou depois de um número especificado de meses.",
+    "example": "EOMONTH(\"2024-01-31\", 1)"
+  },
+  "NETWORKDAYS": {
+    "name": "NETWORKDAYS",
+    "category": "Data",
+    "syntax": "NETWORKDAYS(start_date, end_date, [weekend], [holidays])",
+    "description": "Retorna o número de dias úteis inteiros entre start_date e end_date.",
+    "example": "NETWORKDAYS(\"2024-01-01\", \"2024-01-10\")"
+  },
+  "UTCNOW": {
+    "name": "UTCNOW",
+    "category": "Data",
+    "syntax": "UTCNOW()",
+    "description": "Retorna a data e hora atuais em fuso horário UTC (função volátil).",
+    "example": "UTCNOW()"
+  },
+  "UTCTODAY": {
+    "name": "UTCTODAY",
+    "category": "Data",
+    "syntax": "UTCTODAY()",
+    "description": "Retorna a data atual em UTC no formato YYYY-MM-DD (função volátil).",
+    "example": "UTCTODAY()"
+  },
+  "CONVERT": {
+    "name": "CONVERT",
+    "category": "Matemática",
+    "syntax": "CONVERT(expression, data_type)",
+    "description": "Converte uma expressão para o tipo de dados especificado (\"INTEGER\", \"DOUBLE\", \"STRING\", \"BOOLEAN\", \"DATETIME\", \"CURRENCY\").",
+    "example": "CONVERT(\"123.45\", \"DOUBLE\")"
+  },
+  "CURRENCY": {
+    "name": "CURRENCY",
+    "category": "Matemática",
+    "syntax": "CURRENCY(value)",
+    "description": "Converte o argumento no tipo Moeda do DAX (ponto fixo com 4 casas decimais).",
+    "example": "CURRENCY(123.45678)"
+  },
+  "SUM": {
+    "name": "SUM",
+    "category": "Agregação",
+    "syntax": "SUM(column)",
+    "description": "Calcula a soma de todos os números em uma coluna no contexto de filtro ativo.",
+    "example": "SUM(f_Vendas[ValorTotal])"
+  },
+  "AVERAGE": {
+    "name": "AVERAGE",
+    "aliases": [
+      "AVG"
+    ],
+    "category": "Agregação",
+    "syntax": "AVERAGE(column)",
+    "description": "Calcula a média aritmética de todos os números de uma coluna. Ignora BLANKs.",
+    "example": "AVERAGE(f_Vendas[ValorTotal])"
+  },
+  "AVERAGEA": {
+    "name": "AVERAGEA",
+    "category": "Agregação",
+    "syntax": "AVERAGEA(column)",
+    "description": "Calcula a média tratando TRUE como 1, FALSE como 0 e texto não numérico como 0.",
+    "example": "AVERAGEA(Tabela[Coluna])"
+  },
+  "MIN": {
+    "name": "MIN",
+    "category": "Agregação",
+    "syntax": "MIN(column)",
+    "description": "Retorna o menor valor de uma coluna (numérica, data ou texto).",
+    "example": "MIN(f_Vendas[Data])"
+  },
+  "MAX": {
+    "name": "MAX",
+    "category": "Agregação",
+    "syntax": "MAX(column)",
+    "description": "Retorna o maior valor de uma coluna (numérica, data ou texto).",
+    "example": "MAX(f_Vendas[ValorTotal])"
+  },
+  "MINA": {
+    "name": "MINA",
+    "category": "Agregação",
+    "syntax": "MINA(column)",
+    "description": "Retorna o menor valor tratando TRUE=1, FALSE=0 e texto=0.",
+    "example": "MINA(Tabela[Coluna])"
+  },
+  "MAXA": {
+    "name": "MAXA",
+    "category": "Agregação",
+    "syntax": "MAXA(column)",
+    "description": "Retorna o maior valor tratando TRUE=1, FALSE=0 e texto=0.",
+    "example": "MAXA(Tabela[Coluna])"
+  },
+  "COUNT": {
+    "name": "COUNT",
+    "category": "Agregação",
+    "syntax": "COUNT(column)",
+    "description": "Conta o número de valores que não são BLANK em uma coluna. Retorna BLANK se a tabela estiver vazia.",
+    "example": "COUNT(f_Vendas[ID_Venda])"
+  },
+  "COUNTA": {
+    "name": "COUNTA",
+    "category": "Agregação",
+    "syntax": "COUNTA(column)",
+    "description": "Conta qualquer valor que não esteja em branco (números, texto, datas, booleanos).",
+    "example": "COUNTA(f_Vendas[Canal])"
+  },
+  "COUNTBLANK": {
+    "name": "COUNTBLANK",
+    "category": "Agregação",
+    "syntax": "COUNTBLANK(column)",
+    "description": "Conta o número de valores em branco (BLANK/nulo) em uma coluna.",
+    "example": "COUNTBLANK(d_Clientes[Telefone])"
+  },
+  "COUNTROWS": {
+    "name": "COUNTROWS",
+    "category": "Agregação",
+    "syntax": "COUNTROWS([table])",
+    "description": "Conta o número de linhas na tabela especificada no contexto de filtro atual.",
+    "example": "COUNTROWS(f_Vendas)"
+  },
+  "DISTINCTCOUNT": {
+    "name": "DISTINCTCOUNT",
+    "category": "Agregação",
+    "syntax": "DISTINCTCOUNT(column)",
+    "description": "Conta o número de valores distintos em uma coluna, incluindo BLANK se existir. Retorna BLANK se não houver linhas.",
+    "example": "DISTINCTCOUNT(f_Vendas[ID_Cliente])"
+  },
+  "DISTINCTCOUNTNOBLANK": {
+    "name": "DISTINCTCOUNTNOBLANK",
+    "category": "Agregação",
+    "syntax": "DISTINCTCOUNTNOBLANK(column)",
+    "description": "Conta o número de valores distintos em uma coluna, excluindo BLANKs.",
+    "example": "DISTINCTCOUNTNOBLANK(f_Vendas[ID_Cliente])"
+  },
+  "APPROXIMATEDISTINCTCOUNT": {
+    "name": "APPROXIMATEDISTINCTCOUNT",
+    "category": "Agregação",
+    "syntax": "APPROXIMATEDISTINCTCOUNT(column)",
+    "description": "Retorna a contagem aproximada de valores distintos de uma coluna.",
+    "example": "APPROXIMATEDISTINCTCOUNT(f_Vendas[ID_Cliente])"
+  },
+  "PRODUCT": {
+    "name": "PRODUCT",
+    "category": "Agregação",
+    "syntax": "PRODUCT(column)",
+    "description": "Retorna o produto de todos os números em uma coluna.",
+    "example": "PRODUCT(Tabela[Taxa])"
+  },
+  "MEDIAN": {
+    "name": "MEDIAN",
+    "category": "Estatística",
+    "syntax": "MEDIAN(column)",
+    "description": "Calcula a mediana dos valores numéricos em uma coluna.",
+    "example": "MEDIAN(f_Vendas[Valor])"
+  },
+  "SUMX": {
+    "name": "SUMX",
+    "category": "Agregação",
+    "syntax": "SUMX(table, expression)",
+    "description": "Itera linha a linha sobre uma tabela avaliando a expressão e somando os resultados no contexto de filtro ativo.",
+    "example": "SUMX(f_Vendas, f_Vendas[Qtd] * RELATED(d_Produto[Preco]))"
+  },
+  "AVERAGEX": {
+    "name": "AVERAGEX",
+    "category": "Agregação",
+    "syntax": "AVERAGEX(table, expression)",
+    "description": "Calcula a média de uma expressão avaliada para cada linha de uma tabela.",
+    "example": "AVERAGEX(f_Vendas, f_Vendas[Qtd] * f_Vendas[Preco])"
+  },
+  "COUNTX": {
+    "name": "COUNTX",
+    "category": "Agregação",
+    "syntax": "COUNTX(table, expression)",
+    "description": "Conta o número de linhas onde a expressão avaliada não resulta em BLANK.",
+    "example": "COUNTX(f_Vendas, f_Vendas[ValorTotal])"
+  },
+  "COUNTAX": {
+    "name": "COUNTAX",
+    "category": "Agregação",
+    "syntax": "COUNTAX(table, expression)",
+    "description": "Conta os valores não em branco incluindo strings e booleanos ao avaliar a expressão para cada linha de uma tabela.",
+    "example": "COUNTAX(d_Cliente, d_Cliente[Cidade])"
+  },
+  "MINX": {
+    "name": "MINX",
+    "category": "Agregação",
+    "syntax": "MINX(table, expression)",
+    "description": "Retorna o menor valor resultante da avaliação de uma expressão para cada linha de uma tabela.",
+    "example": "MINX(f_Vendas, f_Vendas[ValorTotal])"
+  },
+  "MAXX": {
+    "name": "MAXX",
+    "category": "Agregação",
+    "syntax": "MAXX(table, expression)",
+    "description": "Retorna o maior valor resultante da avaliação de uma expressão para cada linha de uma tabela.",
+    "example": "MAXX(f_Vendas, f_Vendas[ValorTotal])"
+  },
+  "PRODUCTX": {
+    "name": "PRODUCTX",
+    "category": "Agregação",
+    "syntax": "PRODUCTX(table, expression)",
+    "description": "Retorna o produto de uma expressão avaliada para cada linha de uma tabela.",
+    "example": "PRODUCTX(Tabela, 1 + Tabela[Taxa])"
+  },
+  "MEDIANX": {
+    "name": "MEDIANX",
+    "category": "Estatística",
+    "syntax": "MEDIANX(table, expression)",
+    "description": "Avalia a expressão para cada linha da tabela e calcula a mediana.",
+    "example": "MEDIANX(f_Vendas, f_Vendas[Qtd] * f_Vendas[PrecoUnitario])"
+  },
+  "GEOMEANX": {
+    "name": "GEOMEANX",
+    "category": "Estatística",
+    "syntax": "GEOMEANX(table, expression)",
+    "description": "Avalia a expressão para cada linha da tabela e calcula a média geométrica.",
+    "example": "GEOMEANX(f_Vendas, f_Vendas[Preco] / f_Vendas[Custo])"
+  },
+  "CONCATENATEX": {
+    "name": "CONCATENATEX",
+    "category": "Agregação",
+    "syntax": "CONCATENATEX(table, expression, [delimiter], [orderBy_expression], [order])",
+    "description": "Concatena o resultado de uma expressão avaliada para cada linha em uma tabela com delimitador e ordenação opcionais.",
+    "example": "CONCATENATEX(d_Cliente, d_Cliente[Cliente], \", \", d_Cliente[Cliente], ASC)"
+  },
+  "RANKX": {
+    "name": "RANKX",
+    "category": "Janela e Ranking",
+    "syntax": "RANKX(table, expression, [value], [order], [ties])",
+    "description": "Calcula o ranking de uma expressão sobre uma tabela avaliada para cada linha. Suporta ordem ASC/DESC e desempate Skip/Dense.",
+    "example": "RANKX(ALL(d_Cliente[Nome]), [Total Vendas], , DESC, Dense)"
+  },
+  "ALL": {
+    "name": "ALL",
+    "category": "Filtro",
+    "syntax": "ALL([table_or_column], [column2], ...)",
+    "description": "Remove os filtros do contexto para a tabela ou colunas especificadas. Retorna todas as linhas ou valores distintos sem filtro.",
+    "example": "CALCULATE([Total], ALL(f_Vendas))"
+  },
+  "ALLEXCEPT": {
+    "name": "ALLEXCEPT",
+    "category": "Filtro",
+    "syntax": "ALLEXCEPT(table, [column1], [column2], ...)",
+    "description": "Remove todos os filtros de contexto da tabela, exceto os filtros que foram aplicados às colunas especificadas.",
+    "example": "CALCULATE([Total], ALLEXCEPT(f_Vendas, f_Vendas[Segmento]))"
+  },
+  "ALLNOBLANKROW": {
+    "name": "ALLNOBLANKROW",
+    "category": "Filtro",
+    "syntax": "ALLNOBLANKROW(table_or_column)",
+    "description": "Semelhante a ALL, mas exclui a linha em branco adicionada pelo DAX para relacionamentos órfãos.",
+    "example": "ALLNOBLANKROW(d_Clientes[Segmento])"
+  },
+  "ALLSELECTED": {
+    "name": "ALLSELECTED",
+    "category": "Filtro",
+    "syntax": "ALLSELECTED([table_or_column])",
+    "description": "Retorna todas as linhas em uma tabela ou todos os valores em uma coluna, ignorando filtros do visual atual mas mantendo filtros externos.",
+    "example": "CALCULATE([Total], ALLSELECTED(f_Vendas))"
+  },
+  "ALLCROSSFILTERED": {
+    "name": "ALLCROSSFILTERED",
+    "category": "Filtro",
+    "syntax": "ALLCROSSFILTERED(table)",
+    "description": "Limpa todos os filtros aplicados à tabela e a todas as outras tabelas relacionadas a ela.",
+    "example": "CALCULATE([Total], ALLCROSSFILTERED(f_Vendas))"
+  },
+  "REMOVEFILTERS": {
+    "name": "REMOVEFILTERS",
+    "category": "Filtro",
+    "syntax": "REMOVEFILTERS([table_or_column], ...)",
+    "description": "Remove filtros das tabelas ou colunas especificadas. É sinônimo de ALL quando usado como modificador de filtro.",
+    "example": "CALCULATE([Total], REMOVEFILTERS(d_Calendario[Ano]))"
+  },
+  "KEEPFILTERS": {
+    "name": "KEEPFILTERS",
+    "category": "Filtro",
+    "syntax": "KEEPFILTERS(expression)",
+    "description": "Modifica como os filtros são aplicados durante a avaliação de uma função CALCULATE, fazendo interseção em vez de sobrescrever.",
+    "example": "CALCULATE([Total], KEEPFILTERS(f_Vendas[Regiao] = \"Sul\"))"
+  },
+  "VALUES": {
+    "name": "VALUES",
+    "category": "Filtro",
+    "syntax": "VALUES(table_or_column)",
+    "description": "Retorna uma tabela de uma coluna que contém os valores distintos da coluna ou tabela no contexto atual.",
+    "example": "VALUES(d_Clientes[Segmento])"
+  },
+  "DISTINCT": {
+    "name": "DISTINCT",
+    "category": "Filtro",
+    "syntax": "DISTINCT(table_or_column)",
+    "description": "Retorna uma tabela de uma coluna contendo valores distintos no contexto de filtro atual.",
+    "example": "DISTINCT(f_Vendas[Canal])"
+  },
+  "SELECTEDVALUE": {
+    "name": "SELECTEDVALUE",
+    "category": "Filtro",
+    "syntax": "SELECTEDVALUE(column, [alternateResult])",
+    "description": "Retorna o valor quando o contexto para a coluna foi filtrado para apenas um valor distinto. Caso contrário, retorna o resultado alternativo (ou BLANK).",
+    "example": "SELECTEDVALUE(d_Calendario[Ano], \"Vários Anos\")"
+  },
+  "HASONEVALUE": {
+    "name": "HASONEVALUE",
+    "category": "Filtro",
+    "syntax": "HASONEVALUE(column)",
+    "description": "Retorna TRUE quando o contexto de coluna tem exatamente um valor distinto visível.",
+    "example": "HASONEVALUE(d_Clientes[Segmento])"
+  },
+  "HASONEFILTER": {
+    "name": "HASONEFILTER",
+    "category": "Filtro",
+    "syntax": "HASONEFILTER(column)",
+    "description": "Retorna TRUE quando o número de valores diretamente filtrados na coluna for exatamente um.",
+    "example": "HASONEFILTER(d_Calendario[Ano])"
+  },
+  "ISFILTERED": {
+    "name": "ISFILTERED",
+    "category": "Filtro",
+    "syntax": "ISFILTERED(table_or_column)",
+    "description": "Retorna TRUE quando há filtros diretos aplicados à coluna ou tabela.",
+    "example": "ISFILTERED(d_Clientes[Cidade])"
+  },
+  "ISCROSSFILTERED": {
+    "name": "ISCROSSFILTERED",
+    "category": "Filtro",
+    "syntax": "ISCROSSFILTERED(table_or_column)",
+    "description": "Retorna TRUE quando a coluna ou tabela está sendo filtrada direta ou indiretamente por outra tabela relacionada.",
+    "example": "ISCROSSFILTERED(f_Vendas)"
+  },
+  "ISEMPTY": {
+    "name": "ISEMPTY",
+    "category": "Filtro",
+    "syntax": "ISEMPTY(table)",
+    "description": "Retorna TRUE se a tabela ou expressão de tabela não contiver nenhuma linha no contexto de filtro atual.",
+    "example": "ISEMPTY(f_Vendas)"
+  },
+  "FILTERS": {
+    "name": "FILTERS",
+    "category": "Filtro",
+    "syntax": "FILTERS(columnName)",
+    "description": "Retorna os valores que estão sendo aplicados diretamente como filtros à coluna especificada.",
+    "example": "FILTERS(d_Clientes[Segmento])"
+  },
+  "LOOKUPVALUE": {
+    "name": "LOOKUPVALUE",
+    "category": "Filtro",
+    "syntax": "LOOKUPVALUE(result_column, search_column1, search_value1, [search_column2, search_value2, ...], [alternateResult])",
+    "description": "Retorna o valor de result_column para a linha que atende a todos os critérios especificados por search_column e search_value.",
+    "example": "LOOKUPVALUE(d_Produtos[Preco], d_Produtos[ID_Produto], f_Vendas[ID_Produto])"
+  },
+  "EARLIER": {
+    "name": "EARLIER",
+    "category": "Filtro",
+    "syntax": "EARLIER(column, [number])",
+    "description": "Retorna o valor atual da coluna especificada em um passo de avaliação externa da tabela atual.",
+    "example": "EARLIER(f_Vendas[ValorTotal], 1)"
+  },
+  "EARLIEST": {
+    "name": "EARLIEST",
+    "category": "Filtro",
+    "syntax": "EARLIEST(column)",
+    "description": "Retorna o valor atual da coluna especificada na etapa de avaliação mais externa da tabela.",
+    "example": "EARLIEST(f_Vendas[ValorTotal])"
+  },
+  "CALCULATE": {
+    "name": "CALCULATE",
+    "category": "Filtro",
+    "syntax": "CALCULATE(expression, [filter1], [filter2], ...)",
+    "description": "Avalia uma expressão sob um contexto modificado pelos filtros informados (transição de contexto e sobreposição de filtros).",
+    "example": "CALCULATE([Total Vendas], d_Produto[Categoria] = \"Eletrônicos\")"
+  },
+  "CALCULATETABLE": {
+    "name": "CALCULATETABLE",
+    "category": "Filtro",
+    "syntax": "CALCULATETABLE(table, [filter1], [filter2], ...)",
+    "description": "Avalia uma expressão de tabela em um contexto modificado pelos filtros informados.",
+    "example": "CALCULATETABLE(f_Vendas, d_Produto[Preco] > 1000)"
+  },
+  "FILTER": {
+    "name": "FILTER",
+    "category": "Filtro",
+    "syntax": "FILTER(table, filter_expression)",
+    "description": "Retorna uma tabela contendo apenas as linhas que satisfazem a condição de filtro avaliada linha a linha.",
+    "example": "FILTER(f_Vendas, f_Vendas[Qtd] > 1)"
+  },
+  "CONTAINSROW": {
+    "name": "CONTAINSROW",
+    "category": "Filtro",
+    "syntax": "CONTAINSROW(tableExpr, scalarExpr1, [scalarExpr2], ...)",
+    "description": "Retorna TRUE se uma linha de valores informados existir na expressão de tabela especificada.",
+    "example": "CONTAINSROW(VALUES(d_Clientes[Segmento]), \"Corporativo\")"
+  },
+  "TREATAS": {
+    "name": "TREATAS",
+    "category": "Filtro",
+    "syntax": "TREATAS(tableExpression, <column1>, [<column2>], ...)",
+    "description": "Aplica o resultado de uma expressão de tabela como filtros em colunas de uma tabela não relacionada.",
+    "example": "CALCULATE([Total], TREATAS(VALUES(DimAux[Mes]), d_Calendario[Mes]))"
+  },
+  "ALLSELECTEDAPPLY": {
+    "name": "ALLSELECTEDAPPLY",
+    "category": "Filtro",
+    "syntax": "ALLSELECTEDAPPLY([table_or_column])",
+    "description": "Aplica modificadores explícitos de escopo ALLSELECTED no contexto de filtro.",
+    "example": "CALCULATE([Total], ALLSELECTEDAPPLY())"
+  },
+  "ALLSELECTEDREMOVE": {
+    "name": "ALLSELECTEDREMOVE",
+    "category": "Filtro",
+    "syntax": "ALLSELECTEDREMOVE([table_or_column])",
+    "description": "Remove filtros de sombra ALLSELECTED do contexto de cálculo atual.",
+    "example": "CALCULATE([Total], ALLSELECTEDREMOVE())"
+  },
+  "ALWAYSAPPLY": {
+    "name": "ALWAYSAPPLY",
+    "category": "Filtro",
+    "syntax": "ALWAYSAPPLY(<filterExpr>)",
+    "description": "Garante a aplicação obrigatória de uma expressão de filtro dentro de CALCULATE.",
+    "example": "CALCULATE([Total], ALWAYSAPPLY(f_Vendas[Status] = \"Pago\"))"
+  },
+  "NONFILTER": {
+    "name": "NONFILTER",
+    "category": "Filtro",
+    "syntax": "NONFILTER(<column>)",
+    "description": "Marca uma coluna de expressão para não participar como filtro direto de agrupamento.",
+    "example": "NONFILTER(d_Produto[Categoria])"
+  },
+  "RELATED": {
+    "name": "RELATED",
+    "category": "Filtro",
+    "syntax": "RELATED(column)",
+    "description": "Retorna um valor relacionado de outra tabela navegando por um relacionamento no contexto de linha.",
+    "example": "RELATED(d_Clientes[Segmento])"
+  },
+  "RELATEDTABLE": {
+    "name": "RELATEDTABLE",
+    "category": "Filtro",
+    "syntax": "RELATEDTABLE(table)",
+    "description": "Retorna a tabela de linhas relacionadas à linha atual no contexto de linha.",
+    "example": "RELATEDTABLE(f_Vendas)"
+  },
+  "USERELATIONSHIP": {
+    "name": "USERELATIONSHIP",
+    "category": "Filtro",
+    "syntax": "USERELATIONSHIP(columnName1, columnName2)",
+    "description": "Ativa um relacionamento inativo existente entre duas colunas durante o cálculo de CALCULATE.",
+    "example": "CALCULATE([Total], USERELATIONSHIP(f_Vendas[DataEnvio], d_Calendario[Data]))"
+  },
+  "CROSSFILTER": {
+    "name": "CROSSFILTER",
+    "category": "Filtro",
+    "syntax": "CROSSFILTER(columnName1, columnName2, direction)",
+    "description": "Especifica a direção de filtragem cruzada a ser usada durante a avaliação de uma expressão CALCULATE.",
+    "example": "CALCULATE([Total], CROSSFILTER(f_Vendas[ID_Cliente], d_Clientes[ID_Cliente], \"both\"))"
+  },
+  "ROW": {
+    "name": "ROW",
+    "category": "Tabela",
+    "syntax": "ROW(name1, expression1, [name2, expression2, ...])",
+    "description": "Retorna uma tabela com uma única linha contendo valores calculados a partir das expressões fornecidas.",
+    "example": "ROW(\"Total Vendas\", [Total], \"Meta\", 10000)"
+  },
+  "GENERATESERIES": {
+    "name": "GENERATESERIES",
+    "category": "Tabela",
+    "syntax": "GENERATESERIES(startValue, endValue, [incrementValue])",
+    "description": "Retorna uma tabela de uma única coluna [Value] com uma série de valores de startValue até endValue com o incremento especificado.",
+    "example": "GENERATESERIES(1, 10, 2)"
+  },
+  "DATATABLE": {
+    "name": "DATATABLE",
+    "category": "Tabela",
+    "syntax": "DATATABLE(columnName1, dataType1, [columnName2, dataType2, ...], data)",
+    "description": "Define uma tabela inline com colunas, tipos e valores estáticos.",
+    "example": "DATATABLE(\"Cor\", STRING, \"Codigo\", INTEGER, { {\"Azul\", 1}, {\"Verde\", 2} })"
+  },
+  "UNION": {
+    "name": "UNION",
+    "category": "Tabela",
+    "syntax": "UNION(table1, table2, [table3, ...])",
+    "description": "Cria uma tabela unindo as linhas de duas ou mais tabelas. A tabela resultante herda as colunas da primeira tabela.",
+    "example": "UNION(f_Vendas2023, f_Vendas2024)"
+  },
+  "INTERSECT": {
+    "name": "INTERSECT",
+    "category": "Tabela",
+    "syntax": "INTERSECT(leftTable, rightTable)",
+    "description": "Retorna a interseção de linhas entre duas tabelas, mantendo as duplicatas de leftTable se presentes em rightTable.",
+    "example": "INTERSECT(VALUES(ClientesA), VALUES(ClientesB))"
+  },
+  "EXCEPT": {
+    "name": "EXCEPT",
+    "category": "Tabela",
+    "syntax": "EXCEPT(leftTable, rightTable)",
+    "description": "Retorna as linhas de leftTable que não aparecem em rightTable.",
+    "example": "EXCEPT(VALUES(TodosClientes), VALUES(ClientesInadimplentes))"
+  },
+  "CROSSJOIN": {
+    "name": "CROSSJOIN",
+    "category": "Tabela",
+    "syntax": "CROSSJOIN(table1, table2, [table3, ...])",
+    "description": "Retorna o produto cartesiano das linhas de duas ou mais tabelas.",
+    "example": "CROSSJOIN(d_Produtos, d_Canais)"
+  },
+  "NATURALINNERJOIN": {
+    "name": "NATURALINNERJOIN",
+    "category": "Tabela",
+    "syntax": "NATURALINNERJOIN(leftTable, rightTable)",
+    "description": "Executa uma junção interna baseada nas colunas comuns entre as duas tabelas.",
+    "example": "NATURALINNERJOIN(Tabela1, Tabela2)"
+  },
+  "NATURALLEFTOUTERJOIN": {
+    "name": "NATURALLEFTOUTERJOIN",
+    "category": "Tabela",
+    "syntax": "NATURALLEFTOUTERJOIN(leftTable, rightTable)",
+    "description": "Executa uma junção externa à esquerda baseada nas colunas comuns entre as duas tabelas.",
+    "example": "NATURALLEFTOUTERJOIN(Tabela1, Tabela2)"
+  },
+  "NAMEOF": {
+    "name": "NAMEOF",
+    "category": "Texto",
+    "syntax": "NAMEOF(<ColumnOrMeasure>)",
+    "description": "Retorna o nome da coluna ou medida fornecida como referência de texto.",
+    "example": "NAMEOF(d_Produtos[PrecoUnitario])"
+  },
+  "TOPN": {
+    "name": "TOPN",
+    "category": "Tabela",
+    "syntax": "TOPN(n_value, table, [orderBy_expression], [order], ...)",
+    "description": "Retorna as primeiras N linhas de uma tabela ordenada por uma ou mais expressões.",
+    "example": "TOPN(5, VALUES(d_Produtos[Nome]), [Total Vendas], DESC)"
+  },
+  "TOPNSKIP": {
+    "name": "TOPNSKIP",
+    "category": "Tabela",
+    "syntax": "TOPNSKIP(n_value, skip_value, table, [orderBy_expression], [order])",
+    "description": "Ignora as primeiras skip_value linhas e retorna as próximas n_value linhas.",
+    "example": "TOPNSKIP(10, 5, d_Clientes)"
+  },
+  "TOPNPERLEVEL": {
+    "name": "TOPNPERLEVEL",
+    "category": "Tabela",
+    "syntax": "TOPNPERLEVEL(n_value, table, level_column, [orderBy], [order])",
+    "description": "Retorna as N primeiras linhas por nível de agrupamento.",
+    "example": "TOPNPERLEVEL(3, f_Vendas, f_Vendas[Categoria])"
+  },
+  "SAMPLE": {
+    "name": "SAMPLE",
+    "category": "Tabela",
+    "syntax": "SAMPLE(n_value, table, [order_by_col], [order])",
+    "description": "Retorna uma amostra de N linhas da tabela especificada.",
+    "example": "SAMPLE(10, f_Vendas)"
+  },
+  "DETAILROWS": {
+    "name": "DETAILROWS",
+    "category": "Tabela",
+    "syntax": "DETAILROWS(measure)",
+    "description": "Retorna a tabela detalhada associada a uma medida.",
+    "example": "DETAILROWS([Total Vendas])"
+  },
+  "SUBSTITUTEWITHINDEX": {
+    "name": "SUBSTITUTEWITHINDEX",
+    "category": "Tabela",
+    "syntax": "SUBSTITUTEWITHINDEX(table, indexColumnName, indexTable, orderByColumn, [order])",
+    "description": "Substitui ou adiciona uma coluna de índice baseada em outra tabela indexada.",
+    "example": "SUBSTITUTEWITHINDEX(t1, \"Index\", t2, t2[Nome], ASC)"
+  },
+  "NATURALJOINUSAGE": {
+    "name": "NATURALJOINUSAGE",
+    "category": "Tabela",
+    "syntax": "NATURALJOINUSAGE(...)",
+    "description": "Dica de junção para execução DAX.",
+    "example": "NATURALJOINUSAGE()"
+  },
+  "CURRENTGROUP": {
+    "name": "CURRENTGROUP",
+    "category": "Tabela",
+    "syntax": "CURRENTGROUP()",
+    "description": "Retorna o subconjunto de linhas do grupo atual em uma expressão GROUPBY.",
+    "example": "CURRENTGROUP()"
+  },
+  "ROLLUP": {
+    "name": "ROLLUP",
+    "category": "Tabela",
+    "syntax": "ROLLUP(column1, [column2, ...])",
+    "description": "Modificador para SUMMARIZE que adiciona linhas de subtotal à agregação.",
+    "example": "SUMMARIZE(f_Vendas, ROLLUP(d_Produtos[Categoria]), \"Total\", [Total])"
+  },
+  "ROLLUPGROUP": {
+    "name": "ROLLUPGROUP",
+    "category": "Tabela",
+    "syntax": "ROLLUPGROUP(column1, [column2, ...])",
+    "description": "Agrupa colunas para evitar subtotais intermediários indesejados em um ROLLUP.",
+    "example": "ROLLUPGROUP(d_Calendario[Ano], d_Calendario[Mes])"
+  },
+  "ROLLUPISSUBTOTAL": {
+    "name": "ROLLUPISSUBTOTAL",
+    "category": "Tabela",
+    "syntax": "ROLLUPISSUBTOTAL(column, subtotalColName)",
+    "description": "Adiciona uma coluna que indica se uma linha é uma linha de subtotal em SUMMARIZE.",
+    "example": "ROLLUPISSUBTOTAL(d_Produtos[Categoria], \"IsSubtotal\")"
+  },
+  "ROLLUPADDISSUBTOTAL": {
+    "name": "ROLLUPADDISSUBTOTAL",
+    "category": "Tabela",
+    "syntax": "ROLLUPADDISSUBTOTAL(column, subtotalColName)",
+    "description": "Modificador para SUMMARIZECOLUMNS que gera totais/subtotais e adiciona uma coluna de flag.",
+    "example": "SUMMARIZECOLUMNS(ROLLUPADDISSUBTOTAL(d_Produtos[Categoria], \"IsTotal\"), \"Total\", [Total])"
+  },
+  "IGNORE": {
+    "name": "IGNORE",
+    "category": "Tabela",
+    "syntax": "IGNORE(expression)",
+    "description": "Modificador para SUMMARIZECOLUMNS que impede que a expressão omita linhas em branco.",
+    "example": "SUMMARIZECOLUMNS(d_Clientes[Cliente], \"Total\", IGNORE([Total]))"
+  },
+  "NONVISUAL": {
+    "name": "NONVISUAL",
+    "category": "Tabela",
+    "syntax": "NONVISUAL(expression)",
+    "description": "Modificador para SUMMARIZECOLUMNS que marca um filtro como não visual.",
+    "example": "NONVISUAL(FILTER(d_Produtos, d_Produtos[Preco] > 100))"
+  },
+  "ADDMISSINGITEMS": {
+    "name": "ADDMISSINGITEMS",
+    "category": "Tabela",
+    "syntax": "ADDMISSINGITEMS(showAll_column1, [showAll_column2, ...], table, [groupBy_col1, ...])",
+    "description": "Adiciona itens com valores em branco a uma tabela resumida para manter todas as categorias visíveis.",
+    "example": "ADDMISSINGITEMS(d_Calendario[Mes], Resumo, d_Calendario[Ano])"
+  },
+  "COMBIN": {
+    "name": "COMBIN",
+    "category": "Matemática",
+    "syntax": "COMBIN(number, number_chosen)",
+    "description": "Retorna o número de combinações para um determinado número de itens sem repetição: n! / (k! * (n - k)!).",
+    "example": "COMBIN(8, 2)"
+  },
+  "COMBINA": {
+    "name": "COMBINA",
+    "category": "Matemática",
+    "syntax": "COMBINA(number, number_chosen)",
+    "description": "Retorna o número de combinações com repetições para um determinado número de itens: (n + k - 1)! / (k! * (n - 1)!).",
+    "example": "COMBINA(4, 3)"
+  },
+  "PERMUT": {
+    "name": "PERMUT",
+    "category": "Matemática",
+    "syntax": "PERMUT(number, number_chosen)",
+    "description": "Retorna o número de permutações para um determinado número de objetos que podem ser selecionados de um total de objetos: n! / (n - k)!).",
+    "example": "PERMUT(5, 3)"
+  },
+  "ADDCOLUMNS": {
+    "name": "ADDCOLUMNS",
+    "category": "Tabela",
+    "syntax": "ADDCOLUMNS(table, name1, expression1, [name2, expression2, ...])",
+    "description": "Adiciona colunas calculadas à tabela ou expressão de tabela fornecida.",
+    "example": "ADDCOLUMNS(d_Cliente, \"Total Vendas\", [Total])"
+  },
+  "SELECTCOLUMNS": {
+    "name": "SELECTCOLUMNS",
+    "category": "Tabela",
+    "syntax": "SELECTCOLUMNS(table, name1, expression1, [name2, expression2, ...])",
+    "description": "Retorna uma tabela com as colunas selecionadas da tabela e as novas colunas especificadas.",
+    "example": "SELECTCOLUMNS(f_Vendas, \"ID\", f_Vendas[ID_Venda], \"Cliente\", RELATED(d_Cliente[Cliente]))"
+  },
+  "GENERATE": {
+    "name": "GENERATE",
+    "category": "Tabela",
+    "syntax": "GENERATE(table1, table2)",
+    "description": "Retorna uma tabela com o produto cartesiano entre table1 e a avaliação de table2 no contexto de cada linha de table1.",
+    "example": "GENERATE(d_Cliente, TOPN(1, CALCULATETABLE(f_Vendas), f_Vendas[Valor], DESC))"
+  },
+  "GENERATEALL": {
+    "name": "GENERATEALL",
+    "category": "Tabela",
+    "syntax": "GENERATEALL(table1, table2)",
+    "description": "Similar ao GENERATE, mas preserva linhas de table1 mesmo quando table2 retorna vazio (left outer join).",
+    "example": "GENERATEALL(d_Cliente, TOPN(1, CALCULATETABLE(f_Vendas), f_Vendas[Valor], DESC))"
+  },
+  "SUMMARIZE": {
+    "name": "SUMMARIZE",
+    "category": "Tabela",
+    "syntax": "SUMMARIZE(table, groupBy_column1, [groupBy_column2, ...], [name1, expression1, ...])",
+    "description": "Retorna uma tabela de resumo para os totais solicitados em um conjunto de grupos.",
+    "example": "SUMMARIZE(f_Vendas, d_Produto[Categoria], \"Total\", [Total])"
+  },
+  "SUMMARIZECOLUMNS": {
+    "name": "SUMMARIZECOLUMNS",
+    "category": "Tabela",
+    "syntax": "SUMMARIZECOLUMNS(groupBy_column1, ..., [filterTable1, ...], [name1, expression1, ...])",
+    "description": "Retorna uma tabela de resumo em um conjunto de grupos aplicando tabelas de filtro e agregando expressões.",
+    "example": "SUMMARIZECOLUMNS(d_Produto[Categoria], \"Total\", [Total])"
+  },
+  "GROUPBY": {
+    "name": "GROUPBY",
+    "category": "Tabela",
+    "syntax": "GROUPBY(table, groupBy_column1, [groupBy_column2, ...], [name1, expression1, ...])",
+    "description": "Agrupa linhas e avalia agregações usando CURRENTGROUP().",
+    "example": "GROUPBY(f_Vendas, f_Vendas[ID_Cliente], \"Qtd\", SUMX(CURRENTGROUP(), f_Vendas[Qtd]))"
+  },
+  "CALENDAR": {
+    "name": "CALENDAR",
+    "category": "Inteligência de Tempo",
+    "syntax": "CALENDAR(start_date, end_date)",
+    "description": "Retorna uma tabela com uma única coluna denominada \"Date\" que contém um conjunto contínuo de datas.",
+    "example": "CALENDAR(DATE(2023, 1, 1), DATE(2024, 12, 31))"
+  },
+  "CALENDARAUTO": {
+    "name": "CALENDARAUTO",
+    "category": "Inteligência de Tempo",
+    "syntax": "CALENDARAUTO([fiscal_year_end_month])",
+    "description": "Retorna uma tabela com uma coluna \"Date\" cobrindo o intervalo completo de anos presentes nas datas do modelo.",
+    "example": "CALENDARAUTO(12)"
+  },
+  "DATESYTD": {
+    "name": "DATESYTD",
+    "category": "Inteligência de Tempo",
+    "syntax": "DATESYTD(dates, [year_end_date])",
+    "description": "Retorna uma tabela que contém uma coluna de todas as datas no acumulado do ano (Year-To-Date) no contexto atual.",
+    "example": "CALCULATE([Total], DATESYTD(d_Calendario[Data]))"
+  },
+  "DATESQTD": {
+    "name": "DATESQTD",
+    "category": "Inteligência de Tempo",
+    "syntax": "DATESQTD(dates)",
+    "description": "Retorna uma tabela que contém uma coluna de todas as datas no acumulado do trimestre (Quarter-To-Date).",
+    "example": "CALCULATE([Total], DATESQTD(d_Calendario[Data]))"
+  },
+  "DATESMTD": {
+    "name": "DATESMTD",
+    "category": "Inteligência de Tempo",
+    "syntax": "DATESMTD(dates)",
+    "description": "Retorna uma tabela que contém uma coluna de todas as datas no acumulado do mês (Month-To-Date).",
+    "example": "CALCULATE([Total], DATESMTD(d_Calendario[Data]))"
+  },
+  "DATESWTD": {
+    "name": "DATESWTD",
+    "category": "Inteligência de Tempo",
+    "syntax": "DATESWTD(dates)",
+    "description": "Retorna uma tabela que contém uma coluna de todas as datas no acumulado da semana (Week-To-Date).",
+    "example": "CALCULATE([Total], DATESWTD(d_Calendario[Data]))"
+  },
+  "DATEADD": {
+    "name": "DATEADD",
+    "category": "Inteligência de Tempo",
+    "syntax": "DATEADD(dates, number_of_intervals, interval)",
+    "description": "Desloca o conjunto de datas no contexto atual pelo número de intervalos especificado (YEAR, QUARTER, MONTH, DAY).",
+    "example": "CALCULATE([Total], DATEADD(d_Calendario[Data], -1, YEAR))"
+  },
+  "SAMEPERIODLASTYEAR": {
+    "name": "SAMEPERIODLASTYEAR",
+    "category": "Inteligência de Tempo",
+    "syntax": "SAMEPERIODLASTYEAR(dates)",
+    "description": "Retorna um conjunto de datas no mesmo período do ano anterior (deslocamento exato de -1 ano com respeito a fim de mês).",
+    "example": "CALCULATE([Total], SAMEPERIODLASTYEAR(d_Calendario[Data]))"
+  },
+  "PARALLELPERIOD": {
+    "name": "PARALLELPERIOD",
+    "category": "Inteligência de Tempo",
+    "syntax": "PARALLELPERIOD(dates, number_of_intervals, interval)",
+    "description": "Retorna uma tabela que representa um período paralelo às datas da coluna no contexto atual (YEAR, QUARTER, MONTH).",
+    "example": "CALCULATE([Total], PARALLELPERIOD(d_Calendario[Data], -1, MONTH))"
+  },
+  "PREVIOUSDAY": {
+    "name": "PREVIOUSDAY",
+    "category": "Inteligência de Tempo",
+    "syntax": "PREVIOUSDAY(dates)",
+    "description": "Retorna uma tabela com o dia anterior ao primeiro dia presente no contexto atual.",
+    "example": "CALCULATE([Total], PREVIOUSDAY(d_Calendario[Data]))"
+  },
+  "PREVIOUSWEEK": {
+    "name": "PREVIOUSWEEK",
+    "category": "Inteligência de Tempo",
+    "syntax": "PREVIOUSWEEK(dates)",
+    "description": "Retorna todas as datas da semana anterior à primeira data do contexto.",
+    "example": "CALCULATE([Total], PREVIOUSWEEK(d_Calendario[Data]))"
+  },
+  "PREVIOUSMONTH": {
+    "name": "PREVIOUSMONTH",
+    "category": "Inteligência de Tempo",
+    "syntax": "PREVIOUSMONTH(dates)",
+    "description": "Retorna todas as datas do mês anterior ao primeiro dia do contexto atual.",
+    "example": "CALCULATE([Total], PREVIOUSMONTH(d_Calendario[Data]))"
+  },
+  "PREVIOUSQUARTER": {
+    "name": "PREVIOUSQUARTER",
+    "category": "Inteligência de Tempo",
+    "syntax": "PREVIOUSQUARTER(dates)",
+    "description": "Retorna todas as datas do trimestre anterior ao primeiro dia do contexto atual.",
+    "example": "CALCULATE([Total], PREVIOUSQUARTER(d_Calendario[Data]))"
+  },
+  "PREVIOUSYEAR": {
+    "name": "PREVIOUSYEAR",
+    "category": "Inteligência de Tempo",
+    "syntax": "PREVIOUSYEAR(dates, [year_end_date])",
+    "description": "Retorna todas as datas do ano anterior ao primeiro dia do contexto atual.",
+    "example": "CALCULATE([Total], PREVIOUSYEAR(d_Calendario[Data]))"
+  },
+  "NEXTDAY": {
+    "name": "NEXTDAY",
+    "category": "Inteligência de Tempo",
+    "syntax": "NEXTDAY(dates)",
+    "description": "Retorna uma tabela com o próximo dia após a última data do contexto atual.",
+    "example": "CALCULATE([Total], NEXTDAY(d_Calendario[Data]))"
+  },
+  "NEXTWEEK": {
+    "name": "NEXTWEEK",
+    "category": "Inteligência de Tempo",
+    "syntax": "NEXTWEEK(dates)",
+    "description": "Retorna todas as datas da próxima semana após a última data do contexto atual.",
+    "example": "CALCULATE([Total], NEXTWEEK(d_Calendario[Data]))"
+  },
+  "NEXTMONTH": {
+    "name": "NEXTMONTH",
+    "category": "Inteligência de Tempo",
+    "syntax": "NEXTMONTH(dates)",
+    "description": "Retorna todas as datas do próximo mês após a última data do contexto atual.",
+    "example": "CALCULATE([Total], NEXTMONTH(d_Calendario[Data]))"
+  },
+  "NEXTQUARTER": {
+    "name": "NEXTQUARTER",
+    "category": "Inteligência de Tempo",
+    "syntax": "NEXTQUARTER(dates)",
+    "description": "Retorna todas as datas do próximo trimestre após a última data do contexto atual.",
+    "example": "CALCULATE([Total], NEXTQUARTER(d_Calendario[Data]))"
+  },
+  "NEXTYEAR": {
+    "name": "NEXTYEAR",
+    "category": "Inteligência de Tempo",
+    "syntax": "NEXTYEAR(dates, [year_end_date])",
+    "description": "Retorna todas as datas do próximo ano após a última data do contexto atual.",
+    "example": "CALCULATE([Total], NEXTYEAR(d_Calendario[Data]))"
+  },
+  "DATESBETWEEN": {
+    "name": "DATESBETWEEN",
+    "category": "Inteligência de Tempo",
+    "syntax": "DATESBETWEEN(dates, start_date, end_date)",
+    "description": "Retorna uma tabela contendo uma coluna de datas que começa na start_date e continua até end_date.",
+    "example": "CALCULATE([Total], DATESBETWEEN(d_Calendario[Data], DATE(2024, 1, 1), DATE(2024, 3, 31)))"
+  },
+  "DATESINPERIOD": {
+    "name": "DATESINPERIOD",
+    "category": "Inteligência de Tempo",
+    "syntax": "DATESINPERIOD(dates, start_date, number_of_intervals, interval)",
+    "description": "Retorna uma tabela contendo datas começando em start_date e avançando ou retrocedendo o número de intervalos especificado.",
+    "example": "CALCULATE([Total], DATESINPERIOD(d_Calendario[Data], LASTDATE(d_Calendario[Data]), -3, MONTH))"
+  },
+  "FIRSTDATE": {
+    "name": "FIRSTDATE",
+    "category": "Inteligência de Tempo",
+    "syntax": "FIRSTDATE(dates)",
+    "description": "Retorna a primeira data visível no contexto atual em uma tabela de uma única coluna.",
+    "example": "FIRSTDATE(d_Calendario[Data])"
+  },
+  "LASTDATE": {
+    "name": "LASTDATE",
+    "category": "Inteligência de Tempo",
+    "syntax": "LASTDATE(dates)",
+    "description": "Retorna a última data visível no contexto atual em uma tabela de uma única coluna.",
+    "example": "LASTDATE(d_Calendario[Data])"
+  },
+  "STARTOFWEEK": {
+    "name": "STARTOFWEEK",
+    "category": "Inteligência de Tempo",
+    "syntax": "STARTOFWEEK(dates)",
+    "description": "Retorna uma tabela com a data inicial da semana correspondente ao contexto.",
+    "example": "STARTOFWEEK(d_Calendario[Data])"
+  },
+  "STARTOFMONTH": {
+    "name": "STARTOFMONTH",
+    "category": "Inteligência de Tempo",
+    "syntax": "STARTOFMONTH(dates)",
+    "description": "Retorna uma tabela com o primeiro dia do mês correspondente ao contexto.",
+    "example": "STARTOFMONTH(d_Calendario[Data])"
+  },
+  "STARTOFQUARTER": {
+    "name": "STARTOFQUARTER",
+    "category": "Inteligência de Tempo",
+    "syntax": "STARTOFQUARTER(dates)",
+    "description": "Retorna o primeiro dia do trimestre correspondente ao contexto.",
+    "example": "STARTOFQUARTER(d_Calendario[Data])"
+  },
+  "STARTOFYEAR": {
+    "name": "STARTOFYEAR",
+    "category": "Inteligência de Tempo",
+    "syntax": "STARTOFYEAR(dates, [year_end_date])",
+    "description": "Retorna o primeiro dia do ano fiscal ou civil correspondente ao contexto.",
+    "example": "STARTOFYEAR(d_Calendario[Data])"
+  },
+  "ENDOFWEEK": {
+    "name": "ENDOFWEEK",
+    "category": "Inteligência de Tempo",
+    "syntax": "ENDOFWEEK(dates)",
+    "description": "Retorna o último dia da semana correspondente ao contexto.",
+    "example": "ENDOFWEEK(d_Calendario[Data])"
+  },
+  "ENDOFMONTH": {
+    "name": "ENDOFMONTH",
+    "category": "Inteligência de Tempo",
+    "syntax": "ENDOFMONTH(dates)",
+    "description": "Retorna uma tabela com o último dia do mês correspondente ao contexto.",
+    "example": "ENDOFMONTH(d_Calendario[Data])"
+  },
+  "ENDOFQUARTER": {
+    "name": "ENDOFQUARTER",
+    "category": "Inteligência de Tempo",
+    "syntax": "ENDOFQUARTER(dates)",
+    "description": "Retorna o último dia do trimestre correspondente ao contexto.",
+    "example": "ENDOFQUARTER(d_Calendario[Data])"
+  },
+  "ENDOFYEAR": {
+    "name": "ENDOFYEAR",
+    "category": "Inteligência de Tempo",
+    "syntax": "ENDOFYEAR(dates, [year_end_date])",
+    "description": "Retorna o último dia do ano fiscal ou civil correspondente ao contexto.",
+    "example": "ENDOFYEAR(d_Calendario[Data])"
+  },
+  "FIRSTNONBLANK": {
+    "name": "FIRSTNONBLANK",
+    "category": "Inteligência de Tempo",
+    "syntax": "FIRSTNONBLANK(column, expression)",
+    "description": "Retorna o primeiro valor da coluna para o qual a expressão não avalia como BLANK.",
+    "example": "FIRSTNONBLANK(d_Calendario[Data], [Total Vendas])"
+  },
+  "LASTNONBLANK": {
+    "name": "LASTNONBLANK",
+    "category": "Inteligência de Tempo",
+    "syntax": "LASTNONBLANK(column, expression)",
+    "description": "Retorna o último valor da coluna para o qual a expressão não avalia como BLANK.",
+    "example": "LASTNONBLANK(d_Calendario[Data], [Total Vendas])"
+  },
+  "FIRSTNONBLANKVALUE": {
+    "name": "FIRSTNONBLANKVALUE",
+    "category": "Inteligência de Tempo",
+    "syntax": "FIRSTNONBLANKVALUE(column, expression)",
+    "description": "Retorna o valor da expressão avaliada no primeiro valor não em branco da coluna.",
+    "example": "FIRSTNONBLANKVALUE(d_Calendario[Data], [Total Vendas])"
+  },
+  "LASTNONBLANKVALUE": {
+    "name": "LASTNONBLANKVALUE",
+    "category": "Inteligência de Tempo",
+    "syntax": "LASTNONBLANKVALUE(column, expression)",
+    "description": "Retorna o valor da expressão avaliada no último valor não em branco da coluna.",
+    "example": "LASTNONBLANKVALUE(d_Calendario[Data], [Total Vendas])"
+  },
+  "TOTALYTD": {
+    "name": "TOTALYTD",
+    "category": "Inteligência de Tempo",
+    "syntax": "TOTALYTD(expression, dates, [filter], [year_end_date])",
+    "description": "Avalia a expressão no acumulado do ano (Year-To-Date), equivalente a CALCULATE(expr, DATESYTD(dates, year_end_date), filter).",
+    "example": "TOTALYTD([Total], d_Calendario[Data])"
+  },
+  "TOTALQTD": {
+    "name": "TOTALQTD",
+    "category": "Inteligência de Tempo",
+    "syntax": "TOTALQTD(expression, dates, [filter])",
+    "description": "Avalia a expressão no acumulado do trimestre (Quarter-To-Date).",
+    "example": "TOTALQTD([Total], d_Calendario[Data])"
+  },
+  "TOTALMTD": {
+    "name": "TOTALMTD",
+    "category": "Inteligência de Tempo",
+    "syntax": "TOTALMTD(expression, dates, [filter])",
+    "description": "Avalia a expressão no acumulado do mês (Month-To-Date).",
+    "example": "TOTALMTD([Total], d_Calendario[Data])"
+  },
+  "TOTALWTD": {
+    "name": "TOTALWTD",
+    "category": "Inteligência de Tempo",
+    "syntax": "TOTALWTD(expression, dates, [filter])",
+    "description": "Avalia a expressão no acumulado da semana (Week-To-Date).",
+    "example": "TOTALWTD([Total], d_Calendario[Data])"
+  },
+  "CLOSINGBALANCEMONTH": {
+    "name": "CLOSINGBALANCEMONTH",
+    "category": "Inteligência de Tempo",
+    "syntax": "CLOSINGBALANCEMONTH(expression, dates, [filter])",
+    "description": "Avalia a expressão na última data do mês no contexto atual.",
+    "example": "CLOSINGBALANCEMONTH([Saldo], d_Calendario[Data])"
+  },
+  "CLOSINGBALANCEQUARTER": {
+    "name": "CLOSINGBALANCEQUARTER",
+    "category": "Inteligência de Tempo",
+    "syntax": "CLOSINGBALANCEQUARTER(expression, dates, [filter])",
+    "description": "Avalia a expressão na última data do trimestre no contexto atual.",
+    "example": "CLOSINGBALANCEQUARTER([Saldo], d_Calendario[Data])"
+  },
+  "CLOSINGBALANCEYEAR": {
+    "name": "CLOSINGBALANCEYEAR",
+    "category": "Inteligência de Tempo",
+    "syntax": "CLOSINGBALANCEYEAR(expression, dates, [filter], [year_end_date])",
+    "description": "Avalia a expressão no último dia do ano fiscal ou civil no contexto.",
+    "example": "CLOSINGBALANCEYEAR([Saldo], d_Calendario[Data])"
+  },
+  "CLOSINGBALANCEWEEK": {
+    "name": "CLOSINGBALANCEWEEK",
+    "category": "Inteligência de Tempo",
+    "syntax": "CLOSINGBALANCEWEEK(expression, dates, [filter])",
+    "description": "Avalia a expressão na última data da semana no contexto.",
+    "example": "CLOSINGBALANCEWEEK([Saldo], d_Calendario[Data])"
+  },
+  "OPENINGBALANCEMONTH": {
+    "name": "OPENINGBALANCEMONTH",
+    "category": "Inteligência de Tempo",
+    "syntax": "OPENINGBALANCEMONTH(expression, dates, [filter])",
+    "description": "Avalia a expressão na última data do mês anterior (saldo de abertura do mês corrente).",
+    "example": "OPENINGBALANCEMONTH([Saldo], d_Calendario[Data])"
+  },
+  "OPENINGBALANCEQUARTER": {
+    "name": "OPENINGBALANCEQUARTER",
+    "category": "Inteligência de Tempo",
+    "syntax": "OPENINGBALANCEQUARTER(expression, dates, [filter])",
+    "description": "Avalia a expressão no saldo de abertura do trimestre corrente.",
+    "example": "OPENINGBALANCEQUARTER([Saldo], d_Calendario[Data])"
+  },
+  "OPENINGBALANCEYEAR": {
+    "name": "OPENINGBALANCEYEAR",
+    "category": "Inteligência de Tempo",
+    "syntax": "OPENINGBALANCEYEAR(expression, dates, [filter], [year_end_date])",
+    "description": "Avalia a expressão no saldo de abertura do ano fiscal ou civil corrente.",
+    "example": "OPENINGBALANCEYEAR([Saldo], d_Calendario[Data])"
+  },
+  "OPENINGBALANCEWEEK": {
+    "name": "OPENINGBALANCEWEEK",
+    "category": "Inteligência de Tempo",
+    "syntax": "OPENINGBALANCEWEEK(expression, dates, [filter])",
+    "description": "Avalia a expressão no saldo de abertura da semana corrente.",
+    "example": "OPENINGBALANCEWEEK([Saldo], d_Calendario[Data])"
+  },
+  "ISAFTER": {
+    "name": "ISAFTER",
+    "category": "Lógica / Condicional",
+    "syntax": "ISAFTER(val1, val2, [order], [val3, val4, [order]], ...)",
+    "description": "Compara pares de valores para determinar se a primeira tupla é estritamente posterior à segunda na ordenação especificada.",
+    "example": "ISAFTER(Tabela[Data], DATE(2024, 1, 1), DESC)"
+  },
+  "ISONORAFTER": {
+    "name": "ISONORAFTER",
+    "category": "Lógica / Condicional",
+    "syntax": "ISONORAFTER(val1, val2, [order], [val3, val4, [order]], ...)",
+    "description": "Compara tuplas determinando se a primeira tupla é igual ou posterior à segunda na ordem especificada.",
+    "example": "ISONORAFTER(Tabela[Data], DATE(2024, 1, 1), ASC)"
+  },
+  "RANK": {
+    "name": "RANK",
+    "category": "Janela e Ranking",
+    "syntax": "RANK([ties], [relation], [orderBy], [blanks], [partitionBy], [matchBy])",
+    "description": "Retorna a classificação da linha atual dentro da partição especificada na ordenação dada.",
+    "example": "RANK(DENSE, ALL(d_Produto), ORDERBY(d_Produto[Preco], DESC))"
+  },
+  "RANK.EQ": {
+    "name": "RANK.EQ",
+    "category": "Janela e Ranking",
+    "syntax": "RANK.EQ(value, columnName, [order])",
+    "description": "Retorna o ranking de um número específico dentro de uma lista/coluna de números.",
+    "example": "RANK.EQ(f_Vendas[ValorTotal], f_Vendas[ValorTotal], 0)"
+  },
+  "ROWNUMBER": {
+    "name": "ROWNUMBER",
+    "category": "Janela e Ranking",
+    "syntax": "ROWNUMBER([relation], [orderBy], [blanks], [partitionBy], [matchBy])",
+    "description": "Retorna a classificação única e sequencial (1..N) da linha atual dentro da partição.",
+    "example": "ROWNUMBER(ALL(d_Cliente), ORDERBY(d_Cliente[Nome], ASC))"
+  },
+  "ORDERBY": {
+    "name": "ORDERBY",
+    "category": "Janela e Ranking",
+    "syntax": "ORDERBY(col1, [direction], [col2, direction], ...)",
+    "description": "Define as colunas e a ordem de classificação para funções de janela e ranking (INDEX, OFFSET, WINDOW, RANK).",
+    "example": "ORDERBY(d_Calendario[Data], ASC)"
+  },
+  "PARTITIONBY": {
+    "name": "PARTITIONBY",
+    "category": "Janela e Ranking",
+    "syntax": "PARTITIONBY(col1, [col2], ...)",
+    "description": "Define as colunas usadas para particionar a relação em funções de janela e ranking.",
+    "example": "PARTITIONBY(d_Produto[Categoria])"
+  },
+  "MATCHBY": {
+    "name": "MATCHBY",
+    "category": "Janela e Ranking",
+    "syntax": "MATCHBY(col1, [col2], ...)",
+    "description": "Define as colunas que identificam de forma única cada linha da relação nas funções de janela.",
+    "example": "MATCHBY(d_Cliente[ID_Cliente])"
+  },
+  "OFFSET": {
+    "name": "OFFSET",
+    "category": "Janela e Ranking",
+    "syntax": "OFFSET(delta, [relation], [orderBy], [blanks], [partitionBy], [matchBy])",
+    "description": "Retorna a linha deslocada por delta posições a partir da linha atual dentro da relação.",
+    "example": "OFFSET(-1, ALL(d_Calendario[Data]), ORDERBY(d_Calendario[Data], ASC))"
+  },
+  "WINDOW": {
+    "name": "WINDOW",
+    "category": "Janela e Ranking",
+    "syntax": "WINDOW(from, [from_type], to, [to_type], [relation], [orderBy], [blanks], [partitionBy], [matchBy])",
+    "description": "Retorna múltiplas linhas posicionadas dentro do intervalo especificado relativo ou absoluto.",
+    "example": "WINDOW(-3, REL, 0, REL, ALL(d_Calendario[Data]), ORDERBY(d_Calendario[Data], ASC))"
+  },
+  "LOOKUP": {
+    "name": "LOOKUP",
+    "category": "Janela e Ranking",
+    "syntax": "LOOKUP(result_column, [relation], [orderBy], [blanks], [partitionBy], [matchBy])",
+    "description": "Retorna um único valor da coluna de resultado na linha especificada dentro da relação ordenada.",
+    "example": "LOOKUP(d_Produto[Preco], ALL(d_Produto), ORDERBY(d_Produto[Preco], DESC))"
+  },
+  "LOOKUPWITHTOTALS": {
+    "name": "LOOKUPWITHTOTALS",
+    "category": "Janela e Ranking",
+    "syntax": "LOOKUPWITHTOTALS(result_column, [relation], [orderBy], [blanks], [partitionBy], [matchBy])",
+    "description": "Retorna um único valor da coluna de resultado incluindo totais.",
+    "example": "LOOKUPWITHTOTALS([Total], ALL(d_Produto))"
+  },
+  "RUNNINGSUM": {
+    "name": "RUNNINGSUM",
+    "category": "Cálculo Visual",
+    "syntax": "RUNNINGSUM(column, [reset], [axis])",
+    "description": "Calcula a soma acumulada de uma coluna ao longo das linhas do visual.",
+    "example": "RUNNINGSUM([Total Vendas])"
+  },
+  "MOVINGAVERAGE": {
+    "name": "MOVINGAVERAGE",
+    "category": "Cálculo Visual",
+    "syntax": "MOVINGAVERAGE(column, windowSize, [reset], [axis])",
+    "description": "Calcula a média móvel de uma coluna no tamanho de janela especificado.",
+    "example": "MOVINGAVERAGE([Total Vendas], 3)"
+  },
+  "PREVIOUS": {
+    "name": "PREVIOUS",
+    "category": "Cálculo Visual",
+    "syntax": "PREVIOUS(column, [offset], [reset], [axis])",
+    "description": "Retorna o valor da linha anterior dentro do visual. Retorna BLANK na primeira linha.",
+    "example": "[Total Vendas] - PREVIOUS([Total Vendas])"
+  },
+  "NEXT": {
+    "name": "NEXT",
+    "category": "Cálculo Visual",
+    "syntax": "NEXT(column, [offset], [reset], [axis])",
+    "description": "Retorna o valor da próxima linha dentro do visual. Retorna BLANK na última linha.",
+    "example": "NEXT([Total Vendas])"
+  },
+  "FIRST": {
+    "name": "FIRST",
+    "category": "Cálculo Visual",
+    "syntax": "FIRST(column, [reset], [axis])",
+    "description": "Retorna o valor da primeira linha no escopo do visual.",
+    "example": "FIRST([Total Vendas])"
+  },
+  "LAST": {
+    "name": "LAST",
+    "category": "Cálculo Visual",
+    "syntax": "LAST(column, [reset], [axis])",
+    "description": "Retorna o valor da última linha no escopo do visual.",
+    "example": "LAST([Total Vendas])"
+  },
+  "RANGE": {
+    "name": "RANGE",
+    "category": "Cálculo Visual",
+    "syntax": "RANGE(from, to, [axis])",
+    "description": "Retorna o intervalo relativo de linhas no cálculo visual.",
+    "example": "RANGE(-2, 0)"
+  },
+  "COLLAPSE": {
+    "name": "COLLAPSE",
+    "category": "Cálculo Visual",
+    "syntax": "COLLAPSE(column, [axis])",
+    "description": "Agrupa no nível pai dentro da hierarquia do visual.",
+    "example": "DIVIDE([Total Vendas], COLLAPSE([Total Vendas]))"
+  },
+  "COLLAPSEALL": {
+    "name": "COLLAPSEALL",
+    "category": "Cálculo Visual",
+    "syntax": "COLLAPSEALL(column, [axis])",
+    "description": "Agrupa em todos os níveis no escopo do visual (total geral do visual).",
+    "example": "DIVIDE([Total Vendas], COLLAPSEALL([Total Vendas]))"
+  },
+  "EXPAND": {
+    "name": "EXPAND",
+    "category": "Cálculo Visual",
+    "syntax": "EXPAND(column, [axis])",
+    "description": "Expande para o próximo nível dentro da hierarquia do visual.",
+    "example": "EXPAND([Total Vendas])"
+  },
+  "EXPANDALL": {
+    "name": "EXPANDALL",
+    "category": "Cálculo Visual",
+    "syntax": "EXPANDALL(column, [axis])",
+    "description": "Expande para todos os níveis detalhados do visual.",
+    "example": "EXPANDALL([Total Vendas])"
+  },
+  "GEOMEAN": {
+    "name": "GEOMEAN",
+    "category": "Estatística",
+    "syntax": "GEOMEAN(column)",
+    "description": "Calcula a média geométrica dos valores positivos de uma coluna.",
+    "example": "GEOMEAN(f_Vendas[FatorCrescimento])"
+  },
+  "STDEV.S": {
+    "name": "STDEV.S",
+    "aliases": [
+      "STDEV"
+    ],
+    "category": "Estatística",
+    "syntax": "STDEV.S(column)",
+    "description": "Calcula o desvio padrão amostral de uma coluna com base em uma amostra da população (divide por n - 1).",
+    "example": "STDEV.S(f_Vendas[Valor])"
+  },
+  "STDEV.P": {
+    "name": "STDEV.P",
+    "aliases": [
+      "STDEVP"
+    ],
+    "category": "Estatística",
+    "syntax": "STDEV.P(column)",
+    "description": "Calcula o desvio padrão populacional de uma coluna com base em toda a população (divide por n).",
+    "example": "STDEV.P(f_Vendas[Valor])"
+  },
+  "VAR.S": {
+    "name": "VAR.S",
+    "aliases": [
+      "VAR"
+    ],
+    "category": "Estatística",
+    "syntax": "VAR.S(column)",
+    "description": "Calcula a variância amostral de uma coluna com base em uma amostra da população (divide por n - 1).",
+    "example": "VAR.S(f_Vendas[Valor])"
+  },
+  "VAR.P": {
+    "name": "VAR.P",
+    "aliases": [
+      "VARP"
+    ],
+    "category": "Estatística",
+    "syntax": "VAR.P(column)",
+    "description": "Calcula a variância populacional de uma coluna com base em toda a população (divide por n).",
+    "example": "VAR.P(f_Vendas[Valor])"
+  },
+  "STDEVX.S": {
+    "name": "STDEVX.S",
+    "category": "Estatística",
+    "syntax": "STDEVX.S(table, expression)",
+    "description": "Avalia a expressão sobre a tabela e calcula o desvio padrão amostral.",
+    "example": "STDEVX.S(f_Vendas, f_Vendas[Qtd] * f_Vendas[Preco])"
+  },
+  "STDEVX.P": {
+    "name": "STDEVX.P",
+    "category": "Estatística",
+    "syntax": "STDEVX.P(table, expression)",
+    "description": "Avalia a expressão sobre a tabela e calcula o desvio padrão populacional.",
+    "example": "STDEVX.P(f_Vendas, f_Vendas[Qtd] * f_Vendas[Preco])"
+  },
+  "VARX.S": {
+    "name": "VARX.S",
+    "category": "Estatística",
+    "syntax": "VARX.S(table, expression)",
+    "description": "Avalia a expressão sobre a tabela e calcula a variância amostral.",
+    "example": "VARX.S(f_Vendas, f_Vendas[Valor])"
+  },
+  "VARX.P": {
+    "name": "VARX.P",
+    "category": "Estatística",
+    "syntax": "VARX.P(table, expression)",
+    "description": "Avalia a expressão sobre a tabela e calcula a variância populacional.",
+    "example": "VARX.P(f_Vendas, f_Vendas[Valor])"
+  },
+  "PERCENTILE.INC": {
+    "name": "PERCENTILE.INC",
+    "aliases": [
+      "PERCENTILE"
+    ],
+    "category": "Estatística",
+    "syntax": "PERCENTILE.INC(column, k)",
+    "description": "Calcula o k-ésimo percentil inclusivo (0 <= k <= 1) dos valores em uma coluna.",
+    "example": "PERCENTILE.INC(f_Vendas[Valor], 0.9)"
+  },
+  "PERCENTILE.EXC": {
+    "name": "PERCENTILE.EXC",
+    "category": "Estatística",
+    "syntax": "PERCENTILE.EXC(column, k)",
+    "description": "Calcula o k-ésimo percentil exclusivo dos valores em uma coluna.",
+    "example": "PERCENTILE.EXC(f_Vendas[Valor], 0.75)"
+  },
+  "PERCENTILEX.INC": {
+    "name": "PERCENTILEX.INC",
+    "category": "Estatística",
+    "syntax": "PERCENTILEX.INC(table, expression, k)",
+    "description": "Avalia a expressão sobre a tabela e calcula o percentil inclusivo k.",
+    "example": "PERCENTILEX.INC(f_Vendas, f_Vendas[Valor], 0.95)"
+  },
+  "PERCENTILEX.EXC": {
+    "name": "PERCENTILEX.EXC",
+    "category": "Estatística",
+    "syntax": "PERCENTILEX.EXC(table, expression, k)",
+    "description": "Avalia a expressão sobre a tabela e calcula o percentil exclusivo k.",
+    "example": "PERCENTILEX.EXC(f_Vendas, f_Vendas[Valor], 0.5)"
+  },
+  "LINEST": {
+    "name": "LINEST",
+    "category": "Estatística",
+    "syntax": "LINEST(y_column, x_column, [const])",
+    "description": "Executa uma regressão linear simples usando o método dos mínimos quadrados.",
+    "example": "LINEST(f_Viagens[Custo], f_Viagens[KmRodado])"
+  },
+  "LINESTX": {
+    "name": "LINESTX",
+    "category": "Estatística",
+    "syntax": "LINESTX(table, y_expr, x_expr, [const])",
+    "description": "Avalia pares de expressões (Y, X) sobre a tabela e retorna os coeficientes de regressão linear.",
+    "example": "LINESTX(f_Viagens, f_Viagens[CustoTotal], f_Viagens[KmPercorridos])"
+  },
+  "NORM.DIST": {
+    "name": "NORM.DIST",
+    "aliases": [
+      "NORMDIST"
+    ],
+    "category": "Estatística",
+    "syntax": "NORM.DIST(x, mean, standard_dev, cumulative)",
+    "description": "Retorna a distribuição normal para a média e desvio padrão especificados.",
+    "example": "NORM.DIST(42, 40, 1.5, TRUE)"
+  },
+  "NORM.INV": {
+    "name": "NORM.INV",
+    "aliases": [
+      "NORMINV"
+    ],
+    "category": "Estatística",
+    "syntax": "NORM.INV(probability, mean, standard_dev)",
+    "description": "Retorna o inverso da distribuição normal cumulativa para uma dada probabilidade, média e desvio padrão.",
+    "example": "NORM.INV(0.975, 100, 15)"
+  },
+  "NORM.S.DIST": {
+    "name": "NORM.S.DIST",
+    "aliases": [
+      "NORMSDIST"
+    ],
+    "category": "Estatística",
+    "syntax": "NORM.S.DIST(z, cumulative)",
+    "description": "Retorna a distribuição normal padrão (média 0, desvio padrão 1).",
+    "example": "NORM.S.DIST(1.96, TRUE)"
+  },
+  "NORM.S.INV": {
+    "name": "NORM.S.INV",
+    "aliases": [
+      "NORMSINV"
+    ],
+    "category": "Estatística",
+    "syntax": "NORM.S.INV(probability)",
+    "description": "Retorna o inverso da distribuição normal cumulativa padrão (média 0 e desvio padrão 1).",
+    "example": "NORM.S.INV(0.975)"
+  },
+  "T.DIST": {
+    "name": "T.DIST",
+    "category": "Estatística",
+    "syntax": "T.DIST(x, deg_freedom, cumulative)",
+    "description": "Retorna a distribuição t de Student (cauda esquerda).",
+    "example": "T.DIST(2.0, 10, TRUE)"
+  },
+  "T.DIST.2T": {
+    "name": "T.DIST.2T",
+    "aliases": [
+      "TDIST"
+    ],
+    "category": "Estatística",
+    "syntax": "T.DIST.2T(x, deg_freedom)",
+    "description": "Retorna a distribuição t de Student bicaudal para x > 0.",
+    "example": "T.DIST.2T(2.1, 12)"
+  },
+  "T.DIST.RT": {
+    "name": "T.DIST.RT",
+    "category": "Estatística",
+    "syntax": "T.DIST.RT(x, deg_freedom)",
+    "description": "Retorna a distribuição t de Student para a cauda direita.",
+    "example": "T.DIST.RT(1.8, 15)"
+  },
+  "T.INV": {
+    "name": "T.INV",
+    "category": "Estatística",
+    "syntax": "T.INV(probability, deg_freedom)",
+    "description": "Retorna o inverso da função de distribuição acumulada t de Student unicaudal (cauda esquerda).",
+    "example": "T.INV(0.05, 10)"
+  },
+  "T.INV.2T": {
+    "name": "T.INV.2T",
+    "aliases": [
+      "TINV"
+    ],
+    "category": "Estatística",
+    "syntax": "T.INV.2T(probability, deg_freedom)",
+    "description": "Retorna o inverso bicaudal da distribuição t de Student.",
+    "example": "T.INV.2T(0.05, 10)"
+  },
+  "CHISQ.DIST": {
+    "name": "CHISQ.DIST",
+    "category": "Estatística",
+    "syntax": "CHISQ.DIST(x, deg_freedom, cumulative)",
+    "description": "Retorna a distribuição qui-quadrado.",
+    "example": "CHISQ.DIST(0.5, 1, TRUE)"
+  },
+  "CHISQ.DIST.RT": {
+    "name": "CHISQ.DIST.RT",
+    "aliases": [
+      "CHIDIST"
+    ],
+    "category": "Estatística",
+    "syntax": "CHISQ.DIST.RT(x, deg_freedom)",
+    "description": "Retorna a probabilidade de cauda direita da distribuição qui-quadrado.",
+    "example": "CHISQ.DIST.RT(18.307, 10)"
+  },
+  "CHISQ.INV": {
+    "name": "CHISQ.INV",
+    "category": "Estatística",
+    "syntax": "CHISQ.INV(probability, deg_freedom)",
+    "description": "Retorna o inverso da probabilidade de cauda esquerda da distribuição qui-quadrado.",
+    "example": "CHISQ.INV(0.95, 10)"
+  },
+  "CHISQ.INV.RT": {
+    "name": "CHISQ.INV.RT",
+    "aliases": [
+      "CHIINV"
+    ],
+    "category": "Estatística",
+    "syntax": "CHISQ.INV.RT(probability, deg_freedom)",
+    "description": "Retorna o inverso da probabilidade de cauda direita da distribuição qui-quadrado.",
+    "example": "CHISQ.INV.RT(0.05, 10)"
+  },
+  "BETA.DIST": {
+    "name": "BETA.DIST",
+    "aliases": [
+      "BETADIST"
+    ],
+    "category": "Estatística",
+    "syntax": "BETA.DIST(x, alpha, beta, cumulative, [A], [B])",
+    "description": "Retorna a função de densidade de probabilidade ou acumulada da distribuição beta.",
+    "example": "BETA.DIST(2, 8, 10, TRUE, 1, 3)"
+  },
+  "BETA.INV": {
+    "name": "BETA.INV",
+    "aliases": [
+      "BETAINV"
+    ],
+    "category": "Estatística",
+    "syntax": "BETA.INV(probability, alpha, beta, [A], [B])",
+    "description": "Retorna o inverso da função de densidade de probabilidade cumulativa da distribuição beta.",
+    "example": "BETA.INV(0.685470581, 8, 10, 1, 3)"
+  },
+  "EXPON.DIST": {
+    "name": "EXPON.DIST",
+    "aliases": [
+      "EXPONDIST"
+    ],
+    "category": "Estatística",
+    "syntax": "EXPON.DIST(x, lambda, cumulative)",
+    "description": "Retorna a distribuição exponencial.",
+    "example": "EXPON.DIST(0.2, 10, TRUE)"
+  },
+  "POISSON.DIST": {
+    "name": "POISSON.DIST",
+    "aliases": [
+      "POISSON"
+    ],
+    "category": "Estatística",
+    "syntax": "POISSON.DIST(x, mean, cumulative)",
+    "description": "Retorna a distribuição de Poisson.",
+    "example": "POISSON.DIST(2, 5, TRUE)"
+  },
+  "CONFIDENCE.NORM": {
+    "name": "CONFIDENCE.NORM",
+    "aliases": [
+      "CONFIDENCE"
+    ],
+    "category": "Estatística",
+    "syntax": "CONFIDENCE.NORM(alpha, standard_dev, size)",
+    "description": "Retorna o intervalo de confiança para a média de uma população, usando uma distribuição normal.",
+    "example": "CONFIDENCE.NORM(0.05, 2.5, 50)"
+  },
+  "CONFIDENCE.T": {
+    "name": "CONFIDENCE.T",
+    "category": "Estatística",
+    "syntax": "CONFIDENCE.T(alpha, standard_dev, size)",
+    "description": "Retorna o intervalo de confiança para a média de uma população, usando a distribuição t de Student.",
+    "example": "CONFIDENCE.T(0.05, 1, 50)"
+  },
+  "PMT": {
+    "name": "PMT",
+    "category": "Financeira",
+    "syntax": "PMT(rate, nper, pv, [fv], [type])",
+    "description": "Calcula o pagamento de um empréstimo com base em pagamentos constantes e uma taxa de juros constante.",
+    "example": "PMT(0.01, 12, -1000)"
+  },
+  "IPMT": {
+    "name": "IPMT",
+    "category": "Financeira",
+    "syntax": "IPMT(rate, per, nper, pv, [fv], [type])",
+    "description": "Calcula o pagamento de juros de um investimento em um período específico.",
+    "example": "IPMT(0.01, 1, 12, -1000)"
+  },
+  "PPMT": {
+    "name": "PPMT",
+    "category": "Financeira",
+    "syntax": "PPMT(rate, per, nper, pv, [fv], [type])",
+    "description": "Calcula o pagamento sobre o capital de um investimento em um determinado período.",
+    "example": "PPMT(0.01, 1, 12, -1000)"
+  },
+  "ISPMT": {
+    "name": "ISPMT",
+    "category": "Financeira",
+    "syntax": "ISPMT(rate, per, nper, pv)",
+    "description": "Calcula os juros pagos durante um período específico de um investimento com amortização constante de principal.",
+    "example": "ISPMT(0.01, 1, 12, 1000)"
+  },
+  "PV": {
+    "name": "PV",
+    "category": "Financeira",
+    "syntax": "PV(rate, nper, pmt, [fv], [type])",
+    "description": "Calcula o valor presente de um investimento.",
+    "example": "PV(0.05 / 12, 12 * 5, -250)"
+  },
+  "FV": {
+    "name": "FV",
+    "category": "Financeira",
+    "syntax": "FV(rate, nper, pmt, [pv], [type])",
+    "description": "Calcula o valor futuro de um investimento com base em pagamentos periódicos constantes e taxa de juros constante.",
+    "example": "FV(0.06 / 12, 12 * 10, -100)"
+  },
+  "NPER": {
+    "name": "NPER",
+    "category": "Financeira",
+    "syntax": "NPER(rate, pmt, pv, [fv], [type])",
+    "description": "Retorna o número de períodos de um investimento com base em pagamentos periódicos e constantes e taxa de juros constante.",
+    "example": "NPER(0.01, -88.85, 1000)"
+  },
+  "RATE": {
+    "name": "RATE",
+    "category": "Financeira",
+    "syntax": "RATE(nper, pmt, pv, [fv], [type], [guess])",
+    "description": "Retorna a taxa de juros por período de uma anuidade.",
+    "example": "RATE(12, -88.85, 1000)"
+  },
+  "RRI": {
+    "name": "RRI",
+    "category": "Financeira",
+    "syntax": "RRI(nper, pv, fv)",
+    "description": "Retorna uma taxa de juros equivalente para o crescimento de um investimento.",
+    "example": "RRI(96, 10000, 11000)"
+  },
+  "PDURATION": {
+    "name": "PDURATION",
+    "category": "Financeira",
+    "syntax": "PDURATION(rate, pv, fv)",
+    "description": "Retorna o número de períodos necessários para que um investimento atinja um valor especificado.",
+    "example": "PDURATION(0.025, 1000, 2000)"
+  },
+  "EFFECT": {
+    "name": "EFFECT",
+    "category": "Financeira",
+    "syntax": "EFFECT(nominal_rate, npery)",
+    "description": "Retorna a taxa de juros anual efetiva, dadas a taxa de juros nominal anual e o número de períodos de composição por ano.",
+    "example": "EFFECT(0.0525, 4)"
+  },
+  "NOMINAL": {
+    "name": "NOMINAL",
+    "category": "Financeira",
+    "syntax": "NOMINAL(effect_rate, npery)",
+    "description": "Retorna a taxa de juros nominal anual, dadas a taxa efetiva e o número de períodos de composição por ano.",
+    "example": "NOMINAL(0.053543, 4)"
+  },
+  "CUMIPMT": {
+    "name": "CUMIPMT",
+    "category": "Financeira",
+    "syntax": "CUMIPMT(rate, nper, pv, start_period, end_period, type)",
+    "description": "Retorna os juros cumulativos pagos sobre um empréstimo entre o período inicial e o período final.",
+    "example": "CUMIPMT(0.09 / 12, 30 * 12, 125000, 13, 24, 0)"
+  },
+  "CUMPRINC": {
+    "name": "CUMPRINC",
+    "category": "Financeira",
+    "syntax": "CUMPRINC(rate, nper, pv, start_period, end_period, type)",
+    "description": "Retorna o capital cumulativo pago sobre um empréstimo entre o período inicial e o período final.",
+    "example": "CUMPRINC(0.09 / 12, 30 * 12, 125000, 1, 12, 0)"
+  },
+  "SLN": {
+    "name": "SLN",
+    "category": "Financeira",
+    "syntax": "SLN(cost, salvage, life)",
+    "description": "Retorna a depreciação linear de um ativo para um período.",
+    "example": "SLN(30000, 7500, 10)"
+  },
+  "SYD": {
+    "name": "SYD",
+    "category": "Financeira",
+    "syntax": "SYD(cost, salvage, life, per)",
+    "description": "Retorna a depreciação por soma dos anos de um ativo para um período específico.",
+    "example": "SYD(30000, 7500, 10, 1)"
+  },
+  "DB": {
+    "name": "DB",
+    "category": "Financeira",
+    "syntax": "DB(cost, salvage, life, period, [month])",
+    "description": "Retorna a depreciação de um ativo para um período especificado usando o método de balanço de redução fixo.",
+    "example": "DB(10000, 1000, 6, 1, 7)"
+  },
+  "DDB": {
+    "name": "DDB",
+    "category": "Financeira",
+    "syntax": "DDB(cost, salvage, life, period, [factor])",
+    "description": "Retorna a depreciação de um ativo para um período especificado usando o método de saldo decrescente duplo ou outro fator.",
+    "example": "DDB(2400, 300, 10, 1, 2)"
+  },
+  "VDB": {
+    "name": "VDB",
+    "category": "Financeira",
+    "syntax": "VDB(cost, salvage, life, start_period, end_period, [factor], [no_switch])",
+    "description": "Retorna a depreciação de um ativo para qualquer período especificado (inclusive fracionário) usando o método de saldo decrescente variável.",
+    "example": "VDB(2400, 300, 10, 0, 1)"
+  },
+  "AMORLINC": {
+    "name": "AMORLINC",
+    "category": "Financeira",
+    "syntax": "AMORLINC(cost, date_purchased, first_period, salvage, period, rate, [basis])",
+    "description": "Retorna a amortização linear para cada período de contabilidade (sistema francês).",
+    "example": "AMORLINC(2400, \"2008-08-19\", \"2008-12-31\", 200, 1, 0.15, 1)"
+  },
+  "AMORDEGRC": {
+    "name": "AMORDEGRC",
+    "category": "Financeira",
+    "syntax": "AMORDEGRC(cost, date_purchased, first_period, salvage, period, rate, [basis])",
+    "description": "Retorna a amortização degressiva para cada período de contabilidade (sistema francês).",
+    "example": "AMORDEGRC(2400, \"2008-08-19\", \"2008-12-31\", 200, 1, 0.15, 1)"
+  },
+  "XNPV": {
+    "name": "XNPV",
+    "category": "Financeira",
+    "syntax": "XNPV(table, values, dates, rate) ou XNPV(rate, values, dates)",
+    "description": "Calcula o valor presente líquido de um cronograma de fluxos de caixa que não é necessariamente periódico.",
+    "example": "XNPV(f_Fluxo, f_Fluxo[Valor], f_Fluxo[Data], 0.08)"
+  },
+  "XIRR": {
+    "name": "XIRR",
+    "category": "Financeira",
+    "syntax": "XIRR(table, values, dates, [guess]) ou XIRR(values, dates, [guess])",
+    "description": "Calcula a taxa interna de retorno para um cronograma de fluxos de caixa que não é necessariamente periódico.",
+    "example": "XIRR(f_Fluxo, f_Fluxo[Valor], f_Fluxo[Data], 0.1)"
+  },
+  "ACCRINT": {
+    "name": "ACCRINT",
+    "category": "Financeira",
+    "syntax": "ACCRINT(issue, first_interest, settlement, rate, par, frequency, [basis], [calc_method])",
+    "description": "Retorna os juros acumulados de um título que paga juros periódicos.",
+    "example": "ACCRINT(\"2008-03-01\", \"2008-08-31\", \"2008-05-01\", 0.1, 1000, 2, 0)"
+  },
+  "ACCRINTM": {
+    "name": "ACCRINTM",
+    "category": "Financeira",
+    "syntax": "ACCRINTM(issue, settlement, rate, par, [basis])",
+    "description": "Retorna os juros acumulados de um título que paga juros no vencimento.",
+    "example": "ACCRINTM(\"2008-04-01\", \"2008-06-15\", 0.1, 1000, 3)"
+  },
+  "COUPDAYBS": {
+    "name": "COUPDAYBS",
+    "category": "Financeira",
+    "syntax": "COUPDAYBS(settlement, maturity, frequency, [basis])",
+    "description": "Retorna o número de dias desde o início do período do cupom até a data de liquidação.",
+    "example": "COUPDAYBS(\"2011-01-25\", \"2011-11-15\", 2, 1)"
+  },
+  "COUPDAYS": {
+    "name": "COUPDAYS",
+    "category": "Financeira",
+    "syntax": "COUPDAYS(settlement, maturity, frequency, [basis])",
+    "description": "Retorna o número de dias no período de cupom que contém a data de liquidação.",
+    "example": "COUPDAYS(\"2011-01-25\", \"2011-11-15\", 2, 1)"
+  },
+  "COUPDAYSNC": {
+    "name": "COUPDAYSNC",
+    "category": "Financeira",
+    "syntax": "COUPDAYSNC(settlement, maturity, frequency, [basis])",
+    "description": "Retorna o número de dias da data de liquidação até a próxima data de cupom.",
+    "example": "COUPDAYSNC(\"2011-01-25\", \"2011-11-15\", 2, 1)"
+  },
+  "COUPNCD": {
+    "name": "COUPNCD",
+    "category": "Financeira",
+    "syntax": "COUPNCD(settlement, maturity, frequency, [basis])",
+    "description": "Retorna a próxima data de cupom após a data de liquidação.",
+    "example": "COUPNCD(\"2011-01-25\", \"2011-11-15\", 2, 1)"
+  },
+  "COUPNUM": {
+    "name": "COUPNUM",
+    "category": "Financeira",
+    "syntax": "COUPNUM(settlement, maturity, frequency, [basis])",
+    "description": "Retorna o número de cupons a serem pagos entre a data de liquidação e a data de vencimento.",
+    "example": "COUPNUM(\"2011-01-25\", \"2011-11-15\", 2, 1)"
+  },
+  "COUPPCD": {
+    "name": "COUPPCD",
+    "category": "Financeira",
+    "syntax": "COUPPCD(settlement, maturity, frequency, [basis])",
+    "description": "Retorna a data de cupom anterior à data de liquidação.",
+    "example": "COUPPCD(\"2011-01-25\", \"2011-11-15\", 2, 1)"
+  },
+  "DISC": {
+    "name": "DISC",
+    "category": "Financeira",
+    "syntax": "DISC(settlement, maturity, pr, redemption, [basis])",
+    "description": "Retorna a taxa de desconto de um título.",
+    "example": "DISC(\"2010-01-25\", \"2010-06-05\", 97.975, 100, 2)"
+  },
+  "DOLLARDE": {
+    "name": "DOLLARDE",
+    "category": "Financeira",
+    "syntax": "DOLLARDE(fractional_dollar, fraction)",
+    "description": "Converte um preço em dólar expresso como fração em um preço em dólar expresso como número decimal.",
+    "example": "DOLLARDE(1.02, 16)"
+  },
+  "DOLLARFR": {
+    "name": "DOLLARFR",
+    "category": "Financeira",
+    "syntax": "DOLLARFR(decimal_dollar, fraction)",
+    "description": "Converte um preço em dólar expresso como número decimal em um preço em dólar expresso como fração.",
+    "example": "DOLLARFR(1.125, 16)"
+  },
+  "DURATION": {
+    "name": "DURATION",
+    "category": "Financeira",
+    "syntax": "DURATION(settlement, maturity, coupon, yld, frequency, [basis])",
+    "description": "Retorna a duração anual de Macauley para um título com pagamentos periódicos de cupom.",
+    "example": "DURATION(\"2011-01-01\", \"2016-01-01\", 0.08, 0.09, 2, 1)"
+  },
+  "MDURATION": {
+    "name": "MDURATION",
+    "category": "Financeira",
+    "syntax": "MDURATION(settlement, maturity, coupon, yld, frequency, [basis])",
+    "description": "Retorna a duração modificada de Macauley para um título com valor de face de R$ 100.",
+    "example": "MDURATION(\"2011-01-01\", \"2016-01-01\", 0.08, 0.09, 2, 1)"
+  },
+  "INTRATE": {
+    "name": "INTRATE",
+    "category": "Financeira",
+    "syntax": "INTRATE(settlement, maturity, investment, redemption, [basis])",
+    "description": "Retorna a taxa de juros para um título totalmente investido.",
+    "example": "INTRATE(\"2008-02-15\", \"2008-05-15\", 1000000, 1014420, 2)"
+  },
+  "PRICE": {
+    "name": "PRICE",
+    "category": "Financeira",
+    "syntax": "PRICE(settlement, maturity, rate, yld, redemption, frequency, [basis])",
+    "description": "Retorna o preço por R$ 100 de valor de face de um título que paga juros periódicos.",
+    "example": "PRICE(\"2008-02-15\", \"2017-11-15\", 0.0575, 0.065, 100, 2, 0)"
+  },
+  "PRICEDISC": {
+    "name": "PRICEDISC",
+    "category": "Financeira",
+    "syntax": "PRICEDISC(settlement, maturity, discount, redemption, [basis])",
+    "description": "Retorna o preço por R$ 100 de valor de face de um título com desconto.",
+    "example": "PRICEDISC(\"2008-02-15\", \"2008-06-01\", 0.0525, 100, 2)"
+  },
+  "PRICEMAT": {
+    "name": "PRICEMAT",
+    "category": "Financeira",
+    "syntax": "PRICEMAT(settlement, maturity, issue, rate, yld, [basis])",
+    "description": "Retorna o preço por R$ 100 de valor de face de um título que paga juros no vencimento.",
+    "example": "PRICEMAT(\"2008-02-15\", \"2008-04-13\", \"2007-11-11\", 0.061, 0.061, 0)"
+  },
+  "RECEIVED": {
+    "name": "RECEIVED",
+    "category": "Financeira",
+    "syntax": "RECEIVED(settlement, maturity, investment, discount, [basis])",
+    "description": "Retorna o valor recebido no vencimento para um título com desconto totalmente investido.",
+    "example": "RECEIVED(\"2008-02-15\", \"2008-05-15\", 1000000, 0.0575, 2)"
+  },
+  "TBILLEQ": {
+    "name": "TBILLEQ",
+    "category": "Financeira",
+    "syntax": "TBILLEQ(settlement, maturity, discount)",
+    "description": "Retorna o rendimento equivalente a um título para uma Letra do Tesouro (T-Bill).",
+    "example": "TBILLEQ(\"2008-03-31\", \"2008-06-01\", 0.0914)"
+  },
+  "TBILLPRICE": {
+    "name": "TBILLPRICE",
+    "category": "Financeira",
+    "syntax": "TBILLPRICE(settlement, maturity, discount)",
+    "description": "Retorna o preço por R$ 100 de valor de face de uma Letra do Tesouro (T-Bill).",
+    "example": "TBILLPRICE(\"2008-03-31\", \"2008-06-01\", 0.09)"
+  },
+  "TBILLYIELD": {
+    "name": "TBILLYIELD",
+    "category": "Financeira",
+    "syntax": "TBILLYIELD(settlement, maturity, pr)",
+    "description": "Retorna o rendimento de uma Letra do Tesouro (T-Bill).",
+    "example": "TBILLYIELD(\"2008-03-31\", \"2008-06-01\", 98.45)"
+  },
+  "YIELD": {
+    "name": "YIELD",
+    "category": "Financeira",
+    "syntax": "YIELD(settlement, maturity, rate, pr, redemption, frequency, [basis])",
+    "description": "Retorna o rendimento de um título que paga juros periódicos.",
+    "example": "YIELD(\"2008-02-15\", \"2016-11-15\", 0.0575, 95.04287, 100, 2, 0)"
+  },
+  "YIELDDISC": {
+    "name": "YIELDDISC",
+    "category": "Financeira",
+    "syntax": "YIELDDISC(settlement, maturity, pr, redemption, [basis])",
+    "description": "Retorna o rendimento anual de um título com desconto.",
+    "example": "YIELDDISC(\"2008-02-15\", \"2008-06-01\", 97.975, 100, 2)"
+  },
+  "YIELDMAT": {
+    "name": "YIELDMAT",
+    "category": "Financeira",
+    "syntax": "YIELDMAT(settlement, maturity, issue, rate, pr, [basis])",
+    "description": "Retorna o rendimento anual de um título que paga juros no vencimento.",
+    "example": "YIELDMAT(\"2008-02-15\", \"2008-04-13\", \"2007-11-11\", 0.061, 99.98, 0)"
+  },
+  "ODDFPRICE": {
+    "name": "ODDFPRICE",
+    "category": "Financeira",
+    "syntax": "ODDFPRICE(settlement, maturity, issue, first_coupon, rate, yld, redemption, frequency, [basis])",
+    "description": "Retorna o preço por R$ 100 de valor de face de um título com um primeiro período ímpar (curto ou longo).",
+    "example": "ODDFPRICE(\"2008-10-15\", \"2021-03-01\", \"2008-10-15\", \"2009-03-01\", 0.0785, 0.0625, 100.0, 2, 0)"
+  },
+  "ODDFYIELD": {
+    "name": "ODDFYIELD",
+    "category": "Financeira",
+    "syntax": "ODDFYIELD(settlement, maturity, issue, first_coupon, rate, pr, redemption, frequency, [basis])",
+    "description": "Retorna o rendimento de um título com primeiro período ímpar.",
+    "example": "ODDFYIELD(\"2008-10-15\", \"2021-03-01\", \"2008-10-15\", \"2009-03-01\", 0.0785, 111.45, 100.0, 2, 0)"
+  },
+  "ODDLPRICE": {
+    "name": "ODDLPRICE",
+    "category": "Financeira",
+    "syntax": "ODDLPRICE(settlement, maturity, last_interest, rate, yld, redemption, frequency, [basis])",
+    "description": "Retorna o preço por R$ 100 de valor de face de um título com um último período de cupom ímpar.",
+    "example": "ODDLPRICE(\"2008-02-07\", \"2008-06-15\", \"2007-10-15\", 0.0375, 0.0405, 100, 2, 0)"
+  },
+  "ODDLYIELD": {
+    "name": "ODDLYIELD",
+    "category": "Financeira",
+    "syntax": "ODDLYIELD(settlement, maturity, last_interest, rate, pr, redemption, frequency, [basis])",
+    "description": "Retorna o rendimento de um título com um último período ímpar.",
+    "example": "ODDLYIELD(\"2008-02-07\", \"2008-06-15\", \"2007-10-15\", 0.0375, 99.8782, 100, 2, 0)"
+  },
+  "USERNAME": {
+    "name": "USERNAME",
+    "category": "Informação",
+    "syntax": "USERNAME()",
+    "description": "Retorna o domínio e o nome do usuário atual no formato DOMÍNIO\\usuário ou nome simples.",
+    "example": "USERNAME()"
+  },
+  "USERPRINCIPALNAME": {
+    "name": "USERPRINCIPALNAME",
+    "category": "Informação",
+    "syntax": "USERPRINCIPALNAME()",
+    "description": "Retorna o Nome Principal do Usuário (UPN) atual, geralmente no formato de e-mail.",
+    "example": "USERPRINCIPALNAME()"
+  },
+  "USEROBJECTID": {
+    "name": "USEROBJECTID",
+    "category": "Informação",
+    "syntax": "USEROBJECTID()",
+    "description": "Retorna a ID do Objeto atual (GUID do Microsoft Entra ID / Azure AD).",
+    "example": "USEROBJECTID()"
+  },
+  "USERCULTURE": {
+    "name": "USERCULTURE",
+    "category": "Informação",
+    "syntax": "USERCULTURE()",
+    "description": "Retorna a cultura de interface e localidade do usuário atual (ex: \"pt-BR\", \"en-US\").",
+    "example": "USERCULTURE()"
+  },
+  "CUSTOMDATA": {
+    "name": "CUSTOMDATA",
+    "category": "Informação",
+    "syntax": "CUSTOMDATA()",
+    "description": "Retorna o conteúdo da propriedade de cadeia de caracteres CustomData passada na conexão.",
+    "example": "CUSTOMDATA()"
+  },
+  "PATH": {
+    "name": "PATH",
+    "category": "Linha",
+    "syntax": "PATH(<ID_columnName>, <parent_columnName>)",
+    "description": "Retorna uma cadeia de caracteres delimitada por pipes com os identificadores de todos os pais do item atual, até o nível raiz.",
+    "example": "PATH(d_Funcionarios[ID], d_Funcionarios[ID_Gerente])"
+  },
+  "PATHITEM": {
+    "name": "PATHITEM",
+    "category": "Texto",
+    "syntax": "PATHITEM(<Path>, <Position> [, <Type>])",
+    "description": "Retorna o item na posição especificada (base 1, da raiz para as folhas) de uma cadeia resultante de PATH.",
+    "example": "PATHITEM(d_Funcionarios[Hierarquia], 1, 1)"
+  },
+  "PATHITEMREVERSE": {
+    "name": "PATHITEMREVERSE",
+    "category": "Texto",
+    "syntax": "PATHITEMREVERSE(<Path>, <Position> [, <Type>])",
+    "description": "Retorna o item na posição especificada contando de trás para frente (base 1, das folhas para a raiz).",
+    "example": "PATHITEMREVERSE(d_Funcionarios[Hierarquia], 1)"
+  },
+  "PATHLENGTH": {
+    "name": "PATHLENGTH",
+    "category": "Informação",
+    "syntax": "PATHLENGTH(<Path>)",
+    "description": "Retorna o número de itens ou níveis na cadeia de delimitadores de PATH especificada.",
+    "example": "PATHLENGTH(d_Funcionarios[Hierarquia])"
+  },
+  "PATHCONTAINS": {
+    "name": "PATHCONTAINS",
+    "category": "Lógica / Condicional",
+    "syntax": "PATHCONTAINS(<Path>, <Item>)",
+    "description": "Retorna TRUE se o item especificado existir na cadeia de caminho delimitada por pipes.",
+    "example": "PATHCONTAINS(d_Funcionarios[Hierarquia], \"GerenteGeral\")"
+  },
+  "SELECTEDMEASURE": {
+    "name": "SELECTEDMEASURE",
+    "category": "Cálculo Visual",
+    "syntax": "SELECTEDMEASURE()",
+    "description": "Usada por itens de cálculo para fazer referência à medida atualmente em avaliação no contexto.",
+    "example": "CALCULATE(SELECTEDMEASURE(), DATESYTD(d_Calendario[Data]))"
+  },
+  "SELECTEDMEASURENAME": {
+    "name": "SELECTEDMEASURENAME",
+    "category": "Informação",
+    "syntax": "SELECTEDMEASURENAME()",
+    "description": "Retorna o nome da medida atualmente selecionada pelo item de cálculo.",
+    "example": "SELECTEDMEASURENAME()"
+  },
+  "SELECTEDMEASUREFORMATSTRING": {
+    "name": "SELECTEDMEASUREFORMATSTRING",
+    "category": "Informação",
+    "syntax": "SELECTEDMEASUREFORMATSTRING()",
+    "description": "Retorna a cadeia de formatação (format string) da medida atualmente selecionada.",
+    "example": "SELECTEDMEASUREFORMATSTRING()"
+  },
+  "ISSELECTEDMEASURE": {
+    "name": "ISSELECTEDMEASURE",
+    "category": "Lógica / Condicional",
+    "syntax": "ISSELECTEDMEASURE(<measure1> [, <measure2> ...])",
+    "description": "Retorna TRUE se a medida atualmente em avaliação for uma das medidas especificadas.",
+    "example": "ISSELECTEDMEASURE([Faturamento Total], [Margem Bruta])"
+  },
+  "TABLEOF": {
+    "name": "TABLEOF",
+    "category": "Tabela",
+    "syntax": "TABLEOF(<Table>)",
+    "description": "Retorna a tabela especificada mantendo sua estrutura e contexto.",
+    "example": "TABLEOF(f_Vendas)"
+  },
+  "EVALUATEANDLOG": {
+    "name": "EVALUATEANDLOG",
+    "category": "Informação",
+    "syntax": "EVALUATEANDLOG(<ValueOrTable> [, <Message>] [, <MaxRows>])",
+    "description": "Avalia uma expressão DAX, registra seu resultado no console/log de depuração e retorna o resultado inalterado.",
+    "example": "EVALUATEANDLOG([Faturamento Total], \"Depurando faturamento\")"
+  },
+  "TOJSON": {
+    "name": "TOJSON",
+    "category": "Texto",
+    "syntax": "TOJSON(<ValueOrTable>)",
+    "description": "Serializa uma tabela DAX ou valor escalar em uma cadeia de caracteres no formato JSON.",
+    "example": "TOJSON(TOPN(3, f_Vendas))"
+  },
+  "TOCSV": {
+    "name": "TOCSV",
+    "category": "Texto",
+    "syntax": "TOCSV(<Table> [, <Delimiter>] [, <IncludeHeaders>])",
+    "description": "Converte uma tabela DAX em uma cadeia de caracteres formatada como CSV.",
+    "example": "TOCSV(d_Produtos, \";\", TRUE())"
+  },
+  "HASH": {
+    "name": "HASH",
+    "category": "Texto",
+    "syntax": "HASH(<Value1> [, <Value2> ...])",
+    "description": "Calcula um código hash criptográfico/determinístico em hexadecimal a partir dos argumentos.",
+    "example": "HASH(d_Clientes[ID_Cliente], d_Clientes[Regiao])"
+  },
+  "KEYWORDMATCH": {
+    "name": "KEYWORDMATCH",
+    "category": "Lógica / Condicional",
+    "syntax": "KEYWORDMATCH(<Text>, <Keywords> [, <Delimiter>])",
+    "description": "Verifica se o texto contém palavras-chave especificadas.",
+    "example": "KEYWORDMATCH(d_Produtos[NomeProduto], \"Pro, Ultrawide\", \", \")"
+  },
+  "COLUMNSTATISTICS": {
+    "name": "COLUMNSTATISTICS",
+    "category": "Tabela",
+    "syntax": "COLUMNSTATISTICS([<Table>])",
+    "description": "Retorna estatísticas detalhadas de todas as colunas do modelo ou da tabela especificada.",
+    "example": "COLUMNSTATISTICS(d_Produtos)"
+  },
+  "DEPENDON": {
+    "name": "DEPENDON",
+    "category": "Informação",
+    "syntax": "DEPENDON(<ResultExpression>, <Dependency1> [, <Dependency2> ...])",
+    "description": "Força a avaliação das dependências antes de avaliar e retornar a expressão de resultado (dax.guide/dependon/).",
+    "example": "DEPENDON([Faturamento Total], [Margem Bruta], [Meta])"
+  },
+  "EXTERNALMEASURE": {
+    "name": "EXTERNALMEASURE",
+    "category": "Informação",
+    "syntax": "EXTERNALMEASURE(<MeasureName> [, <Source>])",
+    "description": "Não suportada no navegador: requer instância externa do Analysis Services / DirectQuery remoto.",
+    "example": "EXTERNALMEASURE(\"RemoteSales\")"
+  },
+  "SHADOWCLUSTER": {
+    "name": "SHADOWCLUSTER",
+    "category": "Informação",
+    "syntax": "SHADOWCLUSTER(...)",
+    "description": "Não suportada no navegador: clusterização de infraestrutura interna do Analysis Services.",
+    "example": "SHADOWCLUSTER(...)"
+  },
+  "FILTERCLUSTER": {
+    "name": "FILTERCLUSTER",
+    "category": "Informação",
+    "syntax": "FILTERCLUSTER(...)",
+    "description": "Não suportada no navegador: clusterização de infraestrutura interna do Analysis Services.",
+    "example": "FILTERCLUSTER(...)"
+  },
+  "GROUPCROSSAPPLY": {
+    "name": "GROUPCROSSAPPLY",
+    "category": "Informação",
+    "syntax": "GROUPCROSSAPPLY(...)",
+    "description": "Não suportada no navegador: operação interna de motor distribuído.",
+    "example": "GROUPCROSSAPPLY(...)"
+  },
+  "GROUPCROSSAPPLYTABLE": {
+    "name": "GROUPCROSSAPPLYTABLE",
+    "category": "Informação",
+    "syntax": "GROUPCROSSAPPLYTABLE(...)",
+    "description": "Não suportada no navegador: operação interna de motor distribuído.",
+    "example": "GROUPCROSSAPPLYTABLE(...)"
+  },
+  "SAMPLEAXISWITHLOCALMINMAX": {
+    "name": "SAMPLEAXISWITHLOCALMINMAX",
+    "category": "Informação",
+    "syntax": "SAMPLEAXISWITHLOCALMINMAX(...)",
+    "description": "Não suportada no navegador: algoritmo interno de amostragem de eixos de alta densidade do Power BI.",
+    "example": "SAMPLEAXISWITHLOCALMINMAX(...)"
+  },
+  "SAMPLECARTESIANPOINTSBYCOVER": {
+    "name": "SAMPLECARTESIANPOINTSBYCOVER",
+    "category": "Informação",
+    "syntax": "SAMPLECARTESIANPOINTSBYCOVER(...)",
+    "description": "Não suportada no navegador: algoritmo interno de amostragem espacial do Power BI.",
+    "example": "SAMPLECARTESIANPOINTSBYCOVER(...)"
+  },
+  "ISINSCOPE": {
+    "name": "ISINSCOPE",
+    "category": "Informação",
+    "syntax": "ISINSCOPE(<columnName>)",
+    "description": "Retorna TRUE quando a coluna especificada é o nível atual na hierarquia de resultados.",
+    "example": "ISINSCOPE(d_Produto[Categoria])"
+  },
+  "ISBOOLEAN": {
+    "name": "ISBOOLEAN",
+    "category": "Informação",
+    "syntax": "ISBOOLEAN(<value>)",
+    "description": "Verifica se o valor informado é booleano (TRUE ou FALSE).",
+    "example": "ISBOOLEAN(TRUE())"
+  },
+  "ISDOUBLE": {
+    "name": "ISDOUBLE",
+    "category": "Informação",
+    "syntax": "ISDOUBLE(<value>)",
+    "description": "Verifica se o valor informado é numérico de ponto flutuante.",
+    "example": "ISDOUBLE(3.14)"
+  },
+  "ISINT64": {
+    "name": "ISINT64",
+    "category": "Informação",
+    "syntax": "ISINT64(<value>)",
+    "description": "Verifica se o valor informado é um número inteiro.",
+    "example": "ISINT64(42)"
+  },
+  "ISNUMERIC": {
+    "name": "ISNUMERIC",
+    "category": "Informação",
+    "syntax": "ISNUMERIC(<value>)",
+    "description": "Verifica se o valor informado é numérico.",
+    "example": "ISNUMERIC(100)"
+  },
+  "ISSTRING": {
+    "name": "ISSTRING",
+    "category": "Informação",
+    "syntax": "ISSTRING(<value>)",
+    "description": "Verifica se o valor informado é uma cadeia de caracteres (texto).",
+    "example": "ISSTRING(\"VetroBI\")"
+  },
+  "ISCURRENCY": {
+    "name": "ISCURRENCY",
+    "category": "Informação",
+    "syntax": "ISCURRENCY(<value>)",
+    "description": "Verifica se o valor informado é compatível com o tipo monetário.",
+    "example": "ISCURRENCY(19.95)"
+  },
+  "ISSUBTOTAL": {
+    "name": "ISSUBTOTAL",
+    "category": "Informação",
+    "syntax": "ISSUBTOTAL(<columnName>)",
+    "description": "Cria outra coluna em uma expressão SUMMARIZE que retorna TRUE se a linha contiver um subtotal.",
+    "example": "ISSUBTOTAL(d_Produto[Categoria])"
+  },
+  "ISATLEVEL": {
+    "name": "ISATLEVEL",
+    "category": "Informação",
+    "syntax": "ISATLEVEL(<columnName>)",
+    "description": "Indica se a expressão de cálculo visual está avaliando no nível da coluna especificada.",
+    "example": "ISATLEVEL(d_Calendario[Mes])"
+  },
+  "INFO.TABLES": {
+    "name": "INFO.TABLES",
+    "category": "Informação",
+    "syntax": "INFO.TABLES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (TABLES).",
+    "example": "INFO.TABLES()"
+  },
+  "INFO.COLUMNS": {
+    "name": "INFO.COLUMNS",
+    "category": "Informação",
+    "syntax": "INFO.COLUMNS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (COLUMNS).",
+    "example": "INFO.COLUMNS()"
+  },
+  "INFO.MEASURES": {
+    "name": "INFO.MEASURES",
+    "category": "Informação",
+    "syntax": "INFO.MEASURES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (MEASURES).",
+    "example": "INFO.MEASURES()"
+  },
+  "INFO.RELATIONSHIPS": {
+    "name": "INFO.RELATIONSHIPS",
+    "category": "Informação",
+    "syntax": "INFO.RELATIONSHIPS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (RELATIONSHIPS).",
+    "example": "INFO.RELATIONSHIPS()"
+  },
+  "INFO.HIERARCHIES": {
+    "name": "INFO.HIERARCHIES",
+    "category": "Informação",
+    "syntax": "INFO.HIERARCHIES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (HIERARCHIES).",
+    "example": "INFO.HIERARCHIES()"
+  },
+  "INFO.LEVELS": {
+    "name": "INFO.LEVELS",
+    "category": "Informação",
+    "syntax": "INFO.LEVELS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (LEVELS).",
+    "example": "INFO.LEVELS()"
+  },
+  "INFO.ROLES": {
+    "name": "INFO.ROLES",
+    "category": "Informação",
+    "syntax": "INFO.ROLES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (ROLES).",
+    "example": "INFO.ROLES()"
+  },
+  "INFO.ROLEMEMBERSHIPS": {
+    "name": "INFO.ROLEMEMBERSHIPS",
+    "category": "Informação",
+    "syntax": "INFO.ROLEMEMBERSHIPS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (ROLEMEMBERSHIPS).",
+    "example": "INFO.ROLEMEMBERSHIPS()"
+  },
+  "INFO.TABLEPERMISSIONS": {
+    "name": "INFO.TABLEPERMISSIONS",
+    "category": "Informação",
+    "syntax": "INFO.TABLEPERMISSIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (TABLEPERMISSIONS).",
+    "example": "INFO.TABLEPERMISSIONS()"
+  },
+  "INFO.COLUMNPERMISSIONS": {
+    "name": "INFO.COLUMNPERMISSIONS",
+    "category": "Informação",
+    "syntax": "INFO.COLUMNPERMISSIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (COLUMNPERMISSIONS).",
+    "example": "INFO.COLUMNPERMISSIONS()"
+  },
+  "INFO.CALCULATIONGROUPS": {
+    "name": "INFO.CALCULATIONGROUPS",
+    "category": "Informação",
+    "syntax": "INFO.CALCULATIONGROUPS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (CALCULATIONGROUPS).",
+    "example": "INFO.CALCULATIONGROUPS()"
+  },
+  "INFO.CALCULATIONITEMS": {
+    "name": "INFO.CALCULATIONITEMS",
+    "category": "Informação",
+    "syntax": "INFO.CALCULATIONITEMS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (CALCULATIONITEMS).",
+    "example": "INFO.CALCULATIONITEMS()"
+  },
+  "INFO.KPIS": {
+    "name": "INFO.KPIS",
+    "category": "Informação",
+    "syntax": "INFO.KPIS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (KPIS).",
+    "example": "INFO.KPIS()"
+  },
+  "INFO.PARTITIONS": {
+    "name": "INFO.PARTITIONS",
+    "category": "Informação",
+    "syntax": "INFO.PARTITIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (PARTITIONS).",
+    "example": "INFO.PARTITIONS()"
+  },
+  "INFO.DATASOURCES": {
+    "name": "INFO.DATASOURCES",
+    "category": "Informação",
+    "syntax": "INFO.DATASOURCES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (DATASOURCES).",
+    "example": "INFO.DATASOURCES()"
+  },
+  "INFO.EXPRESSIONS": {
+    "name": "INFO.EXPRESSIONS",
+    "category": "Informação",
+    "syntax": "INFO.EXPRESSIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (EXPRESSIONS).",
+    "example": "INFO.EXPRESSIONS()"
+  },
+  "INFO.FUNCTIONS": {
+    "name": "INFO.FUNCTIONS",
+    "category": "Informação",
+    "syntax": "INFO.FUNCTIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (FUNCTIONS).",
+    "example": "INFO.FUNCTIONS()"
+  },
+  "INFO.USERDEFINEDFUNCTIONS": {
+    "name": "INFO.USERDEFINEDFUNCTIONS",
+    "category": "Informação",
+    "syntax": "INFO.USERDEFINEDFUNCTIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (USERDEFINEDFUNCTIONS).",
+    "example": "INFO.USERDEFINEDFUNCTIONS()"
+  },
+  "INFO.VIEW.TABLES": {
+    "name": "INFO.VIEW.TABLES",
+    "category": "Informação",
+    "syntax": "INFO.VIEW.TABLES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (VIEW.TABLES).",
+    "example": "INFO.VIEW.TABLES()"
+  },
+  "INFO.VIEW.COLUMNS": {
+    "name": "INFO.VIEW.COLUMNS",
+    "category": "Informação",
+    "syntax": "INFO.VIEW.COLUMNS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (VIEW.COLUMNS).",
+    "example": "INFO.VIEW.COLUMNS()"
+  },
+  "INFO.VIEW.MEASURES": {
+    "name": "INFO.VIEW.MEASURES",
+    "category": "Informação",
+    "syntax": "INFO.VIEW.MEASURES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (VIEW.MEASURES).",
+    "example": "INFO.VIEW.MEASURES()"
+  },
+  "INFO.VIEW.RELATIONSHIPS": {
+    "name": "INFO.VIEW.RELATIONSHIPS",
+    "category": "Informação",
+    "syntax": "INFO.VIEW.RELATIONSHIPS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (VIEW.RELATIONSHIPS).",
+    "example": "INFO.VIEW.RELATIONSHIPS()"
+  },
+  "INFO.MODEL": {
+    "name": "INFO.MODEL",
+    "category": "Informação",
+    "syntax": "INFO.MODEL()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (MODEL).",
+    "example": "INFO.MODEL()"
+  },
+  "INFO.DEPENDENCIES": {
+    "name": "INFO.DEPENDENCIES",
+    "category": "Informação",
+    "syntax": "INFO.DEPENDENCIES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (DEPENDENCIES).",
+    "example": "INFO.DEPENDENCIES()"
+  },
+  "INFO.CALCDEPENDENCY": {
+    "name": "INFO.CALCDEPENDENCY",
+    "category": "Informação",
+    "syntax": "INFO.CALCDEPENDENCY()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (CALCDEPENDENCY).",
+    "example": "INFO.CALCDEPENDENCY()"
+  },
+  "INFO.PROPERTIES": {
+    "name": "INFO.PROPERTIES",
+    "category": "Informação",
+    "syntax": "INFO.PROPERTIES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (PROPERTIES).",
+    "example": "INFO.PROPERTIES()"
+  },
+  "INFO.ANNOTATIONS": {
+    "name": "INFO.ANNOTATIONS",
+    "category": "Informação",
+    "syntax": "INFO.ANNOTATIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (ANNOTATIONS).",
+    "example": "INFO.ANNOTATIONS()"
+  },
+  "INFO.CULTURES": {
+    "name": "INFO.CULTURES",
+    "category": "Informação",
+    "syntax": "INFO.CULTURES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (CULTURES).",
+    "example": "INFO.CULTURES()"
+  },
+  "INFO.CATALOGS": {
+    "name": "INFO.CATALOGS",
+    "category": "Informação",
+    "syntax": "INFO.CATALOGS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (CATALOGS).",
+    "example": "INFO.CATALOGS()"
+  },
+  "INFO.FORMATSTRINGDEFINITIONS": {
+    "name": "INFO.FORMATSTRINGDEFINITIONS",
+    "category": "Informação",
+    "syntax": "INFO.FORMATSTRINGDEFINITIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (FORMATSTRINGDEFINITIONS).",
+    "example": "INFO.FORMATSTRINGDEFINITIONS()"
+  },
+  "INFO.EXTENDEDPROPERTIES": {
+    "name": "INFO.EXTENDEDPROPERTIES",
+    "category": "Informação",
+    "syntax": "INFO.EXTENDEDPROPERTIES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (EXTENDEDPROPERTIES).",
+    "example": "INFO.EXTENDEDPROPERTIES()"
+  },
+  "INFO.DETAILROWSDEFINITIONS": {
+    "name": "INFO.DETAILROWSDEFINITIONS",
+    "category": "Informação",
+    "syntax": "INFO.DETAILROWSDEFINITIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (DETAILROWSDEFINITIONS).",
+    "example": "INFO.DETAILROWSDEFINITIONS()"
+  },
+  "INFO.GROUPBYCOLUMNS": {
+    "name": "INFO.GROUPBYCOLUMNS",
+    "category": "Informação",
+    "syntax": "INFO.GROUPBYCOLUMNS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (GROUPBYCOLUMNS).",
+    "example": "INFO.GROUPBYCOLUMNS()"
+  },
+  "INFO.PERSPECTIVES": {
+    "name": "INFO.PERSPECTIVES",
+    "category": "Informação",
+    "syntax": "INFO.PERSPECTIVES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (PERSPECTIVES).",
+    "example": "INFO.PERSPECTIVES()"
+  },
+  "INFO.PERSPECTIVETABLES": {
+    "name": "INFO.PERSPECTIVETABLES",
+    "category": "Informação",
+    "syntax": "INFO.PERSPECTIVETABLES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (PERSPECTIVETABLES).",
+    "example": "INFO.PERSPECTIVETABLES()"
+  },
+  "INFO.PERSPECTIVECOLUMNS": {
+    "name": "INFO.PERSPECTIVECOLUMNS",
+    "category": "Informação",
+    "syntax": "INFO.PERSPECTIVECOLUMNS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (PERSPECTIVECOLUMNS).",
+    "example": "INFO.PERSPECTIVECOLUMNS()"
+  },
+  "INFO.PERSPECTIVEMEASURES": {
+    "name": "INFO.PERSPECTIVEMEASURES",
+    "category": "Informação",
+    "syntax": "INFO.PERSPECTIVEMEASURES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (PERSPECTIVEMEASURES).",
+    "example": "INFO.PERSPECTIVEMEASURES()"
+  },
+  "INFO.PERSPECTIVEHIERARCHIES": {
+    "name": "INFO.PERSPECTIVEHIERARCHIES",
+    "category": "Informação",
+    "syntax": "INFO.PERSPECTIVEHIERARCHIES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (PERSPECTIVEHIERARCHIES).",
+    "example": "INFO.PERSPECTIVEHIERARCHIES()"
+  },
+  "INFO.QUERYGROUPS": {
+    "name": "INFO.QUERYGROUPS",
+    "category": "Informação",
+    "syntax": "INFO.QUERYGROUPS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (QUERYGROUPS).",
+    "example": "INFO.QUERYGROUPS()"
+  },
+  "INFO.REFRESHPOLICIES": {
+    "name": "INFO.REFRESHPOLICIES",
+    "category": "Informação",
+    "syntax": "INFO.REFRESHPOLICIES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (REFRESHPOLICIES).",
+    "example": "INFO.REFRESHPOLICIES()"
+  },
+  "INFO.RELATEDCOLUMNDETAILS": {
+    "name": "INFO.RELATEDCOLUMNDETAILS",
+    "category": "Informação",
+    "syntax": "INFO.RELATEDCOLUMNDETAILS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (RELATEDCOLUMNDETAILS).",
+    "example": "INFO.RELATEDCOLUMNDETAILS()"
+  },
+  "INFO.CALENDARS": {
+    "name": "INFO.CALENDARS",
+    "category": "Informação",
+    "syntax": "INFO.CALENDARS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (CALENDARS).",
+    "example": "INFO.CALENDARS()"
+  },
+  "INFO.CALENDARCOLUMNGROUPS": {
+    "name": "INFO.CALENDARCOLUMNGROUPS",
+    "category": "Informação",
+    "syntax": "INFO.CALENDARCOLUMNGROUPS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (CALENDARCOLUMNGROUPS).",
+    "example": "INFO.CALENDARCOLUMNGROUPS()"
+  },
+  "INFO.CALENDARCOLUMNREFERENCES": {
+    "name": "INFO.CALENDARCOLUMNREFERENCES",
+    "category": "Informação",
+    "syntax": "INFO.CALENDARCOLUMNREFERENCES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (CALENDARCOLUMNREFERENCES).",
+    "example": "INFO.CALENDARCOLUMNREFERENCES()"
+  },
+  "INFO.OBJECTTRANSLATIONS": {
+    "name": "INFO.OBJECTTRANSLATIONS",
+    "category": "Informação",
+    "syntax": "INFO.OBJECTTRANSLATIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (OBJECTTRANSLATIONS).",
+    "example": "INFO.OBJECTTRANSLATIONS()"
+  },
+  "INFO.VARIATIONS": {
+    "name": "INFO.VARIATIONS",
+    "category": "Informação",
+    "syntax": "INFO.VARIATIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (VARIATIONS).",
+    "example": "INFO.VARIATIONS()"
+  },
+  "INFO.ATTRIBUTEHIERARCHIES": {
+    "name": "INFO.ATTRIBUTEHIERARCHIES",
+    "category": "Informação",
+    "syntax": "INFO.ATTRIBUTEHIERARCHIES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (ATTRIBUTEHIERARCHIES).",
+    "example": "INFO.ATTRIBUTEHIERARCHIES()"
+  },
+  "INFO.CHANGEDPROPERTIES": {
+    "name": "INFO.CHANGEDPROPERTIES",
+    "category": "Informação",
+    "syntax": "INFO.CHANGEDPROPERTIES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (CHANGEDPROPERTIES).",
+    "example": "INFO.CHANGEDPROPERTIES()"
+  },
+  "INFO.CSDLMETADATA": {
+    "name": "INFO.CSDLMETADATA",
+    "category": "Informação",
+    "syntax": "INFO.CSDLMETADATA()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (CSDLMETADATA).",
+    "example": "INFO.CSDLMETADATA()"
+  },
+  "INFO.DATACOVERAGEDEFINITIONS": {
+    "name": "INFO.DATACOVERAGEDEFINITIONS",
+    "category": "Informação",
+    "syntax": "INFO.DATACOVERAGEDEFINITIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (DATACOVERAGEDEFINITIONS).",
+    "example": "INFO.DATACOVERAGEDEFINITIONS()"
+  },
+  "INFO.EXCLUDEDARTIFACTS": {
+    "name": "INFO.EXCLUDEDARTIFACTS",
+    "category": "Informação",
+    "syntax": "INFO.EXCLUDEDARTIFACTS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (EXCLUDEDARTIFACTS).",
+    "example": "INFO.EXCLUDEDARTIFACTS()"
+  },
+  "INFO.LINGUISTICMETADATA": {
+    "name": "INFO.LINGUISTICMETADATA",
+    "category": "Informação",
+    "syntax": "INFO.LINGUISTICMETADATA()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (LINGUISTICMETADATA).",
+    "example": "INFO.LINGUISTICMETADATA()"
+  },
+  "INFO.ALTERNATEOFDEFINITIONS": {
+    "name": "INFO.ALTERNATEOFDEFINITIONS",
+    "category": "Informação",
+    "syntax": "INFO.ALTERNATEOFDEFINITIONS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (ALTERNATEOFDEFINITIONS).",
+    "example": "INFO.ALTERNATEOFDEFINITIONS()"
+  },
+  "INFO.STORAGETABLES": {
+    "name": "INFO.STORAGETABLES",
+    "category": "Informação",
+    "syntax": "INFO.STORAGETABLES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (STORAGETABLES).",
+    "example": "INFO.STORAGETABLES()"
+  },
+  "INFO.TABLESTORAGES": {
+    "name": "INFO.TABLESTORAGES",
+    "category": "Informação",
+    "syntax": "INFO.TABLESTORAGES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (TABLESTORAGES).",
+    "example": "INFO.TABLESTORAGES()"
+  },
+  "INFO.COLUMNSTORAGES": {
+    "name": "INFO.COLUMNSTORAGES",
+    "category": "Informação",
+    "syntax": "INFO.COLUMNSTORAGES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (COLUMNSTORAGES).",
+    "example": "INFO.COLUMNSTORAGES()"
+  },
+  "INFO.PARTITIONSTORAGES": {
+    "name": "INFO.PARTITIONSTORAGES",
+    "category": "Informação",
+    "syntax": "INFO.PARTITIONSTORAGES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (PARTITIONSTORAGES).",
+    "example": "INFO.PARTITIONSTORAGES()"
+  },
+  "INFO.RELATIONSHIPSTORAGES": {
+    "name": "INFO.RELATIONSHIPSTORAGES",
+    "category": "Informação",
+    "syntax": "INFO.RELATIONSHIPSTORAGES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (RELATIONSHIPSTORAGES).",
+    "example": "INFO.RELATIONSHIPSTORAGES()"
+  },
+  "INFO.DICTIONARYSTORAGES": {
+    "name": "INFO.DICTIONARYSTORAGES",
+    "category": "Informação",
+    "syntax": "INFO.DICTIONARYSTORAGES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (DICTIONARYSTORAGES).",
+    "example": "INFO.DICTIONARYSTORAGES()"
+  },
+  "INFO.HIERARCHYSTORAGES": {
+    "name": "INFO.HIERARCHYSTORAGES",
+    "category": "Informação",
+    "syntax": "INFO.HIERARCHYSTORAGES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (HIERARCHYSTORAGES).",
+    "example": "INFO.HIERARCHYSTORAGES()"
+  },
+  "INFO.SEGMENTSTORAGES": {
+    "name": "INFO.SEGMENTSTORAGES",
+    "category": "Informação",
+    "syntax": "INFO.SEGMENTSTORAGES()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (SEGMENTSTORAGES).",
+    "example": "INFO.SEGMENTSTORAGES()"
+  },
+  "INFO.STORAGETABLECOLUMNS": {
+    "name": "INFO.STORAGETABLECOLUMNS",
+    "category": "Informação",
+    "syntax": "INFO.STORAGETABLECOLUMNS()",
+    "description": "Retorna uma exibição de gerenciamento dinâmico (DMV) de metadados do modelo (STORAGETABLECOLUMNS).",
+    "example": "INFO.STORAGETABLECOLUMNS()"
+  }
+}

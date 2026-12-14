@@ -1,0 +1,121 @@
+{
+  "model": "vendas",
+  "category": "calcgroups_rls",
+  "cases": [
+    {
+      "id": "calcgroups.no_filter_passthrough",
+      "expr": "[Total Vendas]",
+      "expected": 174,
+      "filters": [
+        { "table": "d_Calendario", "column": "AnoMes", "values": ["2025-03"] }
+      ],
+      "notes": "Sem filtro no grupo de cálculo (coluna 'Name' da tabela 'Time Intelligence' não filtrada): nenhuma substituição, valor normal da medida. Mar/2025 = linhas 11 (24) + 12 (150) = 174 (derivado à mão de models/vendas.json)."
+    },
+    {
+      "id": "calcgroups.current_identity",
+      "expr": "[Total Vendas]",
+      "expected": 174,
+      "filters": [
+        { "table": "d_Calendario", "column": "AnoMes", "values": ["2025-03"] },
+        { "table": "Time Intelligence", "column": "Name", "values": ["Atual"] }
+      ],
+      "notes": "Item 'Atual' = SELECTEDMEASURE(): substituição identidade, mesmo valor do caso sem filtro (174)."
+    },
+    {
+      "id": "calcgroups.ytd",
+      "expr": "[Total Vendas]",
+      "expected": 574,
+      "filters": [
+        { "table": "d_Calendario", "column": "AnoMes", "values": ["2025-03"] },
+        { "table": "Time Intelligence", "column": "Name", "values": ["YTD"] }
+      ],
+      "notes": "Item 'YTD' = CALCULATE(SELECTEDMEASURE(), DATESYTD(d_Calendario[Data])). Jan+Fev+Mar/2025 = (20+300) + 80 + (24+150) = 574 (bate com time.totalytd.month_2025_03, derivado independentemente à mão em docs da Microsoft 'Calculation groups'/dax.guide DATESYTD)."
+    },
+    {
+      "id": "calcgroups.py",
+      "expr": "[Total Vendas]",
+      "expected": 200,
+      "filters": [
+        { "table": "d_Calendario", "column": "AnoMes", "values": ["2025-03"] },
+        { "table": "Time Intelligence", "column": "Name", "values": ["PY"] }
+      ],
+      "notes": "Item 'PY' = CALCULATE(SELECTEDMEASURE(), SAMEPERIODLASTYEAR(d_Calendario[Data])). Mar/2024 = linha 4 (150) + linha 5 (50) = 200 (dax.guide SAMEPERIODLASTYEAR)."
+    },
+    {
+      "id": "calcgroups.yoy_pct",
+      "expr": "[Total Vendas]",
+      "expected": -0.13,
+      "filters": [
+        { "table": "d_Calendario", "column": "AnoMes", "values": ["2025-03"] },
+        { "table": "Time Intelligence", "column": "Name", "values": ["YoY%"] }
+      ],
+      "notes": "Item 'YoY%' = DIVIDE(SELECTEDMEASURE() - CALCULATE(SELECTEDMEASURE(), SAMEPERIODLASTYEAR(...)), ...). (174 - 200) / 200 = -0.13 (SQLBI 'Calculation groups', padrão YoY%)."
+    },
+    {
+      "id": "calcgroups.precedence_two_groups",
+      "expr": "[Total Vendas]",
+      "expected": 631.4,
+      "filters": [
+        { "table": "d_Calendario", "column": "AnoMes", "values": ["2025-03"] },
+        { "table": "Time Intelligence", "column": "Name", "values": ["YTD"] },
+        { "table": "Scenario", "column": "Name", "values": ["Meta"] }
+      ],
+      "notes": "Dois grupos ativos: 'Scenario' (precedence 20, expande primeiro) e 'Time Intelligence' (precedence 10). 'Meta' = SELECTEDMEASURE() * 1.1; o SELECTEDMEASURE() interno reavalia [Total Vendas], e como 'Scenario' já está em expansão (guarda), só 'Time Intelligence' se aplica -- item 'YTD' = 574. Resultado: 574 * 1.1 = 631.4 (derivado à mão a partir de calcgroups.ytd, docs Microsoft 'Calculation groups': precedência = o grupo de maior número expande por fora)."
+    },
+    {
+      "id": "calcgroups.isselectedmeasure_total_vendas",
+      "expr": "[Total Vendas]",
+      "expected": 348,
+      "filters": [
+        { "table": "d_Calendario", "column": "AnoMes", "values": ["2025-03"] },
+        { "table": "Scenario", "column": "Name", "values": ["Fator"] }
+      ],
+      "notes": "Item 'Fator' = IF(ISSELECTEDMEASURE([Total Vendas]), SELECTEDMEASURE()*2, SELECTEDMEASURE()*3). Medida ativa é [Total Vendas] (174), então ISSELECTEDMEASURE([Total Vendas]) é VERDADEIRO: 174 * 2 = 348 (dax.guide ISSELECTEDMEASURE)."
+    },
+    {
+      "id": "calcgroups.isselectedmeasure_qtd_total",
+      "expr": "[Qtd Total]",
+      "expected": 9,
+      "filters": [
+        { "table": "d_Calendario", "column": "AnoMes", "values": ["2025-03"] },
+        { "table": "Scenario", "column": "Name", "values": ["Fator"] }
+      ],
+      "notes": "Mesmo item 'Fator', mas a medida ativa agora é [Qtd Total] (linhas 11 Qtd=2 + 12 Qtd=1 = 3): ISSELECTEDMEASURE([Total Vendas]) é FALSO, então o ramo é SELECTEDMEASURE()*3 = 3*3 = 9."
+    },
+    {
+      "id": "rls.curitiba_restricts_dimension",
+      "expr": "COUNTROWS(d_Cliente)",
+      "expected": 2,
+      "activeRoles": ["Curitiba"],
+      "notes": "Papel 'Curitiba': tablePermission d_Cliente[Cidade] = \"Curitiba\". Clientes em Curitiba: Ana (ClienteID 1) e Carla (ClienteID 3) = 2 linhas visíveis de 3 (derivado de models/vendas.json, d_Cliente)."
+    },
+    {
+      "id": "rls.curitiba_propagates_to_fact",
+      "expr": "[Total Vendas]",
+      "expected": 921,
+      "activeRoles": ["Curitiba"],
+      "notes": "O filtro de papel em d_Cliente se propaga por f_Vendas[ClienteID]->d_Cliente[ClienteID] (relação 1:N), como um filtro de tabela permanente. Linhas de f_Vendas com ClienteID 1 (25+36+20+300=381) ou 3 (150+160+80+150=540) = 921 de 1135 (soma total de Valor em models/vendas.json)."
+    },
+    {
+      "id": "rls.two_roles_union",
+      "expr": "[Total Vendas]",
+      "expected": 1135,
+      "activeRoles": ["Curitiba", "Londrina"],
+      "notes": "Dois papéis ativos simultaneamente unem (OR) as linhas visíveis: Curitiba (ClienteID 1,3 = 921) + Londrina (ClienteID 2 = 80+50+60+24=214) cobrem todos os 3 clientes = 1135 (o total irrestrito), provando a união."
+    },
+    {
+      "id": "rls.userprincipalname_dynamic_filter",
+      "expr": "COUNTROWS(d_Cliente)",
+      "expected": 2,
+      "activeRoles": ["RegiaoPorUsuario"],
+      "simulatedUser": "Curitiba",
+      "notes": "Papel 'RegiaoPorUsuario': tablePermission d_Cliente[Cidade] = USERPRINCIPALNAME(). Com o usuário simulado 'Curitiba' (set_simulated_user), o filtro dinâmico vira [Cidade]=\"Curitiba\" -- mesmo resultado de rls.curitiba_restricts_dimension (2)."
+    },
+    {
+      "id": "rls.admin_no_active_role_unrestricted",
+      "expr": "[Total Vendas]",
+      "expected": 1135,
+      "notes": "Sem papel ativo (Admin geral): nenhuma restrição de RLS, valor igual ao total irrestrito do modelo (baseline de contraste para os casos rls.* acima)."
+    }
+  ]
+}
