@@ -13,12 +13,14 @@ permissions:
   pull-requests: write
 jobs:
   release:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.approve_release }}
+    # Block publication until the shared release contract supports pnpm, the imported app is rebranded,
+    # and its updater trust, installer identity and qualification are reviewed.
+    if: ${{ false }}
     uses: EagleFox31/appfactory-project-automation/.github/workflows/release-tauri-desktop.yml@2856fc410ecd4b50b7ec5a58ac32d692dcd47170
     with:
       product-name: Trigenys-BI
-      working-directory: .
-      node-version: "24"
+      working-directory: apps/desktop
+      node-version: "22"
       target-branch: main
       release-config-file: release-please-config.json
       release-manifest-file: .release-please-manifest.json

@@ -4,29 +4,40 @@
   "ignorePaths": [
     "README.md",
     "docs/**",
+    "apps/desktop/docs/**",
+    "apps/desktop/README.md",
+    "apps/desktop/README.pt-BR.md",
     ".appfactory/readme-contract.json"
   ],
   "surfaces": {
     "frontend": {
       "paths": [
-        "src/**",
-        "package.json",
-        "package-lock.json",
-        "index.html",
-        "vite.config.*",
-        "tsconfig*.json"
+        "apps/desktop/src/**",
+        "apps/desktop/public/**",
+        "apps/desktop/package.json",
+        "apps/desktop/pnpm-lock.yaml",
+        "apps/desktop/pnpm-workspace.yaml",
+        "apps/desktop/.npmrc",
+        "apps/desktop/index.html",
+        "apps/desktop/vite.config.*",
+        "apps/desktop/vitest.config.*",
+        "apps/desktop/tsconfig*.json"
       ],
       "gates": [
         "frontend",
-        "rust"
+        "windows"
       ]
     },
     "native": {
       "paths": [
-        "src-tauri/**"
+        "apps/desktop/src-tauri/**",
+        "apps/desktop/tests/**",
+        "apps/desktop/packaging/**",
+        "apps/desktop/scripts/**"
       ],
       "gates": [
-        "rust"
+        "rust",
+        "windows"
       ]
     },
     "control": {
@@ -39,7 +50,8 @@
       ],
       "gates": [
         "frontend",
-        "rust"
+        "rust",
+        "windows"
       ]
     }
   }
