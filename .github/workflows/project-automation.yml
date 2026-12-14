@@ -1,0 +1,52 @@
+name: Project automation
+
+on:
+  issues:
+    types: [opened, reopened, edited, closed]
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, closed]
+  workflow_dispatch:
+    inputs:
+      report_only:
+        description: "Read-only issue reconciliation; no Project mutations"
+        required: false
+        type: boolean
+        default: false
+      issue_number:
+        description: "Optional Issue to resync; leave empty to bootstrap/reconcile"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  sync-project:
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.report_only }}
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+      id-token: write
+    uses: EagleFox31/appfactory-project-automation/.github/workflows/reusable-project-automation.yml@7c8675e1f01e8db6fc20c3461f660a13e334672c
+    with:
+      authentication: broker-user
+      broker_url: https://appfactory-project-token-broker.lawrynnjennifer.workers.dev/v1/github/user-token
+      broker_audience: appfactory-project-automation
+      appfactory_ref: 7c8675e1f01e8db6fc20c3461f660a13e334672c
+      config_path: .github/project-config.json
+      issue_number: ${{ inputs.issue_number }}
+      runs_on: ${{ vars.PROJECT_RUNS_ON || '"ubuntu-latest"' }}
+
+  reconcile-issues:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.report_only }}
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: EagleFox31/appfactory-project-automation/.github/workflows/reusable-issue-reconciliation.yml@bccd7a3a89e00133bdee60a983b99e8f5763c4f6
+    with:
+      appfactory_ref: bccd7a3a89e00133bdee60a983b99e8f5763c4f6
+      runs_on: ${{ vars.PROJECT_RUNS_ON || '"ubuntu-latest"' }}
