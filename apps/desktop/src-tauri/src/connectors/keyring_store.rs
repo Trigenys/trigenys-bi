@@ -61,8 +61,8 @@ impl CredentialStore for NativeKeyringStore {
 
     fn delete(&self, key: &str) -> Result<(), String> {
         match self.entry(key)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(e) => return Err(format!("Falha ao remover credencial do chaveiro: {}", e)),
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("Falha ao remover credencial do chaveiro: {}", e)),
         }
     }
 }
