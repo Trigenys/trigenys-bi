@@ -29,7 +29,7 @@ timeout --kill-after=10s 180s docker run --rm --name "$name" \
     test -f "$1"
     /opt/dashcraft inspect "$1" --json --no-expressions > /output/after.json
   '
-python3 - "$out" <<'PY'
+python3 - "$out" "$fixture" <<'PY'
 import json, sys
 from pathlib import Path
 root = Path(sys.argv[1])
@@ -46,4 +46,62 @@ assert after["counts"]["errors"] == 0
 assert after["counts"]["tables"] == 11 and after["counts"]["measures"] == 33 and after["counts"]["reports"] == 3
 assert len(list((root/"project").glob("*.pbip"))) == 1
 print("DashCraft isolated semantic roundtrip:", {k:after["counts"][k] for k in keys})
+
+# Independently pinned visual-identity and geometry oracle for the eight
+# decorative records that the native renderer does not yet support.
+expected_rectangles = {
+    "1f11f6d134656218a0c1", "a7c66460647c2f31f219",
+    "59abfff274b9da052748", "73a4b46ae84c53908089",
+    "923adeb43119cf2eccfc", "e75a27703fdb37682083",
+    "9b2792b8239b52dc5cbc",
+}
+arrow_id = "6ee78332f30e000101aa"
+
+def decorations(project):
+    result = {}
+    for path in project.glob("*.Report/definition/pages/*/visuals/*/visual.json"):
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        visual = data.get("visual", {})
+        kind = visual.get("visualType")
+        if kind not in ("shape", "basicShape"):
+            continue
+        identity = data["name"]
+        assert identity not in result, "Duplicate decoration identity"
+        result[identity] = {
+            "location": path.relative_to(project).as_posix(),
+            "kind": kind,
+            "position": {k:data["position"][k] for k in ("x","y","z","width","height")},
+            "objects": visual["objects"],
+            "container": visual.get("visualContainerObjects", {}),
+        }
+    return result
+
+def literal(obj, card, key):
+    return obj[card][0]["properties"][key]["expr"]["Literal"]["Value"]
+
+def color(obj, card, key):
+    return obj[card][0]["properties"][key]["solid"]["color"]["expr"]["Literal"]["Value"]
+
+source = decorations(Path(sys.argv[2]))
+converted = decorations(root / "project")
+assert set(source) == expected_rectangles | {arrow_id}
+assert converted == source, "Conversion changed decoration geometry, layering or styling"
+for identity in expected_rectangles:
+    item = source[identity]
+    assert item["kind"] == "shape"
+    assert item["position"] == {"x":0,"y":0,"z":0,"width":1280,"height":64}
+    props = item["objects"]
+    assert literal(props,"shape","tileShape") == "'rectangle'"
+    assert literal(props,"fill","show") == "true"
+    assert color(props,"fill","fillColor") == "'#1F3A2E'"
+    assert literal(props,"fill","transparency") == "0D"
+    assert literal(props,"outline","show") == "false"
+arrow = source[arrow_id]
+assert arrow["kind"] == "basicShape"
+assert arrow["position"] == {"x":24,"y":392,"z":12000,"width":200,"height":24}
+assert literal(arrow["objects"],"general","shapeType") == "'arrow'"
+assert color(arrow["objects"],"fill","fillColor") == "'#D9C9A3'"
+assert color(arrow["objects"],"line","lineColor") == "'#2F6B4F'"
+print("ACME decoration oracle: 7 rectangles, 1 arrow; source vs converted properties match")
+
 PY
