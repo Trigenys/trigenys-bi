@@ -403,6 +403,8 @@ export function migrateProjectState(rawState: any): ProjectState {
     version: CURRENT_ENGINE_VERSION,
     projectId: rawState.projectId,
     projectName: rawState.projectName || 'Projeto InsightHub',
+    sourcePbipPath: typeof rawState.sourcePbipPath === 'string' && rawState.sourcePbipPath.trim() ? rawState.sourcePbipPath : null,
+    sourcePbipReport: typeof rawState.sourcePbipPath === 'string' && /\.pbip$/i.test(rawState.sourcePbipPath) && typeof rawState.sourcePbipReport === 'string' && rawState.sourcePbipReport.trim() ? rawState.sourcePbipReport : null,
     tables: synced.tables,
     relationships: normalizedRelationships,
     measures: synced.measures,

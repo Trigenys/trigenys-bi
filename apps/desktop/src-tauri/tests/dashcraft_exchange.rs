@@ -50,3 +50,18 @@ fn synthetic_dashcraft_orders_ingestion() {
     assert_eq!(missing_discount, 0);
     println!("DashCraft → VetroBI DuckDB: {rows} rows; {ids} unique IDs; {units} units; sales={sales:.2}; null ship dates={missing_ship}; null discounts={missing_discount}");
 }
+
+#[test]
+#[ignore = "requires actual synthetic DashCraft inspection JSON"]
+fn actual_dashcraft_inspection_adapter() {
+    let dir = PathBuf::from(std::env::var_os("TRIGENYS_DASHCRAFT_STAGE").unwrap());
+    let raw = fs::read_to_string(dir.join("inspection.json")).unwrap();
+    let result = vetrobi_lib::pbi::dashcraft::parse_inspection(&raw).unwrap();
+    assert_eq!(result.counts.tables,11);
+    assert_eq!(result.counts.measures,33);
+    assert_eq!(result.counts.reports,3);
+    assert_eq!(result.counts.errors,0);
+    assert_eq!(result.counts.warnings,0);
+    assert!(result.local_model);
+    println!("Actual DashCraft inspection JSON decoded by desktop adapter: 11 tables, 33 measures, 3 reports.");
+}

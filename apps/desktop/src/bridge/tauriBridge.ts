@@ -602,20 +602,35 @@ export async function refreshTableNative(
   return await invoke<NativeImportedTable>('refresh_table_native', { request });
 }
 
-export async function refreshPbipTables(path: string): Promise<RefreshPbipResult> {
-  return await invoke<RefreshPbipResult>('refresh_pbip_tables', { path });
+export async function refreshPbipTables(path: string, selectedReport?: string | null): Promise<RefreshPbipResult> {
+  return await invoke<RefreshPbipResult>('refresh_pbip_tables', { path, selectedReport: selectedReport ?? null });
 }
 
 export async function queryDuckDbNative(sql: string): Promise<NativeSqlQueryResult> {
   return await invoke<NativeSqlQueryResult>('query_duckdb', { sql });
 }
 
-export async function inspectPowerBiProject(path: string): Promise<PbiProjectSummary> {
-  return await invoke<PbiProjectSummary>('inspect_power_bi_project', { path });
+export interface DashcraftInspection {
+  format: string;
+  localModel: boolean;
+  extraModels: number;
+  counts: Record<'tables'|'columns'|'measures'|'relationships'|'reports'|'pages'|'visuals'|'errors'|'warnings', number>;
 }
 
-export async function openPbipProject(path: string): Promise<PbiProjectSummary> {
-  return await invoke<PbiProjectSummary>('open_pbip_project', { path });
+export async function parseDashcraftInspection(raw: string): Promise<DashcraftInspection> {
+  return invoke<DashcraftInspection>('parse_dashcraft_inspection', { raw });
+}
+
+export async function listPbipReports(path: string): Promise<string[]> {
+  return invoke<string[]>('list_pbip_reports', { path });
+}
+
+export async function inspectPowerBiProject(path: string, selectedReport?: string): Promise<PbiProjectSummary> {
+  return await invoke<PbiProjectSummary>('inspect_power_bi_project', { path, selectedReport: selectedReport ?? null });
+}
+
+export async function openPbipProject(path: string, selectedReport?: string): Promise<PbiProjectSummary> {
+  return await invoke<PbiProjectSummary>('open_pbip_project', { path, selectedReport: selectedReport ?? null });
 }
 
 export async function openPbixFile(path: string): Promise<PbiProjectSummary> {

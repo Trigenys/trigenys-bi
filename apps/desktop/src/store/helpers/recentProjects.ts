@@ -3,7 +3,12 @@ export interface RecentProjectEntry {
   name: string;
   type: 'pbip' | 'pbix' | 'insight';
   path?: string;
+  report?: string;
   openedAt: string;
+}
+
+export function sameRecentSource(a: RecentProjectEntry, b: RecentProjectEntry): boolean {
+  return a.id === b.id || Boolean(a.path && a.path === b.path && a.type === b.type && (a.report || null) === (b.report || null));
 }
 
 const RECENT_PROJECTS_KEY = 'vetrobi_recent_projects';

@@ -15,6 +15,7 @@ import {
   PbiProjectSummary,
   isTauriRuntime,
   inspectPowerBiProject,
+  listPbipReports,
   openPbipProject,
   openPbixFile,
   pickPowerBiFile,
@@ -24,12 +25,15 @@ import { useBiStore } from '../../store/useBiStore';
 import { Filter, Measure, Page, Relationship, Table, Visual, VisualType } from '../../types/bi';
 import { CURRENT_ENGINE_VERSION } from '../../lib/migrations';
 import { drillConfigFromPbiMeta } from '../report/drill/pbiImport';
+import { useTranslation } from '../../i18n';
+import { DashcraftDiagnostics } from './DashcraftDiagnostics';
 import { conditionalFormatsFromPbiMeta } from '../../lib/conditionalFormat';
 
 interface PowerBiImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialPath?: string | null;
+  initialReport?: string | null;
   onLoaded?: () => void;
 }
 
@@ -37,6 +41,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
   isOpen,
   onClose,
   initialPath,
+  initialReport,
   onLoaded,
 }) => {
   const { loadStateFromProject, setActiveView, projectName, addRecentProject, setShowWelcomeScreen } = useBiStore(
@@ -48,6 +53,15 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
       setShowWelcomeScreen: s.setShowWelcomeScreen,
     }))
   );
+  const { language } = useTranslation();
+  const reportCopy = {
+    'fr-FR': { label: 'Rapport à importer', choose: 'Sélectionnez un rapport', note: 'Un seul rapport sera importé. Les autres restent dans le projet source.' },
+    'en-US': { label: 'Report to import', choose: 'Select a report', note: 'Only one report will be imported. The others remain in the source project.' },
+    'pt-BR': { label: 'Relatório a importar', choose: 'Selecione um relatório', note: 'Apenas um relatório será importado. Os demais permanecem no projeto original.' },
+    'es-ES': { label: 'Informe a importar', choose: 'Seleccione un informe', note: 'Solo se importará un informe. Los demás permanecen en el proyecto original.' },
+  }[language];
+  const [reportOptions, setReportOptions] = useState<string[]>([]);
+  const [selectedReport, setSelectedReport] = useState<string | undefined>();
   const [summary, setSummary] = useState<PbiProjectSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,20 +73,26 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
   React.useEffect(() => {
     if (isOpen && initialPath && initialPath.trim()) {
       setManualPath(initialPath);
-      void inspectPath(initialPath);
+      void inspectPath(initialPath, initialReport || undefined);
     }
-  }, [isOpen, initialPath]);
+  }, [isOpen, initialPath, initialReport]);
 
   if (!isOpen) return null;
 
-  const inspectPath = async (path: string) => {
+  const inspectPath = async (path: string, report?: string) => {
     setLoading(true);
     setError(null);
     setSummary(null);
     setInspectedPath(null);
     setConfirmed(false);
     try {
-      const res = await inspectPowerBiProject(path);
+      setSelectedReport(undefined);
+      const options = path.toLowerCase().endsWith('.pbip') ? await listPbipReports(path) : [];
+      setReportOptions(options);
+      if (options.length > 1 && (!report || !options.includes(report))) return;
+      const choice = report || options[0];
+      const res = await inspectPowerBiProject(path, choice);
+      setSelectedReport(choice);
       setSummary(res);
       setInspectedPath(path);
       setActiveTab('overview');
@@ -103,7 +123,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
     try {
       const imported = path.toLowerCase().endsWith('.pbix')
         ? await openPbixFile(path)
-        : await openPbipProject(path);
+        : await openPbipProject(path, selectedReport);
       applyImportedModel(imported, path);
     } catch (err: any) {
       setError(err?.message || String(err));
@@ -346,6 +366,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
       version: String(CURRENT_ENGINE_VERSION),
       projectName: summary.projectName || projectName,
       sourcePbipPath: path || summary.rootPath || null,
+      sourcePbipReport: summary.sourceType === 'pbip' ? selectedReport || null : null,
       tables: mappedTables,
       relationships: mappedRelationships,
       measures: mappedMeasures,
@@ -378,8 +399,9 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
     });
 
     addRecentProject({
-      id: `${summary.sourceType}_${summary.rootPath || summary.projectName}`,
-      name: summary.projectName || projectName || 'Projeto Power BI',
+      id: JSON.stringify([summary.sourceType, path || summary.rootPath, selectedReport || null]),
+      name: selectedReport ? `${summary.projectName} — ${selectedReport.replace(/\.Report$/i, '')}` : summary.projectName || projectName || 'Projeto Power BI',
+      report: summary.sourceType === 'pbip' ? selectedReport : undefined,
       type: summary.sourceType === 'pbix' ? 'pbix' : 'pbip',
       path: path || summary.rootPath || undefined,
       openedAt: new Date().toISOString(),
@@ -436,6 +458,8 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
             disabled={loading}
             onChange={(e) => {
               setManualPath(e.target.value);
+              setReportOptions([]);
+              setSelectedReport(undefined);
               setSummary(null);
               setInspectedPath(null);
               setConfirmed(false);
@@ -453,6 +477,18 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
             Inspecionar
           </button>
         </div>
+
+        {reportOptions.length > 1 && (
+          <section className="mt-3 p-3 border rounded-lg space-y-2 border-slate-300 dark:border-slate-700">
+            <label className="block font-semibold">{reportCopy.label}
+              <select value={selectedReport || ''} disabled={loading} onChange={e => { if (e.target.value) void inspectPath(manualPath.trim(), e.target.value); }} className="block w-full mt-1 p-2 rounded border bg-white dark:bg-slate-800">
+                <option value="">{reportCopy.choose}</option>
+                {reportOptions.map(r => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </label>
+            <p>{reportCopy.note}</p>
+          </section>
+        )}
 
         {error && (
           <div className="mt-3 p-3 rounded-lg bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 font-medium">
@@ -526,6 +562,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
                 </label>
               </div>
 
+              <DashcraftDiagnostics key={inspectedPath || ''} summary={summary} disabled={loading}/>
               {/* Sub-tabs */}
               <div className="flex gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2">
                 {[

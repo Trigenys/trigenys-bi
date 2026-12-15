@@ -374,7 +374,7 @@ export const createModelSlice: StateCreator<BiState, [], [], ModelSlice> = (set,
       }
 
       if (isTauriRuntime() && get().sourcePbipPath) {
-        const pbipRes = await withTimeout(refreshPbipTables(get().sourcePbipPath!), 'Projeto .pbip');
+        const pbipRes = await withTimeout(refreshPbipTables(get().sourcePbipPath!, get().sourcePbipReport || undefined), 'Projeto .pbip');
         const matched = pbipRes.loadedTables.find(
           lt =>
             lt.tableName.toLowerCase() === target.name.toLowerCase() ||
@@ -451,6 +451,7 @@ export const createModelSlice: StateCreator<BiState, [], [], ModelSlice> = (set,
     try {
       const currentTables = get().tables;
       const pbipPath = get().sourcePbipPath;
+      const pbipReport = get().sourcePbipReport;
 
       // 1. Tabelas com consulta do Power Query: fonte bruta + etapas (ordem do
       //    modelo; consultas que mesclam/acrescentam leem as já aplicadas).
@@ -535,7 +536,7 @@ export const createModelSlice: StateCreator<BiState, [], [], ModelSlice> = (set,
       if (isTauriRuntime() && pbipPath) {
         currentStep.label = 'projeto .pbip (tabelas restantes)';
         try {
-          const pbipRes = await withTimeout(refreshPbipTables(pbipPath), 'Projeto .pbip');
+          const pbipRes = await withTimeout(refreshPbipTables(pbipPath, pbipReport || undefined), 'Projeto .pbip');
           for (const warn of pbipRes.warnings) {
             warnings.push(warn);
           }

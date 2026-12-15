@@ -6,7 +6,7 @@ import { saveProjectToStorage, loadProjectFromStorage, ProjectState, ensureProje
 import { migrateProjectState } from '../../lib/migrations';
 import { isTauriRuntime, projectCacheSave, projectCacheLoad, queryDuckDbNative } from '../../bridge/tauriBridge';
 import { SupportedLocale, SupportedCurrency, setGlobalLocale, setGlobalCurrency } from '../../lib/formatter';
-import { loadRecentProjects, saveRecentProjects } from '../helpers/recentProjects';
+import { loadRecentProjects, saveRecentProjects, sameRecentSource } from '../helpers/recentProjects';
 import { initialVisuals } from '../helpers/sampleVisuals';
 import { defaultPageId } from '../helpers/constants';
 import { pushModelToRustAsync } from '../rustSync';
@@ -53,6 +53,7 @@ export const createProjectSlice: StateCreator<BiState, [], [], ProjectSlice> = (
   pendingExternalOpenPath: null,
   setPendingExternalOpenPath: (path) => set({ pendingExternalOpenPath: path }),
   sourcePbipPath: null,
+  sourcePbipReport: null,
   isRefreshingData: false,
   refreshStatus: null,
   setRefreshStatus: (refreshStatus) => set({ refreshStatus }),
@@ -69,7 +70,7 @@ export const createProjectSlice: StateCreator<BiState, [], [], ProjectSlice> = (
   setShowWelcomeScreen: (showWelcomeScreen) => set({ showWelcomeScreen }),
   recentProjects: loadRecentProjects(),
   addRecentProject: (entry) => {
-    const next = [entry, ...get().recentProjects.filter(r => r.id !== entry.id && !(entry.path && r.path === entry.path))].slice(0, 8);
+    const next = [entry, ...get().recentProjects.filter(r => !sameRecentSource(r, entry))].slice(0, 8);
     saveRecentProjects(next);
     set({ recentProjects: next });
   },
@@ -85,6 +86,7 @@ export const createProjectSlice: StateCreator<BiState, [], [], ProjectSlice> = (
     const blankState = {
       projectName: name || 'Novo Projeto em Branco',
       sourcePbipPath: null,
+      sourcePbipReport: null,
       refreshStatus: null,
       dataVersion: get().dataVersion + 1,
       tables: [],
@@ -142,6 +144,7 @@ export const createProjectSlice: StateCreator<BiState, [], [], ProjectSlice> = (
         : s.pages,
       activePageId: shouldRestoreVisuals ? defaultPageId : s.activePageId,
       sourcePbipPath: null,
+      sourcePbipReport: null,
       dataVersion: s.dataVersion + 1,
     }));
     pushModelToRustAsync(sample.tables, sample.relationships, sample.measures, () =>
@@ -170,6 +173,7 @@ export const createProjectSlice: StateCreator<BiState, [], [], ProjectSlice> = (
       projectId,
       projectName: get().projectName,
       sourcePbipPath: get().sourcePbipPath,
+      sourcePbipReport: get().sourcePbipReport,
       tables: get().tables,
       relationships: get().relationships,
       measures: get().measures,
@@ -265,6 +269,7 @@ export const createProjectSlice: StateCreator<BiState, [], [], ProjectSlice> = (
       projectName: state.projectName || 'Projeto InsightHub',
       projectId: state.projectId || s.projectId,
       sourcePbipPath: state.sourcePbipPath ?? null,
+      sourcePbipReport: state.sourcePbipReport ?? null,
       refreshStatus: deactivatedIds.length > 0
         ? {
             type: 'warning' as const,
