@@ -1,0 +1,203 @@
+{
+  "model": "metriccraft_sales",
+  "category": "metriccraft",
+  "description": "Observed Microsoft Power BI scalar projections adapted from MetricCraft 0030, 0031 and 0034. Characterization only; do not promote failures or overwrite upstream baseline.",
+  "cases": [
+    {
+      "id": "metriccraft.0030-distinctcount-case.DistinctProduct",
+      "expr": "DISTINCTCOUNT(Sales[Product])",
+      "expected": 3,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0030-distinctcount-case.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0030-distinctcount-case.DistinctRegion",
+      "expr": "DISTINCTCOUNT(Sales[Region])",
+      "expected": 4,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0030-distinctcount-case.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0030-distinctcount-case.DistinctAmount",
+      "expr": "DISTINCTCOUNT(Sales[Amount])",
+      "expected": 5,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0030-distinctcount-case.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0030-distinctcount-case.DistinctQty",
+      "expr": "DISTINCTCOUNT(Sales[Qty])",
+      "expected": 6,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0030-distinctcount-case.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0030-distinctcount-case.ApplesUpper",
+      "expr": "CALCULATE(COUNTROWS(Sales), Sales[Product] = \"APPLE\")",
+      "expected": 3,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0030-distinctcount-case.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0030-distinctcount-case.ApplesLower",
+      "expr": "CALCULATE(COUNTROWS(Sales), Sales[Product] = \"apple\")",
+      "expected": 3,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0030-distinctcount-case.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0030-distinctcount-case.MinProduct",
+      "expr": "MIN(Sales[Product])",
+      "expected": "Apple",
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0030-distinctcount-case.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0030-distinctcount-case.MaxProduct",
+      "expr": "MAX(Sales[Product])",
+      "expected": "pear",
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0030-distinctcount-case.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0030-distinctcount-case.DistinctNone",
+      "expr": "CALCULATE(DISTINCTCOUNT(Sales[Product]), Sales[Region] = \"Nowhere\")",
+      "expected": null,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0030-distinctcount-case.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0031-calculate-filters.InnerWins",
+      "expr": "CALCULATE(CALCULATE(SUM(Sales[Qty]), Sales[Region] = \"North\"), Sales[Region] = \"South\")",
+      "expected": 5,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0031-calculate-filters.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0031-calculate-filters.TwoArgs",
+      "expr": "CALCULATE(SUM(Sales[Qty]), Sales[Region] = \"South\", Sales[Qty] > 1)",
+      "expected": 5,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0031-calculate-filters.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0031-calculate-filters.OrSameColumn",
+      "expr": "CALCULATE(SUM(Sales[Qty]), Sales[Region] = \"North\" || Sales[Region] = \"West\")",
+      "expected": 5,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0031-calculate-filters.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0031-calculate-filters.FilterTable",
+      "expr": "CALCULATE(SUM(Sales[Amount]), FILTER(Sales, Sales[Qty] >= 2))",
+      "expected": 7.5,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0031-calculate-filters.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0031-calculate-filters.FilterRows",
+      "expr": "COUNTROWS(FILTER(Sales, Sales[Amount] > 0))",
+      "expected": 3,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0031-calculate-filters.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0031-calculate-filters.AllRows",
+      "expr": "CALCULATE(COUNTROWS(Sales), Sales[Region] = \"North\", ALL(Sales))",
+      "expected": 2,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0031-calculate-filters.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0031-calculate-filters.AllColumn",
+      "expr": "CALCULATE(CALCULATE(SUM(Sales[Qty]), ALL(Sales[Region])), Sales[Region] = \"North\")",
+      "expected": 11,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0031-calculate-filters.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0031-calculate-filters.AllExcept",
+      "expr": "CALCULATE(CALCULATE(SUM(Sales[Qty]), ALLEXCEPT(Sales, Sales[Region])), Sales[Region] = \"South\", Sales[Product] = \"Apple\")",
+      "expected": 6,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0031-calculate-filters.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0031-calculate-filters.AllOtherColumn",
+      "expr": "CALCULATE(CALCULATE(SUM(Sales[Qty]), ALL(Sales[Product])), Sales[Region] = \"South\", Sales[Product] = \"Apple\")",
+      "expected": 6,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0031-calculate-filters.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0031-calculate-filters.NoMatch",
+      "expr": "CALCULATE(SUM(Sales[Qty]), Sales[Region] = \"North\", Sales[Region] = \"South\")",
+      "expected": null,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0031-calculate-filters.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0034-divide.Normal",
+      "expr": "DIVIDE(7, 2)",
+      "expected": 3.5,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0034-divide.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0034-divide.Integers",
+      "expr": "DIVIDE(6, 3)",
+      "expected": 2,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0034-divide.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0034-divide.ZeroDen",
+      "expr": "ISBLANK(DIVIDE(1, 0))",
+      "expected": true,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0034-divide.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0034-divide.ZeroZero",
+      "expr": "ISBLANK(DIVIDE(0, 0))",
+      "expected": true,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0034-divide.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0034-divide.BlankDen",
+      "expr": "ISBLANK(DIVIDE(1, BLANK()))",
+      "expected": true,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0034-divide.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0034-divide.BlankNum",
+      "expr": "ISBLANK(DIVIDE(BLANK(), 2))",
+      "expected": true,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0034-divide.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0034-divide.BlankNumAlt",
+      "expr": "DIVIDE(BLANK(), 0, -1)",
+      "expected": null,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0034-divide.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0034-divide.AltText",
+      "expr": "DIVIDE(1, 0, \"none\")",
+      "expected": "none",
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0034-divide.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    },
+    {
+      "id": "metriccraft.0034-divide.Negative",
+      "expr": "DIVIDE(-1, 4)",
+      "expected": -0.25,
+      "source": "https://github.com/UCSLabs/metriccraft/blob/46fd30d55b11d1ae14d7b817618ec4ea8d7158c5/parity/observed/0034-divide.md#observed",
+      "notes": "Observed in Power BI Desktop 2.158.1304.0, 2026-10-14, en-GB. Scalar projection of ROW query; not full query-level equivalence."
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "description": "Synthetic Sales fixture adapted from MetricCraft parity cases 0030/0031, upstream MIT license in docs/licenses.",
+  "tables": [
+    {
+      "name": "Sales",
+      "columns": [
+        {
+          "name": "Region",
+          "type": "text"
+        },
+        {
+          "name": "Product",
+          "type": "text"
+        },
+        {
+          "name": "Amount",
+          "type": "number"
+        },
+        {
+          "name": "Qty",
+          "type": "number"
+        }
+      ],
+      "rows": [
+        [
+          "North",
+          "Apple",
+          10.5,
+          2
+        ],
+        [
+          "North",
+          "pear",
+          -3,
+          3
+        ],
+        [
+          "South",
+          "Apple",
+          4,
+          1
+        ],
+        [
+          "South",
+          "Pear",
+          null,
+          5
+        ],
+        [
+          "West",
+          "apple",
+          null,
+          0
+        ],
+        [
+          "East",
+          null,
+          7.25,
+          null
+        ]
+      ]
+    }
+  ],
+  "relationships": [],
+  "measures": []
+}
