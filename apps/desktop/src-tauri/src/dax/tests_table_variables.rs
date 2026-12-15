@@ -121,3 +121,16 @@ fn variadic_set_operations_and_cartesian_products(){
     assert!(m.evaluate_dax("COUNTROWS(CROSSJOIN({1},{2}))",&c).is_err());
     assert!(m.evaluate_dax("COUNTROWS(CROSSJOIN(SELECTCOLUMNS(GENERATESERIES(1,1001),\"A\",[Value]),SELECTCOLUMNS(GENERATESERIES(1,1001),\"B\",[Value])))",&c).is_err());
 }
+
+#[test]
+fn union_and_groupby_materialize_typed_columns(){
+    let m=fixture();let c=build_filter_context(&[],&m);
+    let run=|src:&str| evaluator::evaluate_table_ast("Result",&parser::parse_dax(src).unwrap(),&m,&c).unwrap();
+    let result=run("UNION(DATATABLE(\"X\", INTEGER, {{1}}), DATATABLE(\"Other\", DOUBLE, {{2.5}}), DATATABLE(\"X\", INTEGER, {{3}}))");
+    assert_eq!(result.col_types,vec![ColumnType::Decimal]);
+    assert_eq!(result.rows,vec![vec![DaxValue::Decimal(1.0)],vec![DaxValue::Decimal(2.5)],vec![DaxValue::Decimal(3.0)]]);
+    let text=run("UNION({1},{\"a\"},{BLANK()})");
+    assert_eq!(text.rows,vec![vec![DaxValue::Text("1".into())],vec![DaxValue::Text("a".into())],vec![DaxValue::Blank]]);
+    let grouped=run("GROUPBY(DATATABLE(\"K\",INTEGER,\"V\",INTEGER,{{1,10},{1,20}}),[K],\"N\",COUNTX(CURRENTGROUP(),[V]))");
+    assert_eq!(grouped.col_types,vec![ColumnType::Integer,ColumnType::Integer]);
+}
