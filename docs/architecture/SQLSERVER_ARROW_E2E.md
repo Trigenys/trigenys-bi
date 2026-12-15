@@ -4,3 +4,6 @@ Stacked on #56 and #58. Reuse Microsoft native batch stream, Arrow 60.2.0 IPC Fi
 
 
 Run 49560481080 failed at compilation because DuckDB disables Arrow IPC. Add exact arrow-ipc 60.2.0 and flatbuffers 25.2.10 registry packages, verified against crates.io index, and direct arrow_ipc import. Historical qualified lock is now stored permanently as a Git blob 6aa62261c35a6270f4531825b9db905c490326f5, byte-identical to downloaded artifact (SHA256 a0752740d853ecad070a8eb2d5d849bb75d1d30edb27d610fcdbf8557277e222). No expiring artifact fetch or actions:read permission. Both runners derive the same candidate lock using explicit checked additions; cargo --locked must prove graph. Main synchronized with merged #56. Production manifest still not activated; CI pending.
+
+
+Synchronized merged Arrow importer #58 (both CIs green); canonical Cargo package insertion order preserved. Candidate now uses durable source lock, no artifact expiry. Combined exact-head qualification required.

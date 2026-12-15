@@ -33,7 +33,7 @@ dependencies = [
  "arrow-select",
  "flatbuffers",
 ]''')
-add_package("fnv", '''[[package]]
+add_package("flate2", '''[[package]]
 name = "flatbuffers"
 version = "25.2.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
