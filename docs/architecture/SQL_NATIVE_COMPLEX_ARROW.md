@@ -1,0 +1,3 @@
+# Native complex SQL results
+
+DuckDbStore::query_sql_arrow reuses the already installed DuckDB/Arrow streaming API, returning Arrow SchemaRef and RecordBatch directly to trusted Rust consumers. Lists, structs and maps are not flattened into ambiguous strings. Bounds on returned rows, columns, batch count and retained array memory are not a query-execution sandbox. No production frontend endpoint or IPC serialization is added. Existing scalar and legacy JSON paths remain separate. Tests cover nested nulls, list values, struct values, map values, empty schema and bounded failure. Pending CI. Next: Arrow IPC serialization and consumer migration after authorization and RLS review.
