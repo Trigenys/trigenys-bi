@@ -227,6 +227,26 @@ describe('imported background rectangle', () => {
 });
 
 
+describe('imported non-overlapping arrow', () => {
+  it('renders a decoration without mounting any analytical query', () => {
+    vi.clearAllMocks();
+    const visual: Visual = {
+      id:'arrow',type:'arrow',title:'Arrow',x:24,y:392,w:200,h:24,zIndex:12,
+      dataConfig:{tableId:''},formatConfig:{showTitle:false,backgroundColor:'#D9C9A3',borderColor:'#2F6B4F'},
+    };
+    render(<VisualCard visual={visual} isSelected={false} onSelect={vi.fn()} />);
+    const node=screen.getByTestId('decorative-arrow');
+    expect(node.style.width).toBe('200px');
+    expect(node.style.height).toBe('24px');
+    expect(node.querySelector('path')?.getAttribute('fill')).toBe('#D9C9A3');
+    expect(node.querySelector('path')?.getAttribute('stroke')).toBe('#2F6B4F');
+    expect(queryVisualNative).not.toHaveBeenCalled();
+    expect(queryTableNative).not.toHaveBeenCalled();
+    expect(queryScatterNative).not.toHaveBeenCalled();
+  });
+});
+
+
 describe('PBIR imported filter scopes', () => {
   it('passes report exclusion and only the owning page/visual predicates to native engine', async () => {
     const target=barVisual();

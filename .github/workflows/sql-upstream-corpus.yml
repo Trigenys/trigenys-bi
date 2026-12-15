@@ -1,0 +1,68 @@
+name: SQL upstream corpus qualification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - integrations/sql/upstream-corpora.json
+      - .github/workflows/sql-upstream-corpus.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sql-upstream-corpus-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  translation-corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: tobilg/polyglot
+          ref: a19aa6b1d36814edbb601439e1275d0683edda8a
+          path: .upstream/polyglot
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: tobymao/sqlglot
+          ref: 98782638dd6dbdedebad0e6ff6edc6e69598b81e
+          path: .upstream/polyglot/external-projects/sqlglot
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Extract upstream fixtures without executing SQLGlot test modules
+        working-directory: .upstream/polyglot
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = a19aa6b1d36814edbb601439e1275d0683edda8a
+          test "$(git -C external-projects/sqlglot rev-parse HEAD)" = 98782638dd6dbdedebad0e6ff6edc6e69598b81e
+          python3 tools/sqlglot-extract/extract-tests.py
+          python3 - <<'PY'
+          import json, pathlib, os
+          root = pathlib.Path('crates/polyglot-sql/tests/sqlglot_fixtures')
+          files = sorted(root.rglob('*.json'))
+          assert len(files) >= 30, 'Missing extracted corpus'
+          for name in ['tsql', 'postgres', 'mysql', 'oracle', 'duckdb', 'bigquery', 'snowflake']:
+              data = json.loads((root / 'dialects' / (name + '.json')).read_text())
+              assert data['identity'], f'Empty dialect fixtures: {name}'
+          stats = {str(f.relative_to(root)): {'bytes':f.stat().st_size} for f in files}
+          pathlib.Path(os.environ['RUNNER_TEMP'], 'sql-upstream-inventory.json').write_text(json.dumps(stats, indent=2))
+          print('Extracted JSON fixture files:',len(files))
+          PY
+      - name: Run existing upstream SQLGlot fixture suites
+        working-directory: .upstream/polyglot
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --locked -p polyglot-sql --test sqlglot_identity --test sqlglot_dialect_identity --test sqlglot_transpilation --test sqlglot_pretty --test sqlglot_transpile --test sqlglot_parser -- --nocapture 2>&1 | tee "$RUNNER_TEMP/sql-upstream-tests.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sql-upstream-corpus-evidence
+          path: |
+            ${{ runner.temp }}/sql-upstream-inventory.json
+            ${{ runner.temp }}/sql-upstream-tests.log
+          if-no-files-found: warn
+          retention-days: 7

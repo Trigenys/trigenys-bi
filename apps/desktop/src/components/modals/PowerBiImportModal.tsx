@@ -280,8 +280,10 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
             visuals: p.visuals.map((v, vIdx): Visual => {
               const vType = (v.visualType as VisualType) || 'column';
               const rectangle = vType === 'rectangle';
-              const minW = rectangle ? 1 : vType === 'action-button' ? 40 : 120;
-              const minH = rectangle ? 1 : vType === 'action-button' ? 32 : 70;
+              const arrow = vType === 'arrow';
+              const decoration = rectangle || arrow;
+              const minW = decoration ? 1 : vType === 'action-button' ? 40 : 120;
+              const minH = decoration ? 1 : vType === 'action-button' ? 32 : 70;
               return {
                 id: v.id || `pbi_vis_${pIdx}_${vIdx}`,
                 type: vType,
@@ -290,9 +292,9 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
                 y: Math.round(v.y),
                 w: Math.max(minW, Math.round(v.w)),
                 h: Math.max(minH, Math.round(v.h)),
-                ...(rectangle ? { zIndex: 0 } : {}),
+                ...(decoration ? { zIndex: rectangle ? 0 : 12 } : {}),
                 dataConfig: {
-                  tableId: rectangle ? '' : v.tableHint || mappedTables[0]?.name || '',
+                  tableId: decoration ? '' : v.tableHint || mappedTables[0]?.name || '',
                   xAxisField: v.categoryField || undefined,
                   legendField: v.legendField || undefined,
                   yAxisFields: v.valueFields.length > 0 ? v.valueFields : undefined,
@@ -324,13 +326,13 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
                     : {}),
                 },
                 formatConfig: {
-                  showTitle: !rectangle && vType !== 'action-button' && vType !== 'textbox',
+                  showTitle: !decoration && vType !== 'action-button' && vType !== 'textbox',
                   title: v.title,
                   showDataLabels: vType === 'pie' || vType === 'donut' || vType === 'funnel',
                   showLegend: true,
                   backgroundColor: v.backgroundColor || '#ffffff',
-                  borderColor: rectangle ? undefined : v.borderColor || '#e2e8f0',
-                  borderRadius: rectangle ? 0 : 8,
+                  borderColor: rectangle ? undefined : v.borderColor || (arrow ? undefined : '#e2e8f0'),
+                  borderRadius: decoration ? 0 : 8,
                   cardColumns: v.columnCount || undefined,
                   displayUnits: 'none',
                   colorBySign: true,

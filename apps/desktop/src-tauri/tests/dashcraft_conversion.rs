@@ -59,6 +59,7 @@ fn synthetic_converted_pbip_metadata() {
         "73a4b46ae84c53908089","923adeb43119cf2eccfc","e75a27703fdb37682083","9b2792b8239b52dc5cbc"
     ].into_iter().map(str::to_owned).collect();
     let mut observed_rectangles = BTreeSet::new();
+    let mut observed_arrow = false;
     for (name, pages) in oracle {
         let native = open_pbip_report(&pbips[0],None,Some(name)).unwrap();
         assert_eq!(native.pages.len(),pages.len(), "{name}: page count");
@@ -104,6 +105,16 @@ fn synthetic_converted_pbip_metadata() {
                         assert!(observed_rectangles.insert(id.clone()));
                         supported_ids.insert(id);
                     },
+                    Some("basicshape") if id == "6ee78332f30e000101aa" => {
+                        let arrow = page.visuals.iter().find(|v| v.id == id).expect("Acme arrow preserved");
+                        assert_eq!(arrow.visual_type,"arrow");
+                        assert_eq!((arrow.x,arrow.y,arrow.w,arrow.h),(24.0,392.0,200.0,24.0));
+                        assert_eq!(arrow.background_color.as_deref(),Some("#D9C9A3"));
+                        assert_eq!(arrow.border_color.as_deref(),Some("#2F6B4F"));
+                        assert!(!observed_arrow);
+                        observed_arrow = true;
+                        supported_ids.insert(id);
+                    },
                     Some("shape"|"image"|"basicshape") => skipped.push((id,kind.unwrap().to_string())),
                     _ => { supported_ids.insert(id); }
                 }
@@ -129,8 +140,9 @@ fn synthetic_converted_pbip_metadata() {
     }
     assert_eq!(observed_rectangles, expected_rectangles);
     assert_eq!(source_total,81);
-    assert_eq!(native_total,80);
-    assert_eq!(skipped_total,1);
+    assert!(observed_arrow);
+    assert_eq!(native_total,81);
+    assert_eq!(skipped_total,0);
     assert_eq!(source_total,native_total+skipped_total);
     println!("ACME all reports: 3 reports, 8 pages; {native_total}/81 native visuals, {skipped_total} explicitly excluded");
 }

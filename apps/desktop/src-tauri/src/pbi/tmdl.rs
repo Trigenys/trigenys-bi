@@ -55,6 +55,11 @@ pub fn parse_table_tmdl(content: &str) -> Result<PbiTableMeta, String> {
                 if leading_indent(sub) <= cg_indent {
                     break;
                 }
+                // Power BI nests calculation items inside calculationGroup;
+                // return to the outer parser rather than consume them.
+                if sub_trim.starts_with("calculationItem ") {
+                    break;
+                }
                 if let Some(p) = sub_trim.strip_prefix("precedence:") {
                     calc_group_precedence = p.trim().parse().unwrap_or(0);
                 }
@@ -236,6 +241,7 @@ pub fn parse_table_tmdl(content: &str) -> Result<PbiTableMeta, String> {
             let mut format_string = None;
             let mut display_folder = None;
             let mut description = None;
+            let mut metadata_indent: Option<usize> = None;
 
             i += 1;
             while i < lines.len() {
@@ -260,6 +266,12 @@ pub fn parse_table_tmdl(content: &str) -> Result<PbiTableMeta, String> {
                 if sub_indent <= m_indent {
                     break;
                 }
+                // Metadata expressions (dynamic formats, detail rows, KPI)
+                // are not part of the numeric DAX expression.
+                if let Some(depth) = metadata_indent {
+                    if sub_indent > depth { i += 1; continue; }
+                    metadata_indent = None;
+                }
 
                 if let Some(fs) = sub_trim.strip_prefix("formatString:") {
                     format_string = Some(fs.trim().trim_matches('"').to_string());
@@ -267,11 +279,18 @@ pub fn parse_table_tmdl(content: &str) -> Result<PbiTableMeta, String> {
                     display_folder = Some(df.trim().trim_matches('"').to_string());
                 } else if let Some(desc) = sub_trim.strip_prefix("description:") {
                     description = Some(desc.trim().trim_matches('"').to_string());
-                } else if sub_trim.starts_with("lineageTag:")
+                } else if sub_trim == "isHidden"
+                    || sub_trim == "isSimpleMeasure"
+                    || sub_trim.starts_with("lineageTag:")
+                    || sub_trim.starts_with("sourceLineageTag:")
                     || sub_trim.starts_with("annotation ")
                     || sub_trim.starts_with("changedProperty ")
+                    || sub_trim.starts_with("formatStringDefinition")
+                    || sub_trim.starts_with("detailRowsDefinition")
+                    || sub_trim == "kpi"
+                    || sub_trim.starts_with("extendedProperty ")
                 {
-                    // metadata property
+                    metadata_indent = Some(sub_indent);
                 } else if sub_trim == "```" {
                     in_code_fence = true;
                 } else if !sub_trim.contains(':') || expr_lines.is_empty() || sub_indent >= m_indent + 2 {
@@ -639,6 +658,20 @@ fn parse_tmdl_column_ref(raw: &str) -> (String, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn acme_measure_metadata_is_not_dax_and_nested_calc_items_survive() {
+        let sample = "table Orders\n\tmeasure 'Sales (Scaled)' = [Total Sales]\n\t\tdisplayFolder: Sales\n\t\tformatStringDefinition =\n\t\t\tIF(TRUE(), \"0\", \"1\")\n\tmeasure 'Sales All Stores' = CALCULATE([Total Sales], ALL(Stores))\n\t\tisHidden\n\t\tformatString: 0.00\n\tmeasure 'Multiline' =\n\t\t\tSUMX(Orders, Orders[Quantity] * Orders[Unit Price])\n\t\tformatString: 0.00\n";
+        let t=parse_table_tmdl(sample).unwrap();
+        assert_eq!(t.measures[0].expression,"[Total Sales]");
+        assert_eq!(t.measures[1].expression,"CALCULATE([Total Sales], ALL(Stores))");
+        assert_eq!(t.measures[2].expression,"SUMX(Orders, Orders[Quantity] * Orders[Unit Price])");
+        let g=parse_table_tmdl("table 'Time Calc'\n\tcalculationGroup\n\t\tprecedence: 10\n\t\tcalculationItem Current = SELECTEDMEASURE()\n\t\t\tordinal: 0\n\t\tcalculationItem YTD = CALCULATE(SELECTEDMEASURE(), DATESYTD('Date'[Date]))\n\t\t\tordinal: 1\n\tcolumn Name\n\t\tdataType: string\n").unwrap().calculation_group.unwrap();
+        assert_eq!(g.precedence,10);
+        assert_eq!(g.items.len(),2);
+        assert_eq!(g.items[0].expression,"SELECTEDMEASURE()");
+        assert_eq!(g.items[1].ordinal,1);
+    }
 
     #[test]
     fn test_parse_table_tmdl_calculation_group() {

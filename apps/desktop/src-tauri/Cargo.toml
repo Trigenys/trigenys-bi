@@ -18,7 +18,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-duckdb = { version = "1", features = ["bundled", "parquet", "json"] }
+duckdb = { version = "1", features = ["bundled", "parquet", "json", "appender-arrow"] }
 calamine = "0.38"
 zip = "2"
 encoding_rs = "0.8"
@@ -35,6 +35,7 @@ clap = { version = "4", features = ["derive"] }
 # Frente C: `vetrobi export --format xlsx`. `calamine` (já no Cargo.toml) só
 # lê planilhas; escrever .xlsx exige uma crate própria.
 rust_xlsxwriter = "0.80"
+tempfile = "3"
 # Rodada 2, Frente D (docs/V013.md §D): PDF do relatório, montado no Rust a
 # partir de PNGs já renderizados no frontend (ECharts getDataURL / captura
 # HTML em 2x — ver `export/mod.rs` para a justificativa completa). MIT,
@@ -61,7 +62,6 @@ keyring = { version = "3", features = ["windows-native"] }
 keyring = { version = "3", features = ["apple-native"] }
 
 [dev-dependencies]
-tempfile = "3"
 # Só para os testes do PDF (Frente D): reabre o arquivo gerado e confere o
 # número de páginas. MIT, não entra no binário de produção.
 lopdf = "0.34"
