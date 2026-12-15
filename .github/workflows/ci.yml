@@ -160,6 +160,14 @@ jobs:
         run: cargo test --locked --lib --test dax_corpus
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
+      - name: Generate and verify native Trigenys icons
+        shell: pwsh
+        run: |
+          $before = (Get-FileHash src-tauri/icons/icon.ico).Hash
+          pnpm run brand:icons
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $after = (Get-FileHash src-tauri/icons/icon.ico).Hash
+          if ($before -eq $after) { throw "Inherited icon was not replaced" }
       - name: Build Tauri release binary + MSI bundle
         run: pnpm tauri build --bundles msi
   verdict:
