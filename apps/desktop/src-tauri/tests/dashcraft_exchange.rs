@@ -142,6 +142,10 @@ fn acme_native_financial_measures() {
         assert_eq!(model.get_table(name).unwrap().rows.len(),count);
     }
     assert!(model.get_table("Orders").unwrap().get_col_idx("Line Cost").is_some());
+    assert!(model.calculated_errors.is_empty(),"{:?}",model.calculated_errors);
+    for name in names {
+        assert_eq!(model.get_table(name).unwrap().name,name);
+    }
     // Exact independent expected.json values from pinned upstream generator
     // (plain Python over generated rows). No expected value comes from DAX.
     let contexts = [
