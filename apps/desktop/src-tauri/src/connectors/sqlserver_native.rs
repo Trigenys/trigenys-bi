@@ -1,12 +1,11 @@
-//! Staged native SQL Server adapter. Compile against the application contract
-//! in qualification before promoting the resulting dependency lock.
+//! Native SQL Server adapter using the canonical desktop dependency graph.
 use crate::engine::{TypedSqlColumn,TypedSqlResult};
 use super::sqlserver_profile::PreparedSqlServer;
 use mssql_rs::{AuthMethod,BatchItem,Client,Column,ColumnType,Config,EncryptionLevel,ExecuteOptions};
 use mssql_tds::datatypes::column_values::ColumnValues;
 use std::time::Duration;
 
-fn config(p:&PreparedSqlServer)->Config{
+pub(super) fn config(p:&PreparedSqlServer)->Config{
     let mut c=Config::new();
     c.host(p.profile.host.clone()).port(p.profile.port)
         .database(p.profile.database.clone())
@@ -33,6 +32,7 @@ fn column(c:&Column)->Result<TypedSqlColumn,String>{
             if p==0||p>38||s>p{return Err("Invalid decimal metadata".into());}
             (format!("Decimal128({p}, {s})"),"decimal-text")
         },
+        Date=>("Date32".into(),"epoch-days"),
         NVarchar|Varchar|NChar|Char|NText|Text|Guid=>("Utf8".into(),"utf8"),
         Binary|VarBinary|BigVarBin|Image=>("Binary".into(),"hex"),
         _=>return Err("Unsupported SQL Server column type".into()),
@@ -51,6 +51,7 @@ fn scalar(v:&ColumnValues,encoding:&str)->Result<Option<String>,String>{
         (Float(x),"float-text") if x.is_finite()=>x.to_string(),
         (Decimal(x)|Numeric(x),"decimal-text")=>x.to_string(),
         (Bit(x),"boolean-text")=>x.to_string(),
+        (Date(x),"epoch-days")=>(i64::from(x.get_days())-719162).to_string(),
         (String(x),"utf8")=>x.to_utf8_string(),
         (Uuid(x),"utf8")=>x.to_string(),
         (Bytes(x),"hex")=>x.iter().map(|b|format!("{b:02x}")).collect(),
@@ -94,8 +95,8 @@ async fn read(c:&Config,sql:&str,limit:usize)->Result<TypedSqlResult,String>{
     }).await.map_err(|_|"SQL Server timeout".to_string())?
 }
 const CATALOG:&str="SELECT CAST(s.name AS nvarchar(128)) AS schema_name, CAST(t.name AS nvarchar(128)) AS table_name FROM sys.tables t INNER JOIN sys.schemas s ON s.schema_id=t.schema_id ORDER BY s.name,t.name";
-fn ident(s:&str)->String{format!("[{}]",s.replace(']',"]]"))}
-async fn tables(c:&Config)->Result<Vec<(String,String)>,String>{
+pub(super) fn ident(s:&str)->String{format!("[{}]",s.replace(']',"]]"))}
+pub(super) async fn tables(c:&Config)->Result<Vec<(String,String)>,String>{
     read(c,CATALOG,10000).await?.rows.into_iter().map(|row|{
         match row.as_slice(){
             [Some(s),Some(t)]=>Ok((s.clone(),t.clone())),
