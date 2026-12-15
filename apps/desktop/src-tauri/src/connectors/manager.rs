@@ -291,6 +291,21 @@ impl ConnectionManager {
         with_default_catalog(&conn, &alias, |c| execute_select_query(c, &wrapped)).map(Into::into)
     }
 
+    /// Typed positional result; same trusted editor route and catalog restoration.
+    pub fn query_preview_typed(&self,db:&DuckDbStore,connection_id:&str,sql:&str,limit:usize)->Result<crate::engine::TypedSqlResult,String>{
+        let (alias,kind)=self.get_alias(connection_id)?;
+        let limit=limit.clamp(1,5000);
+        let conn=db.connection().lock().map_err(|_|"DuckDB lock poisoned")?;
+        let read=|c:&Connection,s:&str|crate::engine::typed_sql::execute_typed(c,s,limit,16*1024*1024,&[]);
+        if kind==ConnectorKind::ParquetGlob{
+            let cfg=self.get_parquet_config(connection_id)?;
+            return read(&conn,&cfg.build_parquet_select(Some(limit))?);
+        }
+        let canonical=crate::engine::sql_statement::single_select(&conn,sql)?;
+        let wrapped=format!("SELECT * FROM ({canonical}) AS _vetrobi_preview LIMIT {limit}");
+        with_default_catalog(&conn,&alias,|c|read(c,&wrapped))
+    }
+
     /// Importa uma tabela ou consulta SQL do catálogo anexado para uma
     /// tabela nativa do modelo (`CREATE OR REPLACE TABLE ... AS SELECT`),
     /// no mesmo padrão dos importadores de CSV/XLSX existentes.
@@ -516,6 +531,9 @@ mod tests {
             .unwrap();
         assert_eq!(res.row_count, 1);
         assert_eq!(res.rows[0]["n"], serde_json::json!(2));
+        let typed=mgr.query_preview_typed(&app_db,&info.connection_id,"SELECT 9007199254740993::BIGINT AS n, NULL::VARCHAR AS missing, '' AS empty FROM clientes",1).unwrap();
+        assert_eq!(typed.rows,vec![vec![Some("9007199254740993".into()),None,Some(std::string::String::new())]]);
+        assert!(mgr.query_preview_typed(&app_db,&info.connection_id,"SELECT 1; SELECT 2",10).is_err());
     }
 
     #[test]

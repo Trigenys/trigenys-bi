@@ -583,6 +583,13 @@ fn db_query_preview(
         .query_preview(&state.db, &connection_id, &sql, limit.unwrap_or(500))
 }
 
+#[tauri::command]
+fn db_query_preview_typed(state:State<'_,AppState>,connection_id:String,sql:String,limit:Option<usize>)->Result<engine::TypedSqlResult,String>{
+    let roles=state.dax_model.lock().map_err(|_|"Lock DaxModel corrompido".to_string())?;
+    engine::sql_route::require_raw_preview(!roles.active_roles.is_empty())?;
+    state.connections.query_preview_typed(&state.db,&connection_id,&sql,limit.unwrap_or(500))
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[serde(tag = "mode")]
@@ -803,6 +810,7 @@ pub fn run() {
             db_list_tables,
             db_preview_table,
             db_query_preview,
+            db_query_preview_typed,
             db_import_table,
             db_disconnect,
             db_refresh_import,

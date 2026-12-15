@@ -8,7 +8,8 @@ import {
   dbListSchemas,
   dbListTables,
   dbPreviewTable,
-  dbQueryPreview,
+  dbQueryPreviewTyped,
+  TypedSqlResult,
   DbConnectionInfo,
   DbPreviewResult,
   DbSchemaInfo,
@@ -24,6 +25,7 @@ import {
   validateDbConnectionForm,
 } from '../../adapters/dbConnector';
 import { DbConnectorKind } from '../../types/bi';
+import { TypedSqlGrid } from '../data/TypedSqlPreview';
 
 const CONNECTOR_KINDS: DbConnectorKind[] = ['sqlite', 'duckdb_file', 'postgres', 'mysql', 'parquet_glob'];
 
@@ -47,6 +49,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
   const [tables, setTables] = useState<DbTableInfo[]>([]);
   const [selectedTable, setSelectedTable] = useState<DbTableInfo | null>(null);
   const [preview, setPreview] = useState<DbPreviewResult | null>(null);
+  const [typedPreview,setTypedPreview]=useState<TypedSqlResult|null>(null);
   const [mode, setMode] = useState<'browse' | 'sql'>('browse');
   const [sql, setSql] = useState('SELECT * FROM ');
   const [targetTableName, setTargetTableName] = useState('');
@@ -66,7 +69,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
     setSelectedSchema(undefined);
     setTables([]);
     setSelectedTable(null);
-    setPreview(null);
+    setPreview(null); setTypedPreview(null);
   };
 
   const handleConnect = async () => {
@@ -109,13 +112,14 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
     if (!connection) return;
     setSelectedSchema(schema);
     setSelectedTable(null);
-    setPreview(null);
+    setPreview(null); setTypedPreview(null);
     const tableList = await dbListTables(connection.connectionId, schema);
     setTables(tableList);
   };
 
   const handleSelectTable = async (table: DbTableInfo) => {
     if (!connection) return;
+    setTypedPreview(null);
     setSelectedTable(table);
     setTargetTableName(table.name);
     setBusy(true);
@@ -134,8 +138,9 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
     setBusy(true);
     setConnectError(null);
     try {
-      const result = await dbQueryPreview(connection.connectionId, sql, 100);
-      setPreview(result);
+      setPreview(null); setTypedPreview(null);
+      const result = await dbQueryPreviewTyped(connection.connectionId, sql, 100);
+      setTypedPreview(result);
     } catch (err: any) {
       setConnectError(err?.message || String(err));
     } finally {
@@ -290,13 +295,13 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
           {connection.kind !== 'parquet_glob' && (
             <div className="flex gap-2 text-xs">
               <button
-                onClick={() => setMode('browse')}
+                disabled={busy} onClick={() => {setMode('browse'); setTypedPreview(null); setPreview(null);}}
                 className={`px-2 py-1 rounded-lg font-semibold cursor-pointer ${mode === 'browse' ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 dark:bg-slate-800'}`}
               >
                 <Table2 size={12} className="inline mr-1" /> Navegador
               </button>
               <button
-                onClick={() => setMode('sql')}
+                disabled={busy} onClick={() => {setMode('sql'); setTypedPreview(null); setPreview(null);}}
                 className={`px-2 py-1 rounded-lg font-semibold cursor-pointer ${mode === 'sql' ? 'bg-amber-500 text-slate-950' : 'bg-slate-100 dark:bg-slate-800'}`}
               >
                 <Code2 size={12} className="inline mr-1" /> SQL
@@ -356,8 +361,9 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
                 className="w-full h-20 px-2 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
                 aria-label="Consulta DuckDB SQL"
                 spellCheck={false}
+                disabled={busy}
                 value={sql}
-                onChange={e => { setSql(e.target.value); setPreview(null); }}
+                onChange={e => { setSql(e.target.value); setPreview(null); setTypedPreview(null); }}
               />
               <div className="flex gap-2">
                 <button
@@ -377,7 +383,8 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
             </div>
           )}
 
-          {preview && (
+          {mode === 'sql' && typedPreview && <div className="max-h-80 overflow-auto border rounded-lg"><TypedSqlGrid key={sql} result={typedPreview} maxRows={100}/></div>}
+          {mode === 'browse' && preview && (
             <div className="overflow-auto max-h-48 border border-slate-200 dark:border-slate-800 rounded-lg">
               <table className="text-xs w-full">
                 <thead className="bg-slate-100 dark:bg-slate-800">
