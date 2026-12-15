@@ -32,7 +32,7 @@ pub fn materialize_pbip_tables(
     db: &DuckDbStore,
     warnings: &mut Vec<String>,
 ) -> Vec<ImportedTablePayload> {
-    let mut loaded = Vec::new();
+    let mut loaded: Vec<ImportedTablePayload> = Vec::new();
     let mut m_tables: Vec<(&PbiTableMeta, &str)> = Vec::new();
     let mut unavailable=HashSet::new();
 
