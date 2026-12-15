@@ -111,10 +111,10 @@ fn acme_native_financial_measures() {
             .map(|c| (c.name.clone(),c.expression.clone().expect("native calculated column expression")))
             .collect();
         tables.push(DaxTableInput {
-            name:name.into(), columns:data.columns.clone(), duckdb_table:Some(safe),
+            name:name.into(), columns:data.columns.clone(), duckdb_table:Some(safe.clone()),
             calculated_columns, ..Default::default()
         });
-        loaded.insert(name.to_lowercase(),(1u64,data));
+        loaded.insert(safe,(1u64,data));
     }
     let names = ["Orders","Stores","Products"];
     let relationships: Vec<_> = summary.relationships.iter()
@@ -138,6 +138,10 @@ fn acme_native_financial_measures() {
     assert_eq!(measures.len(),measure_names.len());
     let mut model=DaxModel::new();
     model.sync_from_payload_with_duckdb(DaxModelSyncPayload{tables,relationships,measures,functions:vec![]},loaded);
+    for (name, count) in [("Orders",3900),("Stores",15),("Products",120)] {
+        assert_eq!(model.get_table(name).unwrap().rows.len(),count);
+    }
+    assert!(model.get_table("Orders").unwrap().get_col_idx("Line Cost").is_some());
     // Exact independent expected.json values from pinned upstream generator
     // (plain Python over generated rows). No expected value comes from DAX.
     let contexts = [
