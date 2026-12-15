@@ -176,10 +176,10 @@ fn get_or_build_cached_relation(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<Rc<CachedWindowRelation>, String> {
     let key = window_cache_key(clauses, ctx);
-    if let Some(cached) = WINDOW_RELATION_CACHE.with(|c| c.borrow().get(&key).cloned()) {
+    if let Some(cached) = if vars.is_empty() { WINDOW_RELATION_CACHE.with(|c| c.borrow().get(&key).cloned()) } else { None } {
         return Ok(cached);
     }
     let (rel_eval, rel_indices, rel_ctx) = eval_window_relation(clauses, model, ctx, row_stack, vars)?;
@@ -188,7 +188,7 @@ fn get_or_build_cached_relation(
         indices: rel_indices,
         ctx: rel_ctx,
     });
-    WINDOW_RELATION_CACHE.with(|c| c.borrow_mut().insert(key, built.clone()));
+    if vars.is_empty() { WINDOW_RELATION_CACHE.with(|c| c.borrow_mut().insert(key, built.clone())); }
     Ok(built)
 }
 
@@ -369,7 +369,7 @@ fn eval_window_relation<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     if let Some(rel_expr) = clauses.relation {
         return eval_table_expr(rel_expr, model, ctx, row_stack, vars);
@@ -398,7 +398,7 @@ fn resolve_expr_in_row(
     model: &DaxModel,
     rel_ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let mut stack = row_stack.to_vec();
     stack.push(RowContext {
@@ -406,7 +406,7 @@ fn resolve_expr_in_row(
         row_idx: r_idx,
     });
     let transitioned = apply_context_transition(model, rel_ctx, &stack);
-    evaluate_ast(expr, model, &transitioned, &stack, vars)
+    evaluate_scoped(expr, model, &transitioned, &stack, vars)
 }
 
 /// Resolves the single current value of a table column `table[column]` from `row_stack` first,
@@ -476,7 +476,7 @@ fn resolve_current_partition_key(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<Option<Vec<ValueKey>>, String> {
     if partition_by.is_empty() {
         return Ok(Some(Vec::new()));
@@ -491,7 +491,7 @@ fn resolve_current_partition_key(
             };
             keys.push(val.value_key());
         } else {
-            let val = evaluate_ast(expr, model, ctx, row_stack, vars)?;
+            let val = evaluate_scoped(expr, model, ctx, row_stack, vars)?;
             if val.is_blank() && row_stack.is_empty() {
                 let _ = rel_tbl;
             }
@@ -564,7 +564,7 @@ fn build_partition_groups(
     rel_ctx: &FilterContext,
     model: &DaxModel,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<CachedPartitionGroups, String> {
     let mut groups: HashMap<Vec<ValueKey>, Vec<(usize, Vec<DaxValue>)>> = HashMap::new();
     for &r_idx in rel_indices {
@@ -663,7 +663,7 @@ fn prepare_partition(
     model: &DaxModel,
     outer_ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
     need_current_row: bool,
 ) -> Result<PreparedPartition, String> {
     let cur_part_key = if clauses.partition_by.is_empty() {
@@ -694,13 +694,13 @@ fn prepare_partition(
     // builds every partition's rows ONCE (same total row visits as before,
     // just paid once instead of once per iterated row).
     let cache_key = window_cache_key(clauses, outer_ctx);
-    let cached = WINDOW_PARTITION_CACHE.with(|c| c.borrow().get(&cache_key).cloned());
+    let cached = if vars.is_empty() { WINDOW_PARTITION_CACHE.with(|c| c.borrow().get(&cache_key).cloned()) } else { None };
     let cached = match cached {
         Some(c) => c,
         None => {
             let built = build_partition_groups(clauses, rel_tbl, rel_indices, rel_ctx, model, row_stack, vars)?;
             let rc = Rc::new(built);
-            WINDOW_PARTITION_CACHE.with(|c| c.borrow_mut().insert(cache_key, rc.clone()));
+            if vars.is_empty() { WINDOW_PARTITION_CACHE.with(|c| c.borrow_mut().insert(cache_key, rc.clone())); }
             rc
         }
     };
@@ -736,7 +736,7 @@ fn prepare_partition(
                     }
                 }
             } else {
-                target_vals.push(evaluate_ast(me, model, outer_ctx, row_stack, vars)?);
+                target_vals.push(evaluate_scoped(me, model, outer_ctx, row_stack, vars)?);
             }
         }
         if !resolved_all || target_vals.is_empty() {
@@ -804,12 +804,12 @@ pub(super) fn eval_offset<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     if args.is_empty() {
         return Err("OFFSET requer argumento <delta>".to_string());
     }
-    let delta = evaluate_ast(&args[0], model, ctx, row_stack, vars)?
+    let delta = evaluate_scoped(&args[0], model, ctx, row_stack, vars)?
         .as_f64()
         .unwrap_or(0.0)
         .round() as isize;
@@ -856,12 +856,12 @@ pub(super) fn eval_index<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     if args.is_empty() {
         return Err("INDEX requer argumento <position>".to_string());
     }
-    let pos_1 = evaluate_ast(&args[0], model, ctx, row_stack, vars)?
+    let pos_1 = evaluate_scoped(&args[0], model, ctx, row_stack, vars)?
         .as_f64()
         .unwrap_or(0.0)
         .round() as isize;
@@ -917,12 +917,12 @@ pub(super) fn eval_window<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     if args.len() < 2 {
         return Err("WINDOW requer pelo menos argumentos <from> e <to>".to_string());
     }
-    let from_num = evaluate_ast(&args[0], model, ctx, row_stack, vars)?
+    let from_num = evaluate_scoped(&args[0], model, ctx, row_stack, vars)?
         .as_f64()
         .unwrap_or(0.0)
         .round() as isize;
@@ -940,7 +940,7 @@ pub(super) fn eval_window<'a>(
     let Some(to_expr) = args.get(cursor) else {
         return Err("WINDOW requer argumento <to>".to_string());
     };
-    let to_num = evaluate_ast(to_expr, model, ctx, row_stack, vars)?
+    let to_num = evaluate_scoped(to_expr, model, ctx, row_stack, vars)?
         .as_f64()
         .unwrap_or(0.0)
         .round() as isize;
@@ -1024,7 +1024,7 @@ pub(super) fn eval_rank(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let (ties, rest) = match args.first() {
         Some(Expr::Ident(s)) if s.eq_ignore_ascii_case("DENSE") => (RankTies::Dense, &args[1..]),
@@ -1067,7 +1067,7 @@ pub(super) fn eval_rownumber(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let clauses = parse_window_clauses(args)?;
     let cached_rel = get_or_build_cached_relation(&clauses, model, ctx, row_stack, vars)?;
