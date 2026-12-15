@@ -27,13 +27,13 @@ export interface CommandItem {
 
 /** Rótulo de grupo (por tipo), por idioma — usado para agrupar os resultados na UI. */
 export const COMMAND_GROUP_LABEL: Record<CommandItemType, Record<SupportedLanguage, string>> = {
-  page: { 'pt-BR': 'Páginas', 'en-US': 'Pages', 'es-ES': 'Páginas' },
-  visual: { 'pt-BR': 'Visuais', 'en-US': 'Visuals', 'es-ES': 'Visuales' },
-  measure: { 'pt-BR': 'Medidas', 'en-US': 'Measures', 'es-ES': 'Medidas' },
-  table: { 'pt-BR': 'Tabelas e colunas', 'en-US': 'Tables and columns', 'es-ES': 'Tablas y columnas' },
-  column: { 'pt-BR': 'Tabelas e colunas', 'en-US': 'Tables and columns', 'es-ES': 'Tablas y columnas' },
-  query: { 'pt-BR': 'Consultas (Power Query)', 'en-US': 'Queries (Power Query)', 'es-ES': 'Consultas (Power Query)' },
-  action: { 'pt-BR': 'Ações', 'en-US': 'Actions', 'es-ES': 'Acciones' },
+  page: { 'pt-BR': 'Páginas', 'en-US': 'Pages', 'es-ES': 'Páginas', 'fr-FR': "Pages" },
+  visual: { 'pt-BR': 'Visuais', 'en-US': 'Visuals', 'es-ES': 'Visuales', 'fr-FR': "Visuels" },
+  measure: { 'pt-BR': 'Medidas', 'en-US': 'Measures', 'es-ES': 'Medidas', 'fr-FR': "Mesures" },
+  table: { 'pt-BR': 'Tabelas e colunas', 'en-US': 'Tables and columns', 'es-ES': 'Tablas y columnas', 'fr-FR': "Tables et colonnes" },
+  column: { 'pt-BR': 'Tabelas e colunas', 'en-US': 'Tables and columns', 'es-ES': 'Tablas y columnas', 'fr-FR': "Tables et colonnes" },
+  query: { 'pt-BR': 'Consultas (Power Query)', 'en-US': 'Queries (Power Query)', 'es-ES': 'Consultas (Power Query)', 'fr-FR': "Requêtes (Power Query)" },
+  action: { 'pt-BR': 'Ações', 'en-US': 'Actions', 'es-ES': 'Acciones', 'fr-FR': "Actions" },
 };
 
 /**

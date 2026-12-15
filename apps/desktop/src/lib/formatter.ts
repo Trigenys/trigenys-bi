@@ -7,8 +7,8 @@ export function isBlank(val: unknown): boolean {
   return val === null || val === undefined;
 }
 
-export type SupportedLocale = 'pt-BR' | 'en-US' | 'es-ES';
-export type SupportedCurrency = 'BRL' | 'USD' | 'EUR';
+export type SupportedLocale = 'pt-BR' | 'en-US' | 'es-ES' | 'fr-FR';
+export type SupportedCurrency = 'BRL' | 'USD' | 'EUR' | 'XAF';
 
 export interface FormatValueOptions {
   locale?: SupportedLocale;
@@ -43,6 +43,8 @@ export function getCurrencySymbol(currency: SupportedCurrency = activeGlobalCurr
       return '$';
     case 'EUR':
       return '€';
+    case 'XAF':
+      return 'FCFA';
     case 'BRL':
     default:
       return 'R$';
@@ -135,6 +137,11 @@ function formatDatePattern(date: Date, pattern: string, locale: SupportedLocale)
     monthShort = monthShortEs;
     dayNames = dayNamesEs;
     dayShort = dayShortEs;
+  } else if (locale === 'fr-FR') {
+    monthNames = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('fr-FR', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2025, i, 1))));
+    monthShort = Array.from({ length: 12 }, (_, i) => new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2025, i, 1))));
+    dayNames = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2025, 0, 5 + i))));
+    dayShort = Array.from({ length: 7 }, (_, i) => new Intl.DateTimeFormat('fr-FR', { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2025, 0, 5 + i))));
   } else if (locale === 'en-US') {
     monthNames = monthNamesEn;
     monthShort = monthShortEn;
@@ -154,6 +161,7 @@ function formatDatePattern(date: Date, pattern: string, locale: SupportedLocale)
     if (locale === 'en-US') {
       return `${dayNames[utcDay]}, ${monthNames[utcMonth]} ${utcDate}, ${utcYear}`;
     }
+    if (locale === 'fr-FR') return `${dayNames[utcDay]} ${utcDate} ${monthNames[utcMonth]} ${utcYear}`;
     return `${dayNames[utcDay]}, ${utcDate} de ${monthNames[utcMonth]} de ${utcYear}`;
   }
   if (lower === 'short time') {
@@ -206,7 +214,7 @@ function formatDatePattern(date: Date, pattern: string, locale: SupportedLocale)
  */
 function formatNumberPattern(val: number, pattern: string, locale: SupportedLocale): string {
   const isPointDecimal = locale === 'en-US';
-  const thousandsSep = isPointDecimal ? ',' : '.';
+  const thousandsSep = isPointDecimal ? ',' : locale === 'fr-FR' ? '\u202f' : '.';
   const decimalSep = isPointDecimal ? '.' : ',';
 
   // Check if pattern is a percentage
@@ -286,6 +294,7 @@ export function formatValue(
     if (fmtLower === 'yes/no' || fmtLower === 'sim/não' || fmtLower === 'sim/nao' || fmtLower === 'si/no') {
       if (locale === 'pt-BR') return value ? 'Sim' : 'Não';
       if (locale === 'es-ES') return value ? 'Sí' : 'No';
+      if (locale === 'fr-FR') return value ? 'Oui' : 'Non';
       return value ? 'Yes' : 'No';
     }
     if (fmtLower === 'on/off') {
@@ -318,8 +327,8 @@ export function formatValue(
       return new Intl.NumberFormat(locale, {
         style: 'currency',
         currency,
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
+        minimumFractionDigits: currency === 'XAF' ? 0 : 2,
+        maximumFractionDigits: currency === 'XAF' ? 0 : 2,
       }).format(Number(value) || 0);
 
     case 'percent':
@@ -412,8 +421,8 @@ export function formatCurrency(
     return new Intl.NumberFormat(loc, {
       style: 'currency',
       currency: curr,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
+      minimumFractionDigits: curr === 'XAF' ? 0 : 2,
+      maximumFractionDigits: curr === 'XAF' ? 0 : 2,
     }).format(0);
   }
   return formatValue(value, 'Currency', { locale: loc, currency: curr });
