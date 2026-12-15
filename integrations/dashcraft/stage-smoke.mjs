@@ -24,6 +24,8 @@ try {
   const inspected = inspectProject(executable, project);
   const modelPath = join(temp, 'model.json');
   const dataPath = join(temp, 'orders.parquet');
+  const storesPath = join(temp, 'stores.parquet');
+  const productsPath = join(temp, 'products.parquet');
   // Existing DashCraft operations. Only the known synthetic fixture is used here.
   // Never run these refresh/export commands on a customer project automatically.
   run(['export', project, '--model', '--format', 'json', '--out', modelPath]);
@@ -39,6 +41,14 @@ try {
   assert.equal(parquet.subarray(-4).toString('ascii'), 'PAR1');
   const footerSize = parquet.readUInt32LE(parquet.length - 8);
   assert.ok(footerSize > 0 && footerSize <= parquet.length - 12);
+  for (const [table, path] of [['Stores', storesPath], ['Products', productsPath]]) {
+    run(['export', project, '--table', table, '--format', 'parquet',
+         '--out', path, '--source', 'm', '--blob-map', blobMap]);
+    const data = readFileSync(path);
+    assert.ok(data.length > 12 && data.length <= 64 * 1024 * 1024);
+    assert.equal(data.subarray(0,4).toString('ascii'), 'PAR1');
+    assert.equal(data.subarray(-4).toString('ascii'), 'PAR1');
+  }
   const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex');
   const manifest = {
     schemaVersion: 1, upstream: DASHCRAFT_REVISION,
@@ -46,6 +56,10 @@ try {
     metadata: { schemaVersion: model.schemaVersion, sha256: sha256(modelPath) },
     table: { name: 'Orders', expectedRows: expected.rowCounts.Orders,
       bytes: parquet.length, sha256: sha256(dataPath) },
+    dimensions: {
+      Stores: {sha256:sha256(storesPath), expectedRows:expected.rowCounts.Stores},
+      Products: {sha256:sha256(productsPath), expectedRows:expected.rowCounts.Products}
+    },
     expected: { rows: expected.rowCounts.Orders, units: expected.measures.unfiltered['Units Sold'].value, sales: expected.measures.unfiltered['Total Sales'].value },
     status: 'staged-container-check-only',
     pending: ['independent Parquet decoding and row-count verification', 'semantic mapping', 'VetroBI project commit']
@@ -55,6 +69,8 @@ try {
     mkdirSync(dest, { recursive: false });
     copyFileSync(modelPath, join(dest, 'model.json'), constants.COPYFILE_EXCL);
     copyFileSync(dataPath, join(dest, 'orders.parquet'), constants.COPYFILE_EXCL);
+    copyFileSync(storesPath, join(dest, 'stores.parquet'), constants.COPYFILE_EXCL);
+    copyFileSync(productsPath, join(dest, 'products.parquet'), constants.COPYFILE_EXCL);
     writeFileSync(join(dest, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx' });
   }
   console.log(JSON.stringify(manifest, null, 2));

@@ -11,6 +11,8 @@ on:
       - apps/desktop/src-tauri/tests/dashcraft_conversion.rs
       - apps/desktop/src-tauri/tests/dashcraft_exchange.rs
       - apps/desktop/src-tauri/src/pbi/dashcraft.rs
+      - apps/desktop/src-tauri/src/pbi/pbip.rs
+      - apps/desktop/src-tauri/src/dax/**
       - .github/workflows/dashcraft-qualification.yml
   workflow_dispatch:
 permissions:
