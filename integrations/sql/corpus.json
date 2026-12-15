@@ -1,0 +1,392 @@
+{
+  "schemaVersion": 1,
+  "source": "hand-calculated synthetic four-order fixture; independent of translation engine",
+  "cases": [
+    {
+      "dialect": "duckdb",
+      "id": "projection",
+      "sql": "SELECT id, amount FROM orders WHERE amount >= 20 ORDER BY id",
+      "expected": [
+        {
+          "id": 2,
+          "amount": 20
+        },
+        {
+          "id": 4,
+          "amount": 40
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "distinct",
+      "sql": "SELECT DISTINCT status FROM orders ORDER BY status",
+      "expected": [
+        {
+          "status": "cancelled"
+        },
+        {
+          "status": "completed"
+        },
+        {
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "aggregation-having",
+      "sql": "SELECT customer_id, CAST(SUM(amount) AS INTEGER) AS total FROM orders GROUP BY customer_id HAVING SUM(amount)>20 ORDER BY customer_id",
+      "expected": [
+        {
+          "customer_id": 1,
+          "total": 30
+        },
+        {
+          "customer_id": 3,
+          "total": 40
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "left-join",
+      "sql": "SELECT c.id, COUNT(o.id) AS n FROM customers c LEFT JOIN orders o ON c.id=o.customer_id GROUP BY c.id ORDER BY c.id",
+      "expected": [
+        {
+          "id": 1,
+          "n": 2
+        },
+        {
+          "id": 2,
+          "n": 1
+        },
+        {
+          "id": 3,
+          "n": 1
+        },
+        {
+          "id": 4,
+          "n": 0
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "correlated-exists",
+      "sql": "SELECT c.id FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=c.id AND o.amount>=20) ORDER BY c.id",
+      "expected": [
+        {
+          "id": 1
+        },
+        {
+          "id": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "union",
+      "sql": "SELECT id FROM customers WHERE id<3 UNION SELECT customer_id AS id FROM orders WHERE amount>=20 ORDER BY id",
+      "expected": [
+        {
+          "id": 1
+        },
+        {
+          "id": 2
+        },
+        {
+          "id": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "intersect",
+      "sql": "SELECT id FROM customers INTERSECT SELECT customer_id FROM orders ORDER BY id",
+      "expected": [
+        {
+          "id": 1
+        },
+        {
+          "id": 2
+        },
+        {
+          "id": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "except",
+      "sql": "SELECT id FROM customers EXCEPT SELECT customer_id FROM orders ORDER BY id",
+      "expected": [
+        {
+          "id": 4
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "cte",
+      "sql": "WITH totals AS (SELECT customer_id, SUM(amount) AS total FROM orders GROUP BY customer_id) SELECT customer_id, CAST(total AS INTEGER) AS total FROM totals WHERE total>=30 ORDER BY customer_id",
+      "expected": [
+        {
+          "customer_id": 1,
+          "total": 30
+        },
+        {
+          "customer_id": 3,
+          "total": 40
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "recursive-cte",
+      "sql": "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n<4) SELECT n FROM seq ORDER BY n",
+      "expected": [
+        {
+          "n": 1
+        },
+        {
+          "n": 2
+        },
+        {
+          "n": 3
+        },
+        {
+          "n": 4
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "window",
+      "sql": "SELECT id, ROW_NUMBER() OVER (PARTITION BY customer_id ORDER BY amount DESC) AS rn FROM orders ORDER BY id",
+      "expected": [
+        {
+          "id": 1,
+          "rn": 2
+        },
+        {
+          "id": 2,
+          "rn": 1
+        },
+        {
+          "id": 3,
+          "rn": 1
+        },
+        {
+          "id": 4,
+          "rn": 1
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "null-case",
+      "sql": "SELECT id, CASE WHEN note IS NULL THEN 'missing' ELSE note END AS label FROM orders ORDER BY id",
+      "expected": [
+        {
+          "id": 1,
+          "label": "missing"
+        },
+        {
+          "id": 2,
+          "label": "ok"
+        },
+        {
+          "id": 3,
+          "label": "missing"
+        },
+        {
+          "id": 4,
+          "label": "ok"
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "json",
+      "sql": "SELECT CAST(json_extract('{\"amount\":42}', '$.amount') AS INTEGER) AS amount",
+      "expected": [
+        {
+          "amount": 42
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "pivot",
+      "sql": "SELECT * FROM (PIVOT orders ON status IN ('completed','pending','cancelled') USING CAST(SUM(amount) AS INTEGER) GROUP BY customer_id) ORDER BY customer_id",
+      "expected": [
+        {
+          "customer_id": 1,
+          "completed": 10,
+          "pending": 20,
+          "cancelled": null
+        },
+        {
+          "customer_id": 2,
+          "completed": null,
+          "pending": null,
+          "cancelled": 5
+        },
+        {
+          "customer_id": 3,
+          "completed": 40,
+          "pending": null,
+          "cancelled": null
+        }
+      ]
+    },
+    {
+      "dialect": "tsql",
+      "id": "top",
+      "sql": "SELECT TOP 2 id, amount FROM orders ORDER BY amount DESC",
+      "expected": [
+        {
+          "id": 4,
+          "amount": 40
+        },
+        {
+          "id": 2,
+          "amount": 20
+        }
+      ]
+    },
+    {
+      "dialect": "tsql",
+      "id": "isnull",
+      "sql": "SELECT id, ISNULL(note, 'missing') AS label FROM orders ORDER BY id",
+      "expected": [
+        {
+          "id": 1,
+          "label": "missing"
+        },
+        {
+          "id": 2,
+          "label": "ok"
+        },
+        {
+          "id": 3,
+          "label": "missing"
+        },
+        {
+          "id": 4,
+          "label": "ok"
+        }
+      ]
+    },
+    {
+      "dialect": "postgresql",
+      "id": "integer-division",
+      "sql": "SELECT 5 / 2 AS n",
+      "expected": [
+        {
+          "n": 2
+        }
+      ]
+    },
+    {
+      "dialect": "postgresql",
+      "id": "cast",
+      "sql": "SELECT '42'::integer AS n",
+      "expected": [
+        {
+          "n": 42
+        }
+      ]
+    },
+    {
+      "dialect": "mysql",
+      "id": "offset-limit",
+      "sql": "SELECT id FROM orders ORDER BY id LIMIT 1, 2",
+      "expected": [
+        {
+          "id": 2
+        },
+        {
+          "id": 3
+        }
+      ]
+    },
+    {
+      "dialect": "mysql",
+      "id": "ifnull",
+      "sql": "SELECT id, IFNULL(note, 'missing') AS label FROM orders ORDER BY id",
+      "expected": [
+        {
+          "id": 1,
+          "label": "missing"
+        },
+        {
+          "id": 2,
+          "label": "ok"
+        },
+        {
+          "id": 3,
+          "label": "missing"
+        },
+        {
+          "id": 4,
+          "label": "ok"
+        }
+      ]
+    },
+    {
+      "dialect": "oracle",
+      "id": "nvl",
+      "sql": "SELECT id, NVL(note, 'missing') AS label FROM orders ORDER BY id",
+      "expected": [
+        {
+          "id": 1,
+          "label": "missing"
+        },
+        {
+          "id": 2,
+          "label": "ok"
+        },
+        {
+          "id": 3,
+          "label": "missing"
+        },
+        {
+          "id": 4,
+          "label": "ok"
+        }
+      ]
+    },
+    {
+      "dialect": "bigquery",
+      "id": "qualify",
+      "sql": "SELECT id, ROW_NUMBER() OVER (ORDER BY amount DESC) AS rn FROM orders QUALIFY rn <= 2 ORDER BY rn",
+      "expected": [
+        {
+          "id": 4,
+          "rn": 1
+        },
+        {
+          "id": 2,
+          "rn": 2
+        }
+      ]
+    },
+    {
+      "dialect": "snowflake",
+      "id": "qualify",
+      "sql": "SELECT id, ROW_NUMBER() OVER (ORDER BY amount DESC) AS rn FROM orders QUALIFY rn <= 2 ORDER BY rn",
+      "expected": [
+        {
+          "id": 4,
+          "rn": 1
+        },
+        {
+          "id": 2,
+          "rn": 2
+        }
+      ]
+    }
+  ]
+}

@@ -17,3 +17,6 @@ Provider run 49547321814 failed before allocating any jobs; detailed validation 
 
 
 Third trigger correction: run 49548570323 again failed before job allocation in main CI. Instead of changing the AppFactory consumer contract further without provider validation details, restore main CI/Impact unchanged and extend the already proven native upstream workflow with analytical steps and matching path triggers. This keeps FinOps intact and reuses the same cache and runner as DuckDB/DataFusion/Babelfish qualification. The existing specialized workflow's result must be green before merging; no claim that its gate is branch-required. The shared workflow must be reconciled with #43/#54 before merge. No benchmark results yet.
+
+
+Root cause of prior job-less workflow failures reproduced locally with PyYAML: `run: python3 -m pip install --only-binary=:all: duckdb==2.0.1` contains colon-space in an unquoted YAML scalar, raising ScannerError (mapping values are not allowed here). Changed to a literal block scalar; preserved all qualified Microsoft and Polyglot gates from main. Await actual TPC result evidence. No AppFactory central changes.
