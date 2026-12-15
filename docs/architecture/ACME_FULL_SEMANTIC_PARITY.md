@@ -1,0 +1,5 @@
+# Full Acme semantic model gate
+
+Extends #38 without replacing its initial qualification. All eight M partitions staged from the pinned synthetic project; two calculated tables and calculation-group rows evaluated/constructed from imported metadata. 11 tables, eight relationships, 33 measures, two roles, all calculated columns, independent expected.json hash and count checks. 132 measure comparisons (33 × four contexts), four calculation-group comparisons, 20 RLS measure comparisons (including zero access and role union). Strict failure diagnostics. No customer data or new dependency.
+
+Limitations: report filter contexts are explicitly supplied, not parsed from PBIR, and RLS compares measures but not yet every visible row count or access control enforcement in the application. Date formatting is not asserted. Full native parity and graphical/UI qualification remain pending. A Last Refreshed timestamp is volatile; only its row count is tested. Branch prepared on #38; no duplicate PR/CI until current financial gate completes.

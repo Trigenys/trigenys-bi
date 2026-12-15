@@ -169,3 +169,150 @@ fn acme_native_financial_measures() {
     println!("ACME native DAX: {passed}/56; failures={failures:?}");
     assert!(failures.is_empty(),"Financial parity failures: {failures:?}");
 }
+
+
+/// Full synthetic model gate: no substitute formulas or synthetic result
+/// rows for M partitions. Calculated tables/columns and roles come from
+/// parsed TMDL and are evaluated by the existing native engine.
+#[test]
+#[ignore = "requires full synthetic DashCraft stage"]
+fn acme_full_native_model_parity() {
+    use std::collections::HashMap;
+    use vetrobi_lib::dax::{
+        build_filter_context,duckdb_load::load_table_from_duckdb,
+        DaxMeasureInput,DaxModel,DaxModelSyncPayload,DaxRelationshipInput,DaxTableInput,
+        DaxCalcGroupInput,DaxCalcItemInput,DaxRoleInput,DaxRoleTablePermission,DaxUdfInput,
+        DaxValue,NativeFilterInput,
+    };
+    use vetrobi_lib::pbi::pbip::open_pbip_report;
+    let dir=PathBuf::from(std::env::var_os("TRIGENYS_DASHCRAFT_STAGE").unwrap());
+    let manifest:Value=serde_json::from_slice(&fs::read(dir.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(manifest["upstream"],"31343b2f366d665f43a0658191df960ab87eee75");
+    let oracle_bytes=fs::read(dir.join("expected.json")).unwrap();
+    assert_eq!(format!("{:x}",Sha256::digest(&oracle_bytes)),manifest["oracleSha256"].as_str().unwrap());
+    let oracle:Value=serde_json::from_slice(&oracle_bytes).unwrap();
+    assert_eq!(oracle["seed"],20251231);
+    let pbips:Vec<_>=fs::read_dir(dir.join("conversion/project")).unwrap().filter_map(Result::ok)
+        .map(|e|e.path()).filter(|p|p.extension().and_then(|e|e.to_str())==Some("pbip")).collect();
+    assert_eq!(pbips.len(),1);
+    let summary=open_pbip_report(&pbips[0],None,Some("Acme Outfitters - Stores.Report")).unwrap();
+    assert_eq!(summary.tables.len(),11);
+    assert_eq!(summary.relationships.len(),8);
+    assert_eq!(summary.roles.len(),2);
+    let db=DuckDbStore::new_in_memory().unwrap();
+    let mut loaded=HashMap::new();
+    let mut tables=Vec::new();
+    let mut physical=0;
+    for t in &summary.tables {
+        let mut input=DaxTableInput {
+            name:t.name.clone(),columns:t.columns.iter().map(|c|c.name.clone()).collect(),
+            column_types:t.columns.iter().map(|c|Some(c.data_type.clone())).collect(),
+            column_format_strings:t.columns.iter().filter_map(|c|c.format_string.clone().map(|f|(c.name.clone(),f))).collect(),
+            sort_by_columns:t.columns.iter().filter_map(|c|c.sort_by_column.clone().map(|s|(c.name.clone(),s))).collect(),
+            calculated_columns:t.columns.iter().filter(|c|c.is_calculated).map(|c|(c.name.clone(),c.expression.clone().expect("calculated expression"))).collect(),
+            is_calculated:t.is_calculated,..Default::default()
+        };
+        if let Some(cg)=&t.calculation_group {
+            assert_eq!(cg.items.len(),4);
+            input.calculation_group=Some(DaxCalcGroupInput{precedence:cg.precedence,items:cg.items.iter().map(|i|DaxCalcItemInput{name:i.name.clone(),expression:i.expression.clone(),ordinal:i.ordinal,format_string_expression:i.format_string_expression.clone()}).collect()});
+            // Calculation group rows are metadata, not imported M data.
+            input.rows=cg.items.iter().map(|i|serde_json::json!({"Time Calculation":i.name,"Ordinal":i.ordinal}).as_object().unwrap().clone()).collect();
+        } else if t.is_calculated {
+            input.expression=Some(t.partitions.iter().find(|p|p.source_type.eq_ignore_ascii_case("calculated")).expect("calculated partition").expression.clone());
+        } else {
+            let (file,hash)=match t.name.as_str(){
+                "Orders"=>("orders.parquet",&manifest["table"]["sha256"]),
+                "Stores"=>("stores.parquet",&manifest["dimensions"]["Stores"]["sha256"]),
+                "Products"=>("products.parquet",&manifest["dimensions"]["Products"]["sha256"]),
+                name=>(manifest["otherTables"][name]["file"].as_str().expect("staged M partition"),&manifest["otherTables"][name]["sha256"]),
+            };
+            let path=dir.join(file);
+            assert_eq!(format!("{:x}",Sha256::digest(fs::read(&path).unwrap())),hash.as_str().unwrap());
+            let safe=format!("acme_full_{physical}");
+            physical+=1;
+            let p=db.import_parquet(&path,Some(&safe)).unwrap();
+            let expected=oracle["rowCounts"][&t.name].as_u64().unwrap() as usize;
+            assert_eq!(p.total_rows as usize,expected,"{}",t.name);
+            assert!(!p.truncated);
+            // Align declared types to the actual physical column order.
+            let types:Vec<_>=p.columns.iter().map(|c|t.columns.iter().find(|m|m.name==c.name).map(|m|m.data_type.clone())).collect();
+            let data=load_table_from_duckdb(&db.connection().lock().unwrap(),&safe,&types).unwrap();
+            assert_eq!(data.rows.len(),expected);
+            input.columns=data.columns.clone();
+            input.column_types=types;
+            input.duckdb_table=Some(safe.clone());
+            loaded.insert(safe,(1u64,data));
+        }
+        tables.push(input);
+    }
+    assert_eq!(physical,8);
+    let relationships=summary.relationships.iter().map(|r|DaxRelationshipInput{from_table:r.from_table.clone(),from_column:r.from_column.clone(),to_table:r.to_table.clone(),to_column:r.to_column.clone(),cardinality:r.cardinality.clone(),cross_filter_direction:r.cross_filter_direction.clone(),is_active:r.is_active}).collect();
+    let measures:Vec<_>=summary.tables.iter().flat_map(|t|t.measures.iter()).map(|m|DaxMeasureInput{name:m.name.clone(),table_name:m.table_name.clone(),formula:m.expression.clone(),format_string:m.format_string.clone()}).collect();
+    assert_eq!(measures.len(),33);
+    let functions=summary.functions.iter().map(|f|DaxUdfInput{name:f.name.clone(),params:f.params.clone(),body:f.body.clone()}).collect();
+    let mut model=DaxModel::new();
+    model.sync_from_payload_with_duckdb(DaxModelSyncPayload{tables,relationships,measures,functions},loaded);
+    model.roles=summary.roles.iter().map(|r|DaxRoleInput{name:r.name.clone(),model_permission:r.model_permission.clone(),table_permissions:r.table_permissions.iter().map(|p|DaxRoleTablePermission{table:p.table.clone(),filter_expression:p.filter_expression.clone()}).collect()}).collect();
+    let mut failures=Vec::new();
+    for (name,count) in oracle["rowCounts"].as_object().unwrap(){
+        let actual=model.get_table(name).map(|t|t.rows.len());
+        let expected=count.as_u64().unwrap() as usize;
+        if actual!=Some(expected){failures.push(format!("row-count/{name}: {actual:?} != {expected}"));}
+    }
+    if !model.calculated_errors.is_empty(){failures.push(format!("calculated-errors: {:?}",model.calculated_errors));}
+    let filter=|table:&str,column:&str,values:Vec<Value>|NativeFilterInput{table_id:table.into(),column:column.into(),values,operator:None};
+    let overview=vec![filter("Orders","Status",vec![serde_json::json!("Completed"),serde_json::json!("Pending")])];
+    let stores=vec![filter("Stores","Channel",vec![serde_json::json!("Retail"),serde_json::json!("Outlet")])];
+    let online=vec![filter("Stores","Channel",vec![serde_json::json!("Online")]),filter("Web Sessions","Device",vec![serde_json::json!("Mobile")])];
+    let cases=[
+        ("unfiltered",vec![],&oracle["measures"]["unfiltered"]),
+        ("overview",overview.clone(),&oracle["measures"]["byReport"]["Acme Outfitters - Overview"]["values"]),
+        ("stores",stores,&oracle["measures"]["byReport"]["Acme Outfitters - Stores"]["values"]),
+        ("online",online,&oracle["measures"]["byReport"]["Acme Outfitters - Online"]["values"]),
+    ];
+    let mut passed=0usize;
+    let mut total=0usize;
+    let mut compare=|m:&DaxModel,context:&str,filters:&[NativeFilterInput],name:&str,expected:&Value|{
+        total+=1;
+        let ctx=build_filter_context(filters,m);
+        let result=m.evaluate_dax(&format!("[{name}]"),&ctx);
+        let actual=result.as_ref().ok().map(|v|v.to_json());
+        let ok=match (&result,expected) {
+            (Ok(DaxValue::Blank),Value::Null)=>true,
+            (Ok(DaxValue::DateTime(v)),Value::String(s))=>vetrobi_lib::dax::functions::parse_iso_to_serial(s).is_some_and(|e|(v-e).abs()<1e-8),
+            (Ok(DaxValue::Integer(_) | DaxValue::Decimal(_) | DaxValue::Currency(_)),Value::Number(n))=>{
+                let expected=n.as_f64().unwrap();
+                let tolerance=if name.contains('%')||name=="Return Rate"||name=="Conversion Rate"||name=="Store Share"{1e-8}else if name.contains("Avg")||name=="Revenue per Unit"{1e-7}else{0.005};
+                result.as_ref().unwrap().as_f64().is_some_and(|a|a.is_finite()&&(a-expected).abs()<=tolerance)
+            },
+            (Ok(DaxValue::Text(a)),Value::String(b))=>a==b,
+            _=>false,
+        };
+        println!("ACME FULL DAX {}",serde_json::json!({"context":context,"measure":name,"expected":expected,"actual":actual,"pass":ok,"error":result.err()}));
+        if ok{passed+=1;}else{failures.push(format!("{context}/{name}"));}
+    };
+    for (context,filters,values) in cases {
+        assert_eq!(values.as_object().unwrap().len(),33);
+        for (name,expected) in values.as_object().unwrap(){compare(&model,context,&filters,name,&expected["value"]);}
+    }
+    // Real calculation group expressions, one month, original report context.
+    for (item,expected) in oracle["calculationGroup"]["items"].as_object().unwrap(){
+        let mut filters=overview.clone();
+        filters.push(filter("Date","Year Month",vec![serde_json::json!("2025-06")]));
+        filters.push(filter("Time Calc","Time Calculation",vec![serde_json::json!(item)]));
+        compare(&model,&format!("calc-group/{item}"),&filters,"Total Sales",&expected["value"]);
+    }
+    // Existing native RLS model and evaluator, including no-match and role union.
+    for (i,case) in oracle["rls"].as_array().unwrap().iter().enumerate(){
+        let mut secured=model.clone();
+        secured.active_roles=case["roles"].as_array().unwrap().iter().map(|r|r.as_str().unwrap().to_string()).collect();
+        secured.simulated_user=case["userName"].as_str().unwrap_or("").into();
+        for (name,expected) in case["measures"].as_object().unwrap(){
+            compare(&secured,&format!("rls/{i}"),&[],name,&expected["value"]);
+        }
+    }
+    drop(compare);
+    assert_eq!(total,156);
+    println!("ACME full semantic model: {passed}/{total}; failures={failures:?}");
+    assert!(failures.is_empty(),"Full semantic parity failures: {failures:?}");
+}
