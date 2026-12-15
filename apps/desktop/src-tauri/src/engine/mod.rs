@@ -11,3 +11,5 @@ pub(crate) mod sql_route;
 
 pub mod typed_import;
 pub use typed_import::TypedImportReceipt;
+
+pub mod arrow_import;

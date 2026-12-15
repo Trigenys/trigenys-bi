@@ -7,11 +7,11 @@ import json
 from pathlib import Path
 import math
 import subprocess
-import duckdb
+import io
 
 def equal(actual, expected, encoding):
     if actual is None:
-        return expected == "NULL"
+        return expected in ("NULL", "")
     if encoding in ("decimal-text", "integer-text"):
         return Decimal(actual) == Decimal(expected)
     if encoding == "float-text":
@@ -23,6 +23,7 @@ def equal(actual, expected, encoding):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--benchmark", choices=("tpch", "tpcds"), default="tpch")
+    parser.add_argument("--cli", type=Path, required=True)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--bridge", type=Path, required=True)
     parser.add_argument("--database", type=Path, required=True)
@@ -35,15 +36,26 @@ def main():
     }[args.benchmark]
     label = {"tpch": "TPC-H", "tpcds": "TPC-DS"}[args.benchmark]
     expected_tables = {"tpch": 8, "tpcds": 24}[args.benchmark]
-    with duckdb.connect(str(args.database)) as con:
-        con.execute(f"INSTALL {extension}; LOAD {extension}; CALL {generator}(sf=0.01)")
-        print("Fixture DuckDB:", con.execute("SELECT version()").fetchone()[0], flush=True)
-        tables = con.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'main' AND table_type = 'BASE TABLE' ORDER BY table_name").fetchall()
-        if len(tables) != expected_tables:
-            raise AssertionError(f"Expected {expected_tables} tables, got {len(tables)}")
-        for (table,) in tables:
-            identifier = '"' + table.replace('"', '""') + '"'
-            print(table, con.execute(f"SELECT count(*) FROM {identifier}").fetchone()[0], flush=True)
+    def cli(sql, csv_mode=False):
+        command = [str(args.cli), "-batch", "-bail"]
+        if csv_mode:
+            command += ["-csv", "-header"]
+        else:
+            command += ["-list", "-noheader"]
+        run = subprocess.run(command + [str(args.database), "-c", sql], text=True,
+                             capture_output=True, timeout=180, check=True)
+        return run.stdout
+    version = cli("SELECT version()").strip()
+    if version != "v2.0.1":
+        raise RuntimeError(f"Incorrect fixture generator version: {version}")
+    print("Fixture DuckDB:", version, flush=True)
+    cli(f"INSTALL {extension}; LOAD {extension}; CALL {generator}(sf=0.01)")
+    tables = cli("SELECT table_name FROM information_schema.tables WHERE table_schema = 'main' AND table_type = 'BASE TABLE' ORDER BY table_name").splitlines()
+    if len(tables) != expected_tables:
+        raise AssertionError(f"Expected {expected_tables} tables, got {len(tables)}")
+    for table in tables:
+        identifier = '"' + table.replace('"', '""') + '"'
+        print(table, cli(f"SELECT count(*) FROM {identifier}").strip(), flush=True)
     failures = []
     for i in range(1, count + 1):
         name = f"{prefix}{i:02}"
@@ -52,10 +64,15 @@ def main():
             with (args.root / "answers" / "sf0.01" / f"{name}.csv").open(newline="", encoding="utf-8") as f:
                 records = list(csv.reader(f, delimiter="|", quoting=csv.QUOTE_NONE))
             expected_header, *expected = records
+            # A blank one-column CSV line is the upstream NULL sentinel (q17).
+            if len(expected_header) == 1:
+                expected = [r if r else [''] for r in expected]
             run = subprocess.run([str(args.bridge), str(args.database)], input=json.dumps(sql)+"\n",
                                  text=True, capture_output=True, timeout=90, check=False)
             if run.returncode:
                 raise RuntimeError(f"bridge exit={run.returncode}: {run.stderr[-4000:]}")
+            if "Native adapter DuckDB: v2.0.1" not in run.stderr:
+                raise AssertionError("Native runtime version mismatch")
             if i == 1:
                 print(run.stderr, flush=True)
             data = json.loads(run.stdout)

@@ -7,6 +7,8 @@ on:
       - integrations/sql/qualify-tpch.py
       - apps/desktop/src-tauri/examples/sql_tpch_bridge.rs
       - apps/desktop/src-tauri/Cargo.lock
+      - integrations/sql/sqlserver-desktop.rs
+      - integrations/sql/stage-sqlserver-desktop.py
       - integrations/sql/corpus.json
       - integrations/sql/polyglot-qualification.rs
       - apps/desktop/src-tauri/tests/sql_compatibility.rs
@@ -131,6 +133,16 @@ jobs:
           cp Cargo.lock "$RUNNER_TEMP/sqlserver-Cargo.lock"
           sha256sum Cargo.lock
           cargo +stable test --locked -p mssql-rs --test trigenys_native -- --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-native.log"
+      - name: Resolve staged desktop SQL Server dependency lock
+        run: |
+          set -eo pipefail
+          python3 integrations/sql/stage-sqlserver-desktop.py
+          cd apps/desktop/src-tauri
+          cargo check --lib
+          cp Cargo.lock "$RUNNER_TEMP/desktop-sqlserver-Cargo.lock"
+          cp Cargo.toml "$RUNNER_TEMP/desktop-sqlserver-Cargo.toml"
+          sha256sum Cargo.lock
+          cargo test --locked --lib connectors::sqlserver_native::tests::identifiers_are_quoted
       - name: Start isolated real SQL Server and qualify native scalar results
         working-directory: .upstream/mssql
         shell: bash
@@ -141,7 +153,7 @@ jobs:
           export SQL_PASSWORD="$password"
           container="trigenys-mssql-${GITHUB_RUN_ID}"
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
-          image=mcr.microsoft.com/mssql/server:2022-CU23-ubuntu-22.04
+          image=mcr.microsoft.com/mssql/server@sha256:0ec7739e1c5ec2f57861facbe1f2b74f1d3e147c7c97edf91eeea920c5944d9c
           docker pull "$image"
           docker image inspect --format '{{json .RepoDigests}}' "$image"
           docker run -d --name "$container" -p 127.0.0.1:1433:1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$password" "$image"
@@ -153,6 +165,12 @@ jobs:
           test "$ready" = 1
           export TRIGENYS_LIVE_SQLSERVER=1
           cargo +stable test --locked -p mssql-rs --test trigenys_native live_sqlserver_exact_results -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-live.log"
+          reader="Aa9!$(openssl rand -hex 18)"
+          echo "::add-mask::$reader"
+          export TRIGENYS_READER_PASSWORD="$reader"
+          docker exec "$container" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "CREATE LOGIN trigenys_reader WITH PASSWORD='$reader'; USE tempdb; CREATE USER trigenys_reader FOR LOGIN trigenys_reader; CREATE TABLE dbo.trigenys_fixture(id bigint, amount decimal(38,4), missing nvarchar(10), empty_text nvarchar(10)); INSERT INTO dbo.trigenys_fixture VALUES(9007199254740993,CAST('1234567890123456789012345678901234.5678' AS decimal(38,4)),NULL,N''); GRANT SELECT ON dbo.trigenys_fixture TO trigenys_reader;"
+          cd "$GITHUB_WORKSPACE/apps/desktop/src-tauri"
+          cargo test --locked --lib connectors::sqlserver_native::tests::staged_desktop_native_catalog_and_preview -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/desktop-sqlserver-live.log"
       - name: Translate synthetic query families using pinned Polyglot
         working-directory: .upstream/polyglot
         env:
@@ -190,9 +208,15 @@ jobs:
       - name: Build analytical adapter using existing Rust cache
         working-directory: apps/desktop/src-tauri
         run: cargo build --locked --example sql_tpch_bridge
-      - name: Install DuckDB fixture generator
+      - name: Fetch version-matched official DuckDB CLI fixture generator
         run: |
-          python3 -m pip install --only-binary=:all: duckdb==1.5.6
+          set -eo pipefail
+          curl --fail --location --retry 3 https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-amd64.tar.gz -o "$RUNNER_TEMP/duckdb-cli.tar.gz"
+          echo "b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca  $RUNNER_TEMP/duckdb-cli.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/duckdb-cli"
+          tar -xzf "$RUNNER_TEMP/duckdb-cli.tar.gz" -C "$RUNNER_TEMP/duckdb-cli"
+          test -x "$RUNNER_TEMP/duckdb-cli/duckdb"
+          "$RUNNER_TEMP/duckdb-cli/duckdb" --version
       - name: Qualify both unchanged analytical corpora
         run: |
           set -eo pipefail
@@ -200,7 +224,7 @@ jobs:
           for benchmark in tpch tpcds; do
             source=extension/tpch/dbgen
             if [[ "$benchmark" == tpcds ]]; then source=extension/tpcds/dsdgen; fi
-            python3 integrations/sql/qualify-tpch.py --benchmark "$benchmark" --root ".upstream/duckdb/$source" --bridge apps/desktop/src-tauri/target/debug/examples/sql_tpch_bridge --database "$RUNNER_TEMP/$benchmark.duckdb" 2>&1 | tee "$RUNNER_TEMP/$benchmark-evidence.log" || result=1
+            python3 integrations/sql/qualify-tpch.py --cli "$RUNNER_TEMP/duckdb-cli/duckdb" --benchmark "$benchmark" --root ".upstream/duckdb/$source" --bridge apps/desktop/src-tauri/target/debug/examples/sql_tpch_bridge --database "$RUNNER_TEMP/$benchmark.duckdb" 2>&1 | tee "$RUNNER_TEMP/$benchmark-evidence.log" || result=1
           done
           exit "$result"
       - uses: actions/upload-artifact@v4
@@ -217,5 +241,8 @@ jobs:
             ${{ runner.temp }}/sqlserver-native.log
             ${{ runner.temp }}/sqlserver-live.log
             ${{ runner.temp }}/sqlserver-Cargo.lock
+            ${{ runner.temp }}/desktop-sqlserver-Cargo.lock
+            ${{ runner.temp }}/desktop-sqlserver-Cargo.toml
+            ${{ runner.temp }}/desktop-sqlserver-live.log
           if-no-files-found: warn
           retention-days: 7

@@ -26,3 +26,6 @@ Run 49555774658 reached fixture installation, but the package index did not offe
 
 
 Run 49556935934 failed before TPC execution at PostgreSQL oracle initialization: pg_isready on the Unix socket returned ready during temporary init server shutdown. Require actual successful SELECT 1 over localhost TCP before querying the unchanged oracle; container still has no published port. Preserve previously validated gates. Reconciled #57; TPC evidence still pending.
+
+
+Run 49559001449 proved actual version mismatch (Python v1.5.6 vs native v2.0.1), TPC-H 15/22 and TPC-DS 32/99. Replace fixture generator with official DuckDB CLI v2.0.1 release asset duckdb-cli-linux-amd64.tar.gz verified SHA256 b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca; require both runtimes report exact version. Python now stdlib only. Interpret a blank one-column upstream CSV record as empty NULL sentinel (q17), retaining original values and strict column labels; CSV cannot distinguish empty string and NULL in all cases. Preserve #56 and #58 qualified workflow. Re-run all 121; no changed expected answers, thresholds or claimed parity.
