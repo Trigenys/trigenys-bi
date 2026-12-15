@@ -40,6 +40,31 @@ export interface RefreshPbipResult {
   warnings: string[];
 }
 
+/** Version 1 positional result. Keep exact numerics as strings and NULL distinct. */
+export interface TypedSqlResult {
+  version: 1;
+  columns: { name: string; arrowType: string; encoding: string }[];
+  rows: (string | null)[][];
+  rowCount: number;
+}
+
+export function validateTypedSqlResult(value: unknown): TypedSqlResult {
+  if (!value || typeof value !== 'object') throw new Error('Invalid typed SQL result');
+  const r = value as TypedSqlResult;
+  if (r.version !== 1 || !Array.isArray(r.columns) || !Array.isArray(r.rows)
+    || r.rowCount !== r.rows.length || r.rowCount > 5000 || r.columns.length > 256
+    || r.rows.length * r.columns.length > 1000000
+    || !r.columns.every(c => c && typeof c.name === 'string' && typeof c.arrowType === 'string' && typeof c.encoding === 'string')
+    || !r.rows.every(row => Array.isArray(row) && row.length === r.columns.length && row.every(v => v === null || typeof v === 'string'))) {
+    throw new Error('Invalid typed SQL result contract');
+  }
+  return r;
+}
+
+export async function getTypedTablePreview(tableName: string, limit = 500): Promise<TypedSqlResult> {
+  return validateTypedSqlResult(await invoke<unknown>('get_table_preview_typed', { tableName, limit }));
+}
+
 export interface NativeSqlQueryResult {
   columns: string[];
   rows: Record<string, any>[];

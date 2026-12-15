@@ -20,3 +20,6 @@ Third trigger correction: run 49548570323 again failed before job allocation in 
 
 
 Root cause of prior job-less workflow failures reproduced locally with PyYAML: `run: python3 -m pip install --only-binary=:all: duckdb==2.0.1` contains colon-space in an unquoted YAML scalar, raising ScannerError (mapping values are not allowed here). Changed to a literal block scalar; preserved all qualified Microsoft and Polyglot gates from main. Await actual TPC result evidence. No AppFactory central changes.
+
+
+Run 49555774658 reached fixture installation, but the package index did not offer duckdb==2.0.1. Pin available stable Python wheel 1.5.6 solely for generating synthetic fixture databases; report both Python and native runtime versions. Query execution remains in the actual desktop adapter, against the unchanged source-pinned upstream SQL and expected answers. This is intentionally a cross-version fixture qualification, not an assertion of generator parity. The gate must still pass all comparisons; no oracle or tolerance changes. Main synchronized with #55.

@@ -56,6 +56,8 @@ def main():
                                  text=True, capture_output=True, timeout=90, check=False)
             if run.returncode:
                 raise RuntimeError(f"bridge exit={run.returncode}: {run.stderr[-4000:]}")
+            if i == 1:
+                print(run.stderr, flush=True)
             data = json.loads(run.stdout)
             cols = data["columns"]
             rows = data["rows"]

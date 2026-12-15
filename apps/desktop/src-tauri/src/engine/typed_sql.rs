@@ -99,6 +99,24 @@ impl DuckDbStore {
         &self, sql: &str, max_rows: usize, max_cell_bytes: usize,
     ) -> Result<TypedSqlResult, String> {
         let conn = self.connection().lock().map_err(|_| "DuckDB lock poisoned".to_string())?;
+        execute_typed(&conn, sql, max_rows, max_cell_bytes)
+    }
+
+    /// Preview only an existing base table in the local in-memory catalog.
+    /// No user-supplied SQL, views, attached catalogs or dynamic expressions.
+    pub fn preview_table_typed(&self, table_name:&str, limit:usize)->Result<TypedSqlResult,String>{
+        let conn=self.connection().lock().map_err(|_|"DuckDB lock poisoned".to_string())?;
+        let exists: i64=conn.query_row(
+            "SELECT count(*) FROM information_schema.tables WHERE table_catalog='memory' AND table_schema='main' AND table_type='BASE TABLE' AND table_name=?",
+            [table_name],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if exists!=1{return Err("Local base table not found".into());}
+        let limit=limit.clamp(1,5000);
+        let sql=format!("SELECT * FROM memory.main.{} LIMIT {}",super::duckdb_store::quote_ident(table_name),limit);
+        execute_typed(&conn,&sql,limit,MAX_CELL_BYTES)
+    }
+}
+
+fn execute_typed(conn:&duckdb::Connection,sql:&str,max_rows:usize,max_cell_bytes:usize)->Result<TypedSqlResult,String>{
         let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
         let stream = stmt.stream_arrow([]).map_err(|e| e.to_string())?;
         let schema = stream.get_schema();
@@ -151,7 +169,6 @@ impl DuckDbStore {
             }
         }
         Ok(TypedSqlResult { version: 1, row_count: rows.len(), columns, rows })
-    }
 }
 
 #[cfg(test)]
@@ -185,6 +202,18 @@ mod tests {
         assert_eq!(result.columns[6].encoding, "epoch-days");
         let json = serde_json::to_string(&result).unwrap();
         assert_eq!(serde_json::from_str::<TypedSqlResult>(&json).unwrap(), result);
+    }
+
+    #[test]
+    fn typed_preview_only_reads_local_base_tables(){
+        let db=DuckDbStore::new_in_memory().unwrap();
+        db.connection().lock().unwrap().execute_batch("CREATE TABLE sample AS SELECT 9007199254740993::BIGINT AS n; CREATE VIEW sample_view AS SELECT * FROM sample;").unwrap();
+        let r=db.preview_table_typed("sample",1).unwrap();
+        assert_eq!(r.rows,vec![vec![Some("9007199254740993".into())]]);
+        assert!(db.preview_table_typed("sample_view",1).is_err());
+        assert!(db.preview_table_typed("sample; DROP TABLE sample",1).is_err());
+        assert!(db.preview_table_typed("memory.main.sample",1).is_err());
+        assert_eq!(db.preview_table_typed("sample",0).unwrap().row_count,1);
     }
 
     #[test]
