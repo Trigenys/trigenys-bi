@@ -4,9 +4,9 @@
   "version": "0.13.0",
   "identifier": "com.trigenys.bi",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "pnpm run brand:icons && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "pnpm run brand:icons && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {

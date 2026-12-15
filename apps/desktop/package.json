@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "lint:strict": "tsc --project tsconfig.strict.json --noEmit",
     "test": "vitest run",
-    "dax:report": "node scripts/dax-conformance-report.mjs"
+    "dax:report": "node scripts/dax-conformance-report.mjs",
+    "brand:icons": "node scripts/brand-icons.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
