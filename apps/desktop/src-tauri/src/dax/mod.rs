@@ -18,7 +18,7 @@ pub mod visual_calcs;
 #[cfg(test)]
 mod tests_duckdb_sync;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 
 
 // v0.13 Rodada 2 (Frente F): dividido em submódulos (só MOVE, com
@@ -454,7 +454,7 @@ impl DaxModel {
             return (0..tbl.rows.len()).collect();
         }
 
-        let masks=self.compute_visibility_masks(ctx);
+        let masks=self.compute_visibility_masks(ctx,Some(&target_table.trim().to_lowercase()),false);
         masks.get(&target_table.trim().to_lowercase()).into_iter()
             .flat_map(|mask|mask.iter().enumerate())
             .filter_map(|(i,&visible)|visible.then_some(i)).collect()
@@ -467,7 +467,7 @@ impl DaxModel {
         if direct.is_empty(){return direct;}
         let security=FilterContext{rls_row_masks:direct.clone(),..Default::default()};
         let mut result=direct;
-        for (table,mask) in self.compute_visibility_masks(&security) {
+        for (table,mask) in self.compute_visibility_masks(&security,None,true) {
             if result.contains_key(&table)||mask.iter().any(|visible|!*visible){
                 result.insert(table,std::sync::Arc::new(mask));
             }
@@ -475,7 +475,7 @@ impl DaxModel {
         result
     }
 
-    fn compute_visibility_masks(&self,ctx:&FilterContext)->HashMap<String,Vec<bool>>{
+    fn compute_visibility_masks(&self,ctx:&FilterContext,only_target:Option<&str>,security_only:bool)->HashMap<String,Vec<bool>>{
         // Start with direct column filters on every table
         let mut table_masks: HashMap<String, Vec<bool>> = HashMap::new();
         for (tkey, tdata) in &self.tables {
@@ -607,154 +607,85 @@ impl DaxModel {
             }
         }
 
-        // Propagate filters along relationships (1/to -> N/from always, and from -> to if bidirectional)
-        // Track traversed relationships so a bidirectional edge never bounces propagated filters
-        // backward from a sparse table (e.g. monthly opening balances) onto the calendar table.
-        let mut queue: VecDeque<String> = ctx
-            .filters
-            .keys()
-            .cloned()
-            .chain(ctx.tuple_filters.iter().map(|tf| tf.table.clone()))
-            .chain(ctx.range_filters.keys().cloned())
-            .chain(ctx.rls_row_masks.keys().cloned())
-            .collect();
-        let mut used_rels: HashSet<usize> = HashSet::new();
-        let mut hops = 0usize;
-        while let Some(src_key) = queue.pop_front() {
-            if hops > 64 {
-                break;
-            }
-            hops += 1;
-
-            for &(rel_idx, ref rel) in &effective_rels {
-                if used_rels.contains(&rel_idx) {
-                    continue;
-                }
-                let from_k = rel.from_table.to_lowercase();
-                let to_k = rel.to_table.to_lowercase();
-
-                // Bug #3c (v0.12-D): o lado "1" (dimensão) nem sempre é
-                // `to_table` — um relacionamento "1:N" tem `from_table`
-                // como o lado 1 (ex.: a UI/auto-detecção pode ter montado
-                // `fromTable=dCalendario` quando dCalendario é quem tem
-                // valores únicos). Antes este código assumia sempre
-                // to=1/from=N, então um relacionamento importado ou criado
-                // com a cardinalidade real "1:N" propagava filtro ao
-                // contrário (ou não propagava nada), dando o "zera
-                // completamente" relatado. Resolve o lado 1/"N" pela
-                // cardinalidade de verdade, não pela posição from/to.
-                let swapped = self.relationship_from_is_one.get(rel_idx).copied().unwrap_or(false);
-                let (one_k, many_k, one_col_name, many_col_name): (String, String, &str, &str) = if swapped {
-                    (from_k.clone(), to_k.clone(), rel.from_column.as_str(), rel.to_column.as_str())
-                } else {
-                    (to_k.clone(), from_k.clone(), rel.to_column.as_str(), rel.from_column.as_str())
-                };
-
-                // Dimensão (lado 1) -> Fato (lado N)
-                if src_key == one_k {
-                    if let (Some(one_tbl), Some(many_tbl)) =
-                        (self.tables.get(&one_k), self.tables.get(&many_k))
-                    {
-                        if let (Some(one_col), Some(many_col)) = (
-                            one_tbl.get_col_idx(one_col_name),
-                            many_tbl.get_col_idx(many_col_name),
-                        ) {
-                            // Dimensão -> fato pode ser reaplicada sempre que a
-                            // dimensão encolher de novo (máscaras só encolhem, então
-                            // termina). Só a volta fato -> dimensão é marcada como
-                            // usada, para evitar o "bounce-back" bidirecional.
-                            let one_mask = &table_masks[&one_k];
-                            let one_keys = self.column_keys(&one_k, one_tbl, one_col);
-                            let allowed_keys: HashSet<&ValueKey> = one_keys
-                                .iter()
-                                .enumerate()
-                                .filter(|(i, _)| one_mask[*i])
-                                .map(|(_, k)| k)
-                                .collect();
-                            // v0.12 Frente B (paridade de agrupamento): um fato
-                            // órfão (cuja chave não casa com NENHUMA linha da
-                            // dimensão, visível ou não) pertence ao membro em
-                            // branco virtual da dimensão — a mesma linha
-                            // "(Em branco)" que o VertiPaq soma quando a
-                            // relação 1:N tem chaves sem correspondência (ver
-                            // SQLBI "Handling blank rows in Power BI"/"Invalid
-                            // relationships": the blank row absorbs rows that
-                            // don't have a corresponding dimension entry).
-                            // Ele só fica VISÍVEL quando o membro em branco da
-                            // dimensão também está — isto é, nenhum filtro
-                            // direto/intervalo/tupla ativo na dimensão excluiria
-                            // uma linha hipotética toda em branco.
-                            let blank_member_visible = !rel.cardinality.eq_ignore_ascii_case("N:N") && self.blank_member_visible(&one_k, ctx);
-                            let full_dim_keys: HashSet<&ValueKey> = if blank_member_visible {
-                                one_keys.iter().collect()
-                            } else {
-                                HashSet::new()
-                            };
-
-                            let many_keys = self.column_keys(&many_k, many_tbl, many_col);
-                            let many_mask = table_masks.get_mut(&many_k).unwrap();
-                            let mut changed = false;
-                            for (r_idx, k) in many_keys.iter().enumerate() {
-                                if many_mask[r_idx] {
-                                    let is_orphan = blank_member_visible && !full_dim_keys.contains(k);
-                                    if !allowed_keys.contains(k) && !is_orphan {
-                                        many_mask[r_idx] = false;
-                                        changed = true;
-                                    }
-                                }
-                            }
-                            if changed {
-                                queue.push_back(many_k.clone());
-                            }
-                        }
-                    }
-                }
-
-                // Fato (lado N) -> Dimensão (lado 1) quando crossFilterDirection == "both",
-                // ou sempre que a cardinalidade for "1:1" — no Power BI um
-                // relacionamento 1:1 propaga filtro nos dois sentidos
-                // SEMPRE, a direção do filtro cruzado não se aplica a ele.
-                // v0.12.1 (fix): antes "1:1" caía no caminho padrão (só
-                // dimensão -> fato), então editar a cardinalidade para 1:1
-                // não tinha efeito nenhum no motor.
-                let is_one_to_one = rel.cardinality.eq_ignore_ascii_case("1:1");
-                if src_key == many_k && (rel.cross_filter_direction.eq_ignore_ascii_case("both") || is_one_to_one) {
-                    if let (Some(many_tbl), Some(one_tbl)) =
-                        (self.tables.get(&many_k), self.tables.get(&one_k))
-                    {
-                        if let (Some(many_col), Some(one_col)) = (
-                            many_tbl.get_col_idx(many_col_name),
-                            one_tbl.get_col_idx(one_col_name),
-                        ) {
-                            used_rels.insert(rel_idx);
-                            let many_mask = &table_masks[&many_k];
-                            let many_keys = self.column_keys(&many_k, many_tbl, many_col);
-                            let allowed_keys: HashSet<&ValueKey> = many_keys
-                                .iter()
-                                .enumerate()
-                                .filter(|(i, _)| many_mask[*i])
-                                .map(|(_, k)| k)
-                                .collect();
-
-                            let one_keys = self.column_keys(&one_k, one_tbl, one_col);
-                            let one_mask = table_masks.get_mut(&one_k).unwrap();
-                            let mut changed = false;
-                            for (r_idx, k) in one_keys.iter().enumerate() {
-                                if one_mask[r_idx] && !allowed_keys.contains(k) {
-                                    one_mask[r_idx] = false;
-                                    changed = true;
-                                }
-                            }
-                            if changed {
-                                queue.push_back(one_k);
-                            }
-                        }
-                    }
-                }
+        // Adapt DashCraft's target-rooted propagation trees. Each table
+        // reaches the target once via the least-cost directed path. A
+        // sparse fact cannot bounce back over the edge that admitted it.
+        // Ranking: reverse hops, limited N:N hops, then path length.
+        struct Edge { src:String,dst:String,src_col:String,dst_col:String,reverse:bool,limited:bool }
+        let mut edges=Vec::new();
+        for (rel_idx,rel) in effective_rels {
+            let from=rel.from_table.to_lowercase();let to=rel.to_table.to_lowercase();
+            if from==to{continue;}
+            let (Some(f),Some(t))=(self.tables.get(&from),self.tables.get(&to)) else {continue;};
+            if f.get_col_idx(&rel.from_column).is_none()||t.get_col_idx(&rel.to_column).is_none(){continue;}
+            let swapped=self.relationship_from_is_one.get(rel_idx).copied().unwrap_or(false);
+            let limited=rel.cardinality.eq_ignore_ascii_case("N:N");
+            let (one,many,one_col,many_col)=if swapped {
+                (from,to,rel.from_column,rel.to_column)
+            }else{(to,from,rel.to_column,rel.from_column)};
+            edges.push(Edge{src:one.clone(),dst:many.clone(),src_col:one_col.clone(),dst_col:many_col.clone(),reverse:false,limited});
+            // Security graph does not inherit ordinary bidirectional
+            // visual relationships. Explicit securityFilteringBehavior
+            // metadata is not yet carried end-to-end.
+            if rel.cardinality.eq_ignore_ascii_case("1:1")||(!security_only&&rel.cross_filter_direction.eq_ignore_ascii_case("both")){
+                edges.push(Edge{src:many,dst:one,src_col:many_col,dst_col:one_col,reverse:true,limited});
             }
         }
-
-        table_masks
+        let directly_filtered=|name:&str| {
+            if security_only {ctx.rls_row_masks.contains_key(name)}
+            else {ctx.filters.contains_key(name)||ctx.range_filters.contains_key(name)||ctx.tuple_filters.iter().any(|f|f.table==name)}
+        };
+        let roots:Vec<String>=match only_target {Some(t)=>vec![t.to_owned()],None=>self.tables.keys().cloned().collect()};
+        let mut result=HashMap::new();
+        for root in roots {
+            let Some(initial)=table_masks.get(&root) else{continue;};
+            struct Node { name:String,mask:Vec<bool>,restricted:bool,parent:Option<(usize,usize)> }
+            let mut nodes=vec![Node{name:root.clone(),mask:initial.clone(),restricted:directly_filtered(&root),parent:None}];
+            let mut settled=HashSet::from([root.clone()]);
+            type Cost=(usize,usize,usize);
+            type Heap=std::collections::BinaryHeap<std::cmp::Reverse<(Cost,usize,usize,usize)>>;
+            let mut heap=Heap::new();
+            let mut serial=0usize;
+            let push=|heap:&mut Heap,serial:&mut usize,parent:usize,table:&str,cost:Cost|{
+                for (i,e) in edges.iter().enumerate(){
+                    if e.dst==table {
+                        let next=(cost.0+usize::from(e.reverse&&!e.limited),cost.1+usize::from(e.limited),cost.2+1);
+                        heap.push(std::cmp::Reverse((next,*serial,parent,i)));*serial+=1;
+                    }
+                }
+            };
+            push(&mut heap,&mut serial,0,&root,(0,0,0));
+            while let Some(std::cmp::Reverse((cost,_,parent,edge_idx)))=heap.pop(){
+                let e=&edges[edge_idx];
+                if !settled.insert(e.src.clone()){continue;}
+                let Some(mask)=table_masks.get(&e.src) else{continue;};
+                let index=nodes.len();
+                nodes.push(Node{name:e.src.clone(),mask:mask.clone(),restricted:directly_filtered(&e.src),parent:Some((parent,edge_idx))});
+                push(&mut heap,&mut serial,index,&e.src,cost);
+            }
+            // Bottom-up intersection; unfiltered branches do not impose
+            // a join. This preserves unmatched rows in unfiltered totals.
+            for i in (1..nodes.len()).rev(){
+                let (parents,children)=nodes.split_at_mut(i);
+                let child=&children[0];
+                if !child.restricted{continue;}
+                let Some((parent,edge_idx))=child.parent else{continue;};
+                let e=&edges[edge_idx];let dst=&mut parents[parent];
+                let src_tbl=&self.tables[&child.name];let dst_tbl=&self.tables[&dst.name];
+                let (Some(sc),Some(dc))=(src_tbl.get_col_idx(&e.src_col),dst_tbl.get_col_idx(&e.dst_col)) else{continue;};
+                let src_keys=self.column_keys(&child.name,src_tbl,sc);
+                let dst_keys=self.column_keys(&dst.name,dst_tbl,dc);
+                let allowed:HashSet<&ValueKey>=src_keys.iter().enumerate().filter(|(j,_)|child.mask[*j]).map(|(_,k)|k).collect();
+                let blank_visible=!security_only&&!e.reverse&&!e.limited&&self.blank_member_visible(&child.name,ctx);
+                let full:HashSet<&ValueKey>=if blank_visible{src_keys.iter().collect()}else{HashSet::new()};
+                for (j,key) in dst_keys.iter().enumerate(){
+                    if dst.mask[j]&&!allowed.contains(key)&&!(blank_visible&&!full.contains(key)){dst.mask[j]=false;}
+                }
+                dst.restricted=true;
+            }
+            result.insert(root,nodes.swap_remove(0).mask);
+        }
+        result
     }
 
     pub fn evaluate_dax(&self, expression: &str, ctx: &FilterContext) -> Result<DaxValue, String> {
