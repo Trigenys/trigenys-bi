@@ -27,6 +27,7 @@ import { CURRENT_ENGINE_VERSION } from '../../lib/migrations';
 import { drillConfigFromPbiMeta } from '../report/drill/pbiImport';
 import { useTranslation } from '../../i18n';
 import { DashcraftDiagnostics } from './DashcraftDiagnostics';
+import { formatPbipOmissionWarning } from './pbipOmissionWarning';
 import { conditionalFormatsFromPbiMeta } from '../../lib/conditionalFormat';
 
 interface PowerBiImportModalProps {
@@ -547,7 +548,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
                   {summary.warnings.map((w, idx) => (
                     <div key={idx} className="flex items-start gap-2 text-[11px]">
                       <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                      <span>{w}</span>
+                      <span>{formatPbipOmissionWarning(w, language, summary.pages)}</span>
                     </div>
                   ))}
                 </div>
