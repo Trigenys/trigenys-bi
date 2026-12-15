@@ -1,5 +1,9 @@
 name: DashCraft compatibility qualification
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/dashcraft-qualification.yml
   pull_request:
     branches: [main]
     paths:

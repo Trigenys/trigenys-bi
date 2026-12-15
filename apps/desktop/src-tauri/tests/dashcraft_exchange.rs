@@ -303,15 +303,48 @@ fn acme_full_native_model_parity() {
         compare(&model,&format!("calc-group/{item}"),&filters,"Total Sales",&expected["value"]);
     }
     // Existing native RLS model and evaluator, including no-match and role union.
+    let mut visible_checks = 0usize;
+    let mut visible_failures = Vec::new();
     for (i,case) in oracle["rls"].as_array().unwrap().iter().enumerate(){
         let mut secured=model.clone();
         secured.active_roles=case["roles"].as_array().unwrap().iter().map(|r|r.as_str().unwrap().to_string()).collect();
         secured.simulated_user=case["userName"].as_str().unwrap_or("").into();
+        let ctx=build_filter_context(&[],&secured);
+        let visible=case["visibleRows"].as_object().expect("independent RLS row oracle");
+        assert_eq!(visible.len(),11);
+        for (name,count) in visible {
+            visible_checks+=1;
+            let expected=count.as_u64().unwrap() as usize;
+            let actual=secured.get_visible_row_indices(name,&ctx).len();
+            let ok=actual==expected;
+            println!("ACME RLS ROWS {}",serde_json::json!({"case":i,"table":name,"actual":actual,"expected":expected,"pass":ok}));
+            if !ok { visible_failures.push(format!("rls/{i}/{name}: {actual} != {expected}")); }
+        }
         for (name,expected) in case["measures"].as_object().unwrap(){
             compare(&secured,&format!("rls/{i}"),&[],name,&expected["value"]);
         }
     }
     drop(compare);
+    assert_eq!(visible_checks,44);
+    println!("ACME RLS rows: {}/44",visible_checks-visible_failures.len());
+    failures.extend(visible_failures);
+    // Calculated-table membership must match identities, not just row count.
+    let never=model.get_table("Products Never Sold").expect("calculated product table");
+    let col=never.get_col_idx("Product ID").expect("Product ID");
+    let actual_ids:std::collections::BTreeSet<_>=never.rows.iter()
+        .map(|r|r[col].as_display_string()).collect();
+    let expected_ids:std::collections::BTreeSet<_>=oracle["calculatedTables"]["Products Never Sold"]["productIds"]
+        .as_array().unwrap().iter().map(|x|x.as_str().unwrap().to_string()).collect();
+    if actual_ids!=expected_ids { failures.push(format!("calculated-table/product IDs: {actual_ids:?} != {expected_ids:?}")); }
+    let dates=model.get_table("Date").expect("calculated calendar");
+    let col=dates.get_col_idx("Date").expect("Date column");
+    let actual_dates:Vec<_>=dates.rows.iter().filter_map(|r|r[col].as_date_serial()).collect();
+    let expected_min=vetrobi_lib::dax::functions::parse_iso_to_serial(oracle["calculatedTables"]["Date"]["from"].as_str().unwrap()).unwrap();
+    let expected_max=vetrobi_lib::dax::functions::parse_iso_to_serial(oracle["calculatedTables"]["Date"]["to"].as_str().unwrap()).unwrap();
+    if actual_dates.len()!=731 || actual_dates.iter().copied().fold(f64::INFINITY,f64::min)!=expected_min
+        || actual_dates.iter().copied().fold(f64::NEG_INFINITY,f64::max)!=expected_max {
+        failures.push("calculated-table/calendar bounds".into());
+    }
     assert_eq!(total,156);
     println!("ACME full semantic model: {passed}/{total}; failures={failures:?}");
     assert!(failures.is_empty(),"Full semantic parity failures: {failures:?}");

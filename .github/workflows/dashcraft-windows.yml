@@ -1,5 +1,9 @@
 name: DashCraft Windows sidecar qualification
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/dashcraft-windows.yml
   pull_request:
     branches: [main]
     paths:
