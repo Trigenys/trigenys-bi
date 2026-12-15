@@ -353,7 +353,7 @@ pub(crate) fn evaluate_scoped(
             let lhs = evaluate_scoped(expr, model, ctx, row_stack, vars)?;
             for item in list {
                 let rhs = evaluate_scoped(item, model, ctx, row_stack, vars)?;
-                if lhs.dax_equals(&rhs) {
+                if lhs.strict_equals(&rhs) {
                     return Ok(DaxValue::Boolean(true));
                 }
             }

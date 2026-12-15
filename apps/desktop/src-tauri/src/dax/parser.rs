@@ -135,6 +135,17 @@ impl Parser {
                 TokenKind::In => {
                     self.advance();
                     let table = self.parse_concat()?;
+                    // Preserve the optimizer's scalar IN-list AST. Tuple
+                    // membership and table-valued expressions use CONTAINSROW.
+                    if !matches!(&left,Expr::Call{name,..} if name=="__TABLE_TUPLE"){
+                        if let Expr::Call{name,args:rows}=&table{
+                            if name=="__TABLE_CONSTRUCTOR"&&rows.iter().all(|r|matches!(r,Expr::Call{name,args} if name=="__TABLE_TUPLE"&&args.len()==1)){
+                                let list=rows.iter().filter_map(|r|if let Expr::Call{args,..}=r{args.first().cloned()}else{None}).collect();
+                                left=Expr::InList{expr:Box::new(left),list};
+                                continue;
+                            }
+                        }
+                    }
                     let mut args=vec![table];
                     match left {
                         Expr::Call{name,args:cells} if name=="__TABLE_TUPLE"=>args.extend(cells),
