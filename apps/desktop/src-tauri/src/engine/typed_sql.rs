@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 const MAX_ROWS: usize = 100_000;
 const MAX_CELL_BYTES: usize = 16 * 1024 * 1024;
 const MAX_COLUMNS: usize = 256;
+const MAX_CELLS: usize = 1_000_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -121,6 +122,9 @@ impl DuckDbStore {
             }
             if batch.num_rows() > max_rows.saturating_sub(rows.len()) {
                 return Err("Typed SQL row budget exceeded".into());
+            }
+            if rows.len().saturating_add(batch.num_rows()).saturating_mul(columns.len()) > MAX_CELLS {
+                return Err("Typed SQL cell count budget exceeded".into());
             }
             let formatters = batch.columns().iter()
                 .map(|a| ArrayFormatter::try_new(a.as_ref(), &options).map_err(|e| e.to_string()))
