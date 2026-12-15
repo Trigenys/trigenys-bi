@@ -164,7 +164,8 @@ export type VisualType =
   | 'matrix'
   | 'slicer'
   | 'action-button'
-  | 'textbox';
+  | 'textbox'
+  | 'rectangle';
 
 export interface ConditionalFormatRule {
   operator: '>' | '<' | '>=' | '<=' | '==' | 'between';

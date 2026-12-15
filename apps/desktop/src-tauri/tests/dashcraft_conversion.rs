@@ -46,7 +46,7 @@ fn synthetic_converted_pbip_metadata() {
     });
     println!("Native converted PBIP characterization: {}", report);
     // Each report must retain the exact page identity and all supported visuals.
-    // Inventory deliberately skipped shape/image/group containers separately.
+    // Background rectangles now have a dedicated native representation; unsupported shapes remain inventoried.
     // This is metadata coverage, not pixel or expression fidelity.
     let oracle = [
         ("Acme Outfitters - Online.Report", vec![("95c48410a9ac03ae2a38","Customer Detail",7usize),("a60af4d6244c3a6206a5","Online Overview",14)]),
@@ -54,6 +54,11 @@ fn synthetic_converted_pbip_metadata() {
         ("Acme Outfitters - Stores.Report", vec![("50c645140e8e10eea677","Store Detail",6),("58db5b3f75d059fec1fb","Store Tooltip",1),("ef3ce6b6fadf22960137","Store Performance",14)]),
     ];
     let (mut source_total, mut native_total, mut skipped_total) = (0,0,0);
+    let expected_rectangles: BTreeSet<_> = [
+        "1f11f6d134656218a0c1","a7c66460647c2f31f219","59abfff274b9da052748",
+        "73a4b46ae84c53908089","923adeb43119cf2eccfc","e75a27703fdb37682083","9b2792b8239b52dc5cbc"
+    ].into_iter().map(str::to_owned).collect();
+    let mut observed_rectangles = BTreeSet::new();
     for (name, pages) in oracle {
         let native = open_pbip_report(&pbips[0],None,Some(name)).unwrap();
         assert_eq!(native.pages.len(),pages.len(), "{name}: page count");
@@ -78,6 +83,14 @@ fn synthetic_converted_pbip_metadata() {
                 let kind = visual.pointer("/visual/visualType").and_then(Value::as_str);
                 match kind.map(str::to_ascii_lowercase).as_deref() {
                     None => skipped.push((id,"no visual object/type".to_string())),
+                    Some("shape") if expected_rectangles.contains(&id) => {
+                        let rect = page.visuals.iter().find(|v| v.id == id).expect("Background rectangle preserved");
+                        assert_eq!(rect.visual_type,"rectangle");
+                        assert_eq!((rect.x,rect.y,rect.w,rect.h),(0.0,0.0,1280.0,64.0));
+                        assert_eq!(rect.background_color.as_deref(),Some("#1F3A2E"));
+                        assert!(observed_rectangles.insert(id.clone()));
+                        supported_ids.insert(id);
+                    },
                     Some("shape"|"image"|"basicshape") => skipped.push((id,kind.unwrap().to_string())),
                     _ => { supported_ids.insert(id); }
                 }
@@ -101,7 +114,10 @@ fn synthetic_converted_pbip_metadata() {
         assert_eq!(actual_omission_warnings, expected_omission_warnings, "{name}: omission warnings");
         println!("ACME report {}: {} native visuals",name,report_visuals);
     }
+    assert_eq!(observed_rectangles, expected_rectangles);
     assert_eq!(source_total,81);
+    assert_eq!(native_total,80);
+    assert_eq!(skipped_total,1);
     assert_eq!(source_total,native_total+skipped_total);
     println!("ACME all reports: 3 reports, 8 pages; {native_total}/81 native visuals, {skipped_total} explicitly excluded");
 }
