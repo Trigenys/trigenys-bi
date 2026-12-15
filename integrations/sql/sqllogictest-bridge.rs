@@ -1,5 +1,5 @@
 //! Reuse SQLLogicTest's real parser, runner, sorting and oracle comparator.
-use sqllogictest::{DB,DBOutput,DefaultColumnType,Runner};
+use sqllogictest::{DB,DBOutput,DefaultColumnType,Runner,ColumnType,strict_column_validator};
 use std::{io::{self,BufRead,BufReader,Write},process::{Child,ChildStdin,ChildStdout,Command,Stdio},sync::{Arc,atomic::{AtomicUsize,Ordering}},path::PathBuf};
 fn decode(s:&str)->io::Result<String>{
     if s.len()%2!=0{return Err(io::Error::other("odd hex"))}
@@ -38,14 +38,16 @@ impl DB for Bridge {
         match parts.as_slice(){
             ["S",n]=>Ok(DBOutput::StatementComplete(n.parse().map_err(io::Error::other)?)),
             ["E",s]=>Err(io::Error::other(decode(s)?)),
-            ["R",cols,rows]=>{
+            ["R",cols,rows,families]=>{
                 let cols:usize=cols.parse().map_err(io::Error::other)?;
                 let rows:usize=rows.parse().map_err(io::Error::other)?;
                 if cols>256||rows>100000{return Err(io::Error::other("fixture result budget exceeded"))}
+                let types:Vec<_>=families.chars().map(|c| DefaultColumnType::from_char(c).unwrap()).collect();
+                if types.len()!=cols{return Err(io::Error::other("type count mismatch"))}
                 let mut data=Vec::new();
                 for _ in 0..rows{let s=self.line()?;let row=s.split('\t').map(decode).collect::<io::Result<Vec<_>>>()?;
                     if row.len()!=cols{return Err(io::Error::other("column count mismatch"))}data.push(row);}
-                Ok(DBOutput::Rows{types:vec![DefaultColumnType::Any;cols],rows:data})
+                Ok(DBOutput::Rows{types,rows:data})
             },
             _=>Err(io::Error::other(format!("Invalid bridge header {header}"))),
         }
@@ -73,4 +75,31 @@ fn trigenys_upstream_duckdb_result_corpus(){
     }
     assert!(failures.is_empty(),"Upstream corpus failures: {failures:?}; executed={total}/61");
     assert_eq!(total,61);
+}
+
+#[test]
+fn trigenys_upstream_strict_column_families(){
+    let bin=PathBuf::from(std::env::var_os("TRIGENYS_SQL_BRIDGE").unwrap());
+    let root=PathBuf::from(std::env::var_os("TRIGENYS_DUCKDB_FIXTURES").unwrap());
+    // DuckDB sometimes uses I as a generic result placeholder (even for
+    // VARCHAR). Only files whose annotations truly describe these families
+    // are eligible for this strict gate. Keep the original value gate intact.
+    let files=[
+        ("test/sql/setops/test_union_order.test",2usize),
+        ("test/sql/setops/test_union_subquery.test",3),
+        ("test/sql/cte/test_bug_922.test",1),
+    ];
+    let mut total=0;
+    let mut failures=Vec::new();
+    for (name,expected) in files {
+        let count=Arc::new(AtomicUsize::new(0));let b=bin.clone();let c=count.clone();
+        let mut runner=Runner::new(move || {let b=b.clone();let c=c.clone();async move {Bridge::new(&b,c)}});
+        runner.with_column_validator(strict_column_validator);
+        let result=runner.run_file(root.join(name));
+        let executed=count.load(Ordering::Relaxed);total+=executed;
+        println!("UPSTREAM STRICT TYPES {name}: executed={executed}/{expected}; result={result:?}");
+        if executed!=expected||result.is_err(){failures.push(name);}
+    }
+    assert!(failures.is_empty(),"Strict type corpus failures: {failures:?}; executed={total}/6");
+    assert_eq!(total,6);
 }

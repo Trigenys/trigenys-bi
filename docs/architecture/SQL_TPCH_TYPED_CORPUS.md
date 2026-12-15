@@ -5,3 +5,6 @@ Uses the 22 unmodified DuckDB upstream TPC-H queries and their matching pipe-del
 ## TPC-DS extension
 
 The same runner now covers the 99 untouched query/answer pairs under extension/tpcds/dsdgen at the identical pinned DuckDB commit. DSDGen creates 24 synthetic tables at SF0.01. CI runs independent matrix jobs (fail-fast disabled) with separate databases and evidence artifacts. The expected denominators remain 22 TPC-H and 99 TPC-DS; a missing file, database generation failure, adapter error or mismatching cell fails the respective gate. The original filenames of the shared runner and workflow are retained for continuity. The comparator treats the upstream NULL sentinel as null for actual null cells; literal text NULL ambiguity in upstream fixtures is a limitation. Decimal comparison is numeric equality, not textual scale equality. This is correctness qualification, not a performance benchmark or a certified TPC result. Both jobs pending CI.
+
+
+CI trigger correction: the new standalone workflow did not produce observable runs. The analytical matrix is now part of the already registered SQL upstream corpus qualification workflow; the existing translation job is retained. The standalone duplicate is removed. Main synchronized to adopt the merged AppFactory FinOps policy. The two benchmark jobs must actually appear and pass before merge.

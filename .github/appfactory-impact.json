@@ -31,10 +31,11 @@
     },
     "native": {
       "paths": [
-        "apps/desktop/src-tauri/**",
+        "apps/desktop/src-tauri/src/**",
+        "apps/desktop/src-tauri/tests/**",
+        "apps/desktop/src-tauri/examples/**",
         "apps/desktop/tests/**",
-        "apps/desktop/packaging/**",
-        "apps/desktop/scripts/**"
+        "apps/desktop/scripts/dax-conformance-report.mjs"
       ],
       "gates": [
         "rust",
@@ -43,7 +44,11 @@
     },
     "control": {
       "paths": [
-        ".github/**",
+        ".github/appfactory-impact.json",
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml",
+        ".github/workflows/alpha-qualification.yml",
+        ".github/tests/**",
         ".appfactory/**",
         "appfactory.json",
         "release-please-config.json",
@@ -52,7 +57,49 @@
       "gates": [
         "frontend",
         "rust",
-        "windows"
+        "windows",
+        "windows-package"
+      ]
+    },
+    "sqlQualification": {
+      "paths": [
+        "integrations/sql/**",
+        ".github/workflows/sql-*.yml"
+      ],
+      "gates": [
+        "rust"
+      ]
+    },
+    "packaging": {
+      "paths": [
+        "apps/desktop/src-tauri/Cargo.*",
+        "apps/desktop/src-tauri/build.rs",
+        "apps/desktop/src-tauri/tauri.conf.*",
+        "apps/desktop/src-tauri/capabilities/**",
+        "apps/desktop/src-tauri/gen/**",
+        "apps/desktop/src-tauri/icons/**",
+        "apps/desktop/src-tauri/src/main.rs",
+        "apps/desktop/src-tauri/src/lib.rs",
+        "apps/desktop/src-tauri/src/cli/**",
+        "apps/desktop/src-tauri/src/updater.rs",
+        "apps/desktop/src-tauri/src/migrate_legacy.rs",
+        "apps/desktop/packaging/**",
+        "apps/desktop/scripts/brand-icons.mjs",
+        "apps/desktop/scripts/dependency-inventory.mjs",
+        "apps/desktop/package.json",
+        "apps/desktop/pnpm-lock.yaml",
+        "apps/desktop/pnpm-workspace.yaml",
+        "apps/desktop/.npmrc",
+        "apps/desktop/public/**",
+        "apps/desktop/index.html",
+        "apps/desktop/vite.config.*",
+        "apps/desktop/tsconfig*.json"
+      ],
+      "gates": [
+        "frontend",
+        "rust",
+        "windows",
+        "windows-package"
       ]
     }
   }
