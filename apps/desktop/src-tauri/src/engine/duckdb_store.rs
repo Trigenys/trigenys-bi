@@ -1,5 +1,5 @@
 use calamine::{open_workbook_auto, Data, Reader};
-use duckdb::arrow::datatypes::DataType;
+use duckdb::arrow::{datatypes::{DataType, SchemaRef}, record_batch::RecordBatch};
 use duckdb::types::ValueRef;
 use duckdb::{params_from_iter, Connection, ToSql};
 use serde::{Deserialize, Serialize};
@@ -85,6 +85,14 @@ pub struct TableSummary {
     pub table_name: String,
     pub row_count: usize,
     pub columns: Vec<ColumnSchema>,
+}
+
+/// Native Arrow result for trusted Rust consumers, including nested types.
+#[derive(Debug)]
+pub struct NativeArrowResult {
+    pub schema: SchemaRef,
+    pub batches: Vec<RecordBatch>,
+    pub row_count: usize,
 }
 
 const PREVIEW_ROW_LIMIT: usize = 5000;
@@ -341,6 +349,42 @@ impl DuckDbStore {
     pub fn query_sql_with_types(&self, sql: &str) -> Result<(SqlQueryResult, Vec<DataType>), String> {
         let conn = self.conn.lock().map_err(|_| "Lock DuckDB corrompido".to_string())?;
         execute_select_query_with_types(&conn, sql)
+    }
+
+    /// Preserve native arrays (lists, structs, maps and scalars) without JSON
+    /// conversion. Internal trusted query path; not a SQL security boundary.
+    pub fn query_sql_arrow(&self, sql: &str) -> Result<NativeArrowResult, String> {
+        self.query_sql_arrow_bounded(sql, 100_000, 64 * 1024 * 1024)
+    }
+
+    fn query_sql_arrow_bounded(&self, sql: &str, max_rows: usize, max_bytes: usize)
+        -> Result<NativeArrowResult, String>
+    {
+        let conn = self.conn.lock().map_err(|_| "DuckDB lock poisoned".to_string())?;
+        let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+        let stream = stmt.stream_arrow([]).map_err(|e| e.to_string())?;
+        let schema = stream.get_schema();
+        if schema.fields().len() > 256 {
+            return Err("Native Arrow column budget exceeded".into());
+        }
+        let mut batches = Vec::new();
+        let mut row_count = 0usize;
+        let mut bytes = 0usize;
+        for batch in stream {
+            let batch = batch.map_err(|e| e.to_string())?;
+            if batch.schema().as_ref() != schema.as_ref() {
+                return Err("Native Arrow schema mismatch".into());
+            }
+            row_count = row_count.checked_add(batch.num_rows())
+                .ok_or_else(|| "Native Arrow row budget overflow".to_string())?;
+            bytes = bytes.checked_add(batch.get_array_memory_size())
+                .ok_or_else(|| "Native Arrow memory budget overflow".to_string())?;
+            if row_count > max_rows || bytes > max_bytes || batches.len() >= 4096 {
+                return Err("Native Arrow result budget exceeded".into());
+            }
+            batches.push(batch);
+        }
+        Ok(NativeArrowResult { schema, batches, row_count })
     }
 
     pub fn list_tables(&self) -> Result<Vec<TableSummary>, String> {
@@ -1384,5 +1428,46 @@ mod native_result_schema_tests {
         assert_eq!(empty.row_count, 0);
         assert_eq!(empty.columns, nulls.columns);
         assert_eq!(empty_types, types);
+    }
+}
+
+#[cfg(test)]
+mod native_complex_arrow_tests {
+    use super::*;
+    use duckdb::arrow::array::{Array, Int32Array, ListArray, StructArray, MapArray};
+
+    #[test]
+    fn native_nested_arrays_preserve_structure_and_nulls() {
+        let db = DuckDbStore::new_in_memory().unwrap();
+        let r = db.query_sql_arrow("SELECT [1,NULL,3] AS xs,
+          struct_pack(a := 7, b := NULL::VARCHAR) AS obj,
+          map(['key'], [42]) AS mapping").unwrap();
+        assert_eq!(r.row_count, 1);
+        assert_eq!(r.schema.fields().len(), 3);
+        let b = &r.batches[0];
+        let list = b.column(0).as_any().downcast_ref::<ListArray>().unwrap();
+        let values = list.value(0);
+        let ints = values.as_any().downcast_ref::<Int32Array>().unwrap();
+        assert_eq!(ints.len(), 3);
+        assert_eq!(ints.value(0), 1);
+        assert!(ints.is_null(1));
+        assert_eq!(ints.value(2), 3);
+        let obj = b.column(1).as_any().downcast_ref::<StructArray>().unwrap();
+        assert_eq!(obj.column(0).as_any().downcast_ref::<Int32Array>().unwrap().value(0), 7);
+        assert!(obj.column(1).is_null(0));
+        let map = b.column(2).as_any().downcast_ref::<MapArray>().unwrap();
+        assert_eq!(map.value(0).num_columns(), 2);
+        let vals = map.values().as_any().downcast_ref::<Int32Array>().unwrap();
+        assert_eq!(vals.value(0), 42);
+    }
+
+    #[test]
+    fn empty_nested_schema_and_budgets_are_preserved() {
+        let db = DuckDbStore::new_in_memory().unwrap();
+        let r = db.query_sql_arrow("SELECT [1,2] AS xs WHERE FALSE").unwrap();
+        assert_eq!(r.row_count, 0);
+        assert!(matches!(r.schema.field(0).data_type(), DataType::List(_)));
+        assert!(db.query_sql_arrow_bounded("SELECT i FROM range(3) t(i)", 2, usize::MAX).is_err());
+        assert!(db.query_sql_arrow_bounded("SELECT 'a'", 10, 0).is_err());
     }
 }
