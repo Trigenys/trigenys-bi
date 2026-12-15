@@ -108,3 +108,16 @@ fn groupby_currentgroup_aggregates_visible_rows(){
     let filtered=build_filter_context(&[NativeFilterInput{table_id:"Products".into(),column:"ID".into(),values:vec![json!(2)],..Default::default()}],&m);
     assert_eq!(m.evaluate_dax("SUMX(GROUPBY(Products,Products[ID],\"N\",SUMX(CURRENTGROUP(),Products[ID])),[N])",&filtered).unwrap().as_f64(),Some(2.0));
 }
+
+#[test]
+fn variadic_set_operations_and_cartesian_products(){
+    let m=fixture();let c=build_filter_context(&[],&m);
+    assert_eq!(m.evaluate_dax("COUNTROWS(UNION({1},{2},{2},{3}))",&c).unwrap().as_f64(),Some(4.0));
+    assert_eq!(m.evaluate_dax("COUNTROWS(INTERSECT({0.12345671},{0.12345672}))",&c).unwrap().as_f64(),Some(0.0));
+    assert_eq!(m.evaluate_dax("COUNTROWS(EXCEPT({1,1,2},{2}))",&c).unwrap().as_f64(),Some(2.0));
+    assert!(m.evaluate_dax("COUNTROWS(INTERSECT({1},{1},{1}))",&c).is_err());
+    let cart="CROSSJOIN(Products,Orders,DATATABLE(\"Extra\",INTEGER,{{4},{5}}))";
+    assert_eq!(m.evaluate_dax(&format!("COUNTROWS({cart})"),&c).unwrap().as_f64(),Some(12.0));
+    assert!(m.evaluate_dax("COUNTROWS(CROSSJOIN({1},{2}))",&c).is_err());
+    assert!(m.evaluate_dax("COUNTROWS(CROSSJOIN(SELECTCOLUMNS(GENERATESERIES(1,1001),\"A\",[Value]),SELECTCOLUMNS(GENERATESERIES(1,1001),\"B\",[Value])))",&c).is_err());
+}

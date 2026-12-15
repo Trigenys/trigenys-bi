@@ -146,78 +146,65 @@ pub(super) fn eval_table_expr<'a>(
                 return Ok((TableEval::Owned(synth), (0..n).collect(), base_ctx));
             }
         }
-        if matches!(upper.as_str(), "UNION" | "INTERSECT" | "EXCEPT") && args.len() >= 2 {
-            let (t1, i1, c1) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
-            let (t2, i2, _) = eval_table_expr(&args[1], model, ctx, row_stack, vars)?;
-            let t1 = t1.as_ref();
-            let t2 = t2.as_ref();
-            if t1.columns.len()!=t2.columns.len(){return Err(format!("{upper} requires equal table widths"));}
-            let row_key = |t: &DaxTableData, idx: usize| -> Vec<String> {
-                t.rows[idx].iter().map(|v| v.canonical_key()).collect()
-            };
-            let rows: Vec<Vec<DaxValue>> = match upper.as_str() {
-                "UNION" => i1
-                    .iter()
-                    .map(|&i| t1.rows[i].clone())
-                    .chain(i2.iter().map(|&i| t2.rows[i].clone()))
-                    .collect(),
-                "INTERSECT" => {
-                    let keys2: HashSet<Vec<String>> = i2.iter().map(|&i| row_key(t2, i)).collect();
-                    i1.iter()
-                        .filter(|&&i| keys2.contains(&row_key(t1, i)))
-                        .map(|&i| t1.rows[i].clone())
-                        .collect()
+        if matches!(upper.as_str(), "UNION" | "INTERSECT" | "EXCEPT") {
+            if args.len()<2 || (upper!="UNION"&&args.len()!=2){return Err(format!("{upper} invalid table arity"));}
+            let (first,indices,c1)=eval_table_expr(&args[0],model,ctx,row_stack,vars)?;
+            let first=first.as_ref();
+            let width=first.columns.len();
+            let mut rows=Vec::new();
+            if upper=="UNION"{
+                let mut lineage=(0..width).map(|i|column_lineage(model,first,i)).collect::<Vec<_>>();
+                let mut types=first.col_types.clone();
+                for &i in &indices{push_combined(&mut rows,&first.rows[i],std::iter::empty(),width)?;}
+                for arg in &args[1..]{
+                    let (next,ii,_)=eval_table_expr(arg,model,ctx,row_stack,vars)?;
+                    let next=next.as_ref();
+                    if next.columns.len()!=width{return Err("UNION requires equal table widths".into());}
+                    for i in 0..width{
+                        if lineage[i]!=column_lineage(model,next,i){lineage[i]=None;}
+                        if types[i]!=next.col_types[i]{types[i]=ColumnType::Text;}
+                    }
+                    for i in ii{push_combined(&mut rows,&next.rows[i],std::iter::empty(),width)?;}
                 }
-                _ => {
-                    // EXCEPT
-                    let keys2: HashSet<Vec<String>> = i2.iter().map(|&i| row_key(t2, i)).collect();
-                    i1.iter()
-                        .filter(|&&i| !keys2.contains(&row_key(t1, i)))
-                        .map(|&i| t1.rows[i].clone())
-                        .collect()
+                let columns=first.columns.iter().enumerate().map(|(i,c)|{
+                    lineage[i].as_ref().map(|(t,c)|qualified_col_name(t,c)).unwrap_or_else(||split_qualified_col(c).map_or_else(||c.clone(),|(_,c)|c.to_owned()))
+                }).collect::<Vec<_>>();
+                combinator_schema(&columns)?;
+                let n=rows.len();let mut result=synth_table("__union".into(),columns,rows);result.col_types=types;
+                return Ok((TableEval::Owned(result),(0..n).collect(),c1));
+            }
+            let (second,ii,_)=eval_table_expr(&args[1],model,ctx,row_stack,vars)?;
+            let second=second.as_ref();
+            if second.columns.len()!=width{return Err(format!("{upper} requires equal table widths"));}
+            let key=|row:&[DaxValue]|row.iter().map(exact_join_key).collect::<Result<Vec<_>,_>>();
+            let keys=ii.iter().map(|&i|key(&second.rows[i])).collect::<Result<HashSet<_>,_>>()?;
+            for i in indices{
+                if keys.contains(&key(&first.rows[i])?)==(upper=="INTERSECT"){
+                    push_combined(&mut rows,&first.rows[i],std::iter::empty(),width)?;
                 }
-            };
-            let n = rows.len();
-            // The result keeps the first table's columns, name and therefore lineage, so
-            // `T[c]` references and context transition keep working on it when nested.
-            let synth = DaxTableData { is_calculated: false, 
-                name: t1.name.clone(),
-                columns: t1.columns.clone(),
-                col_index: t1.col_index.clone(),
-                col_types: t1.col_types.clone(),
-                rows,
-                sort_by_columns: t1.sort_by_columns.clone(),
-            };
-            return Ok((TableEval::Owned(synth), (0..n).collect(), c1));
+            }
+            let n=rows.len();let result=DaxTableData{rows,name:first.name.clone(),columns:first.columns.clone(),col_index:first.col_index.clone(),col_types:first.col_types.clone(),sort_by_columns:first.sort_by_columns.clone(),is_calculated:false};
+            return Ok((TableEval::Owned(result),(0..n).collect(),c1));
         }
         if matches!(upper.as_str(), "GENERATE" | "GENERATEALL" | "NATURALINNERJOIN" | "NATURALLEFTOUTERJOIN") {
             return eval_table_combinator(&upper, args, model, ctx, row_stack, vars);
         }
-        if upper == "CROSSJOIN" && args.len() >= 2 {
-            let (t1, i1, c1) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
-            let (t2, i2, _) = eval_table_expr(&args[1], model, ctx, row_stack, vars)?;
-            let t1 = t1.as_ref();
-            let t2 = t2.as_ref();
-            // Columns keep their lineage as `Table[Column]` (already-qualified ones as-is).
-            let qualify = |t: &DaxTableData| -> Vec<String> {
-                t.columns
-                    .iter()
-                    .map(|c| if split_qualified_col(c).is_some() { c.clone() } else { qualified_col_name(&t.name, c) })
-                    .collect()
-            };
-            let mut columns = qualify(t1);
-            columns.extend(qualify(t2));
-            let mut rows = Vec::with_capacity(i1.len() * i2.len());
-            for &a in &i1 {
-                for &b in &i2 {
-                    let mut row = t1.rows[a].clone();
-                    row.extend(t2.rows[b].clone());
-                    rows.push(row);
-                }
+        if upper == "CROSSJOIN" {
+            if args.len()<2{return Err("CROSSJOIN requires two or more tables".into());}
+            let mut columns=Vec::new();let mut types=Vec::new();let mut rows=vec![Vec::new()];
+            for arg in args{
+                let (table,indices,_)=eval_table_expr(arg,model,ctx,row_stack,vars)?;
+                let table=table.as_ref();
+                columns.extend(combinator_columns(model,table));types.extend(table.col_types.iter().copied());
+                combinator_schema(&columns)?;
+                let count=rows.len().checked_mul(indices.len()).ok_or("CROSSJOIN row count overflow")?;
+                if count>COMBINATOR_MAX_ROWS||count.saturating_mul(columns.len())>COMBINATOR_MAX_CELLS{return Err("CROSSJOIN output budget exceeded".into());}
+                let mut next=Vec::with_capacity(count);
+                for l in &rows{for &i in &indices{push_combined(&mut next,l,table.rows[i].iter().cloned(),columns.len())?;}}
+                rows=next;
             }
-            let n = rows.len();
-            let synth = synth_table(format!("CROSSJOIN_{}_{}", t1.name, t2.name), columns, rows);
-            return Ok((TableEval::Owned(synth), (0..n).collect(), c1));
+            let n=rows.len();let mut result=synth_table("__crossjoin".into(),columns,rows);result.col_types=types;
+            return Ok((TableEval::Owned(result),(0..n).collect(),ctx.clone()));
         }
         if upper == "SUMMARIZE" && !args.is_empty() {
             return eval_summarize(args, model, ctx, row_stack, vars);
@@ -377,8 +364,7 @@ fn eval_groupby<'a>(args:&[Expr],model:&'a DaxModel,ctx:&FilterContext,row_stack
     let mut rows=Vec::with_capacity(groups.len());
     for (mut values,indices) in groups{
         if !extensions.is_empty(){
-            let mut subset=table.clone();
-            subset.rows=indices.iter().map(|&i|table.rows[i].clone()).collect();
+            let subset=DaxTableData{name:table.name.clone(),columns:table.columns.clone(),col_index:table.col_index.clone(),col_types:table.col_types.clone(),rows:indices.iter().map(|&i|table.rows[i].clone()).collect(),sort_by_columns:table.sort_by_columns.clone(),is_calculated:false};
             let mut local=vars.clone();local.insert("<currentgroup>".into(),VarValue::Table(std::sync::Arc::new(subset)));
             for (_,expr) in &extensions{values.push(evaluate_scoped(expr,model,ctx,row_stack,&local)?);}
         }
