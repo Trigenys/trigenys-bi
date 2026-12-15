@@ -829,6 +829,7 @@ fn compile_step(ctx: &mut CompileCtx<'_>, chain: &Chain, kind: &StepKind) -> Res
         | StepKind::Sort { .. }
         | StepKind::ReverseRows
         | StepKind::KeepRange { .. }
+        | StepKind::RemoveRange { .. }
         | StepKind::RemoveAlternateRows { .. }
         | StepKind::KeepDuplicates { .. }
         | StepKind::ReplaceErrors { .. }

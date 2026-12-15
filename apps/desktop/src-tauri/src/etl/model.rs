@@ -386,6 +386,10 @@ pub enum StepKind {
         offset: u64,
         count: u64,
     },
+    RemoveRange {
+        offset: u64,
+        count: u64,
+    },
     RemoveAlternateRows {
         offset: u64,
         remove: u64,
@@ -453,6 +457,7 @@ impl StepKind {
             StepKind::Transpose => "transpose",
             StepKind::ReverseRows => "reverseRows",
             StepKind::KeepRange { .. } => "keepRange",
+            StepKind::RemoveRange { .. } => "removeRange",
             StepKind::RemoveAlternateRows { .. } => "removeAlternateRows",
             StepKind::KeepDuplicates { .. } => "keepDuplicates",
             StepKind::ReplaceErrors { .. } => "replaceErrors",
@@ -501,6 +506,7 @@ impl StepKind {
             StepKind::Transpose => "Transposed Table",
             StepKind::ReverseRows => "Reversed Rows",
             StepKind::KeepRange { .. } => "Kept Range of Rows",
+            StepKind::RemoveRange { .. } => "Removed Range of Rows",
             StepKind::RemoveAlternateRows { .. } => "Removed Alternate Rows",
             StepKind::KeepDuplicates { .. } => "Kept Duplicates",
             StepKind::ReplaceErrors { .. } => "Replaced Errors",

@@ -500,6 +500,7 @@ pub fn m_step_expr(kind: &StepKind, prev: &str) -> Result<String, String> {
         StepKind::Transpose => format!("Table.Transpose({})", prev),
         StepKind::ReverseRows => format!("Table.ReverseRows({})", prev),
         StepKind::KeepRange { offset, count } => format!("Table.Range({},{},{})", prev, offset, count),
+        StepKind::RemoveRange { offset, count } => format!("Table.RemoveRows({},{},{})", prev, offset, count),
         StepKind::RemoveAlternateRows { offset, remove, keep } => {
             format!("Table.AlternateRows({},{},{},{})", prev, offset, remove, keep)
         }

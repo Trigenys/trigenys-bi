@@ -587,3 +587,35 @@ fn conditional_row_prefix_and_suffix_stop_at_the_first_false() {
     let q=query(src,vec![StepKind::SelectWhile{condition:Cond::cmp("v",CondOp::IsNotNull),from_end:true,remove:true}]);
     assert_rows(&run(&q),&[]);
 }
+
+#[test]
+fn remove_range_preserves_order_and_handles_boundaries() {
+    let source=text_source(&["v"],&[&[Some("1")],&[Some("2")],&[Some("3")],&[Some("4")]]);
+    for (offset,count,want) in [
+        (1,2,vec![json!(["1"]),json!(["4"])]),
+        (0,0,vec![json!(["1"]),json!(["2"]),json!(["3"]),json!(["4"])]),
+        (3,100,vec![json!(["1"]),json!(["2"]),json!(["3"])]),
+        (100,1,vec![json!(["1"]),json!(["2"]),json!(["3"]),json!(["4"])]),
+        (0,u64::MAX,vec![]),
+    ] {
+        assert_rows(&run(&query(source.clone(),vec![StepKind::RemoveRange{offset,count}])) ,&want);
+    }
+    round_trips(&query(source.clone(),vec![StepKind::RemoveRange{offset:1,count:2}]));
+    let m=r#"let Source = #table({"v"}, {{"1"},{"2"},{"3"}}), Out = Table.RemoveRows(Source, 1) in Out"#;
+    let parsed=query_from_m("T",m).unwrap().query;
+    assert!(matches!(parsed.steps[0].kind,StepKind::RemoveRange{offset:1,count:1}));
+    assert_rows(&run(&parsed),&[json!(["1"]),json!(["3"])]);
+    let m=r#"let Source = #table({"v"}, {{"1"},{"2"},{"3"}}), Out = Table.Range(Source, 1) in Out"#;
+    let parsed=query_from_m("T",m).unwrap().query;
+    assert_rows(&run(&parsed),&[json!(["2"]),json!(["3"])]);
+}
+
+#[test]
+fn imported_split_width_and_alternate_cycle_are_bounded(){
+    let m=r#"let Source = #table({"v"}, {{"a,b"}}), Out = Table.SplitColumn(Source, "v", Splitter.SplitTextByDelimiter(",", QuoteStyle.None), 9000000000000) in Out"#;
+    let parsed=query_from_m("T",m).unwrap().query;
+    assert!(matches!(parsed.steps[0].kind,StepKind::OpaqueM{..}));
+    let q=query(text_source(&["v"],&[&[Some("1")]]),vec![StepKind::RemoveAlternateRows{offset:0,remove:u64::MAX,keep:1}]);
+    let db=DuckDbStore::new_in_memory().unwrap();
+    assert!(preview(&db,&q,None).res.failed_step.is_some());
+}
