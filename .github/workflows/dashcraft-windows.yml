@@ -1,0 +1,79 @@
+name: DashCraft Windows sidecar qualification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - integrations/dashcraft/package-windows.py
+      - integrations/dashcraft/inspect.mjs
+      - integrations/dashcraft/smoke.mjs
+      - .github/workflows/dashcraft-windows.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dashcraft-windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qualify-x64:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Jxck-S/dashcraft
+          ref: 31343b2f366d665f43a0658191df960ab87eee75
+          path: .upstream/dashcraft
+          persist-credentials: false
+      - name: Verify source and install pinned upstream toolchain
+        shell: pwsh
+        working-directory: .upstream/dashcraft
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne '31343b2f366d665f43a0658191df960ab87eee75') { throw 'Unexpected revision' }
+          rustup toolchain install 1.99.1 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .upstream/dashcraft -> target
+          shared-key: dashcraft-31343b2-windows-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build upstream CLI only (same static CRT as upstream)
+        working-directory: .upstream/dashcraft
+        env:
+          RUSTFLAGS: "-C target-feature=+crt-static"
+        run: cargo build --release --locked -p dashcraft-cli --target x86_64-pc-windows-msvc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Stage executable and upstream license notices
+        env:
+          PYTHONUTF8: '1'
+        shell: pwsh
+        run: python integrations/dashcraft/package-windows.py .upstream/dashcraft "$env:RUNNER_TEMP/dashcraft-candidate"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Inspect known synthetic PBIP with staged binary
+        shell: pwsh
+        run: |
+          $bin = Join-Path $env:RUNNER_TEMP 'dashcraft-candidate/resources/dashcraft/dashcraft.exe'
+          & $bin --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = node integrations/dashcraft/smoke.mjs $bin .upstream/dashcraft/reference/examples/acme-outfitters/AcmeOutfitters.pbip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $report = $result | ConvertFrom-Json
+          if ($report.tables -ne 11 -or $report.measures -ne 33 -or $report.reports -ne 3 -or $report.warnings -ne 0) { throw 'Unexpected synthetic model totals' }
+          $result | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/dashcraft-candidate/evidence/smoke.json"
+          $hash = (Get-FileHash -LiteralPath $bin -Algorithm SHA256).Hash.ToLowerInvariant()
+          $manifest = Get-Content "$env:RUNNER_TEMP/dashcraft-candidate/evidence/manifest.json" -Raw | ConvertFrom-Json
+          if (($manifest.files | Where-Object path -eq 'dashcraft.exe').sha256 -ne $hash) { throw 'Staged binary hash mismatch' }
+          Write-Host "Windows DashCraft synthetic inspection PASS; SHA256=$hash"
+      - name: Upload qualification evidence only (no executable)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashcraft-windows-evidence
+          path: ${{ runner.temp }}/dashcraft-candidate/evidence/
+          if-no-files-found: error
+          retention-days: 7
