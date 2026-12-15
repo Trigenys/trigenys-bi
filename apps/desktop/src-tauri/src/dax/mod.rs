@@ -222,6 +222,9 @@ impl DaxModel {
             if let Some(duckdb_name) = &t.duckdb_table {
                 let dkey = duckdb_name.to_lowercase();
                 if let Some((version, mut data)) = freshly_loaded.remove(&dkey) {
+                    // Row context, lineage and RELATED resolve semantic names.
+                    // Keep the physical DuckDB identifier in duckdb_table_names.
+                    data.name = t.name.clone();
                     data.sort_by_columns = sort_by;
                     new_key_cache.insert(key.clone(), Self::build_key_cache(&data));
                     new_versions.insert(key.clone(), version);
@@ -231,6 +234,7 @@ impl DaxModel {
                 if let (Some(mut old_data), Some(&old_version)) =
                     (self.tables.remove(&key), self.duckdb_table_versions.get(&key))
                 {
+                    old_data.name = t.name.clone();
                     old_data.sort_by_columns = sort_by;
                     // old_data is byte-for-byte the same as last sync (version
                     // unchanged), so its previously computed key cache is
@@ -275,6 +279,13 @@ impl DaxModel {
         self.calculated_errors.extend(table_errors);
         let column_errors = crate::dax::calculated::materialize_calculated_columns(self, &calc_column_inputs);
         self.calculated_errors.extend(column_errors);
+        // Existing columns can be overwritten by calculated-column sync;
+        // invalidate their cached filter/relationship keys.
+        for key in calc_column_inputs.keys() {
+            if let Some(table) = self.tables.get(key) {
+                self.key_cache.insert(key.clone(), Self::build_key_cache(table));
+            }
+        }
         self.relationship_from_is_one = self.compute_relationship_cardinality_sides();
         self.sync_udfs(payload.functions);
     }

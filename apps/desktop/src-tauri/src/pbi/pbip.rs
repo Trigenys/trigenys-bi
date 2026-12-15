@@ -395,6 +395,32 @@ fn parse_pbir_pages(pages_dir: &Path, warnings: &mut Vec<String>) -> Vec<PbiPage
             }
         }
 
+        // The first arrow implementation is limited to non-overlapping
+        // decorations: the existing chart renderer does not preserve general
+        // PBIR stacking. Use the same geometry clamps as the import mapper.
+        let overlaps = |a: &PbiVisualMeta, b: &PbiVisualMeta| {
+            let size = |v: &PbiVisualMeta| {
+                let (min_w, min_h) = match v.visual_type.as_str() {
+                    "rectangle" | "arrow" => (1.0_f64, 1.0_f64),
+                    "action-button" => (40.0, 32.0),
+                    _ => (120.0, 70.0),
+                };
+                (v.w.round().max(min_w), v.h.round().max(min_h))
+            };
+            let (aw, ah) = size(a);
+            let (bw, bh) = size(b);
+            let (ax, ay, bx, by) = (a.x.round(), a.y.round(), b.x.round(), b.y.round());
+            ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah
+        };
+        let rejected: std::collections::BTreeSet<_> = visuals.iter().enumerate()
+            .filter(|(i, v)| v.visual_type == "arrow" && visuals.iter().enumerate()
+                .any(|(j, other)| i != &j && overlaps(v, other)))
+            .map(|(i, _)| i).collect();
+        if !rejected.is_empty() {
+            *omitted.entry("shape").or_default() += rejected.len();
+            visuals = visuals.into_iter().enumerate()
+                .filter_map(|(i,v)| (!rejected.contains(&i)).then_some(v)).collect();
+        }
         for (kind, count) in omitted {
             warnings.push(format!("PBIR: page {id}: {count} omitted visual record(s) ({kind}); not imported."));
         }
@@ -411,6 +437,78 @@ fn parse_pbir_pages(pages_dir: &Path, warnings: &mut Vec<String>) -> Vec<PbiPage
     pages
 }
 
+/// Narrow import contract: an opaque, solid, axis-aligned rectangle on the
+/// background layer. Unsupported styles remain explicit omissions.
+pub(crate) fn valid_rectangle_geometry(x: f64, y: f64, w: f64, h: f64) -> bool {
+    [x,y,w,h].iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 100_000.0 && v.fract() == 0.0)
+        && w > 0.0 && h > 0.0
+}
+pub(crate) fn valid_rectangle_color(color: &str) -> bool {
+    color.len() == 7 && color.starts_with('#') && color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+}
+fn background_rectangle_fill(vj: &JsonValue, visual: &JsonValue) -> Option<String> {
+    let objects = visual.get("objects")?.as_object()?;
+    if objects.len() != 3 || !["shape","fill","outline"].iter().all(|k| objects.contains_key(*k))
+        || visual.get("query").is_some() || vj.get("filterConfig").is_some()
+        || vj.get("parentGroupName").is_some() { return None; }
+    let literal = |path: &str| visual.pointer(path).and_then(JsonValue::as_str);
+    if literal("/objects/shape/0/properties/tileShape/expr/Literal/Value") != Some("'rectangle'")
+        || literal("/objects/fill/0/properties/show/expr/Literal/Value") != Some("true")
+        || literal("/objects/fill/0/properties/transparency/expr/Literal/Value") != Some("0D")
+        || literal("/objects/outline/0/properties/show/expr/Literal/Value") != Some("false") {
+        return None;
+    }
+    for (key, count) in [("shape",1),("fill",3),("outline",1)] {
+        let arr = objects.get(key)?.as_array()?;
+        if arr.len() != 1 || arr[0].get("selector").is_some()
+            || arr[0].get("properties")?.as_object()?.len() != count { return None; }
+    }
+    let containers = visual.get("visualContainerObjects")?.as_object()?;
+    if containers.len() != 3 { return None; }
+    for key in ["title","background","border"] {
+        let arr = containers.get(key)?.as_array()?;
+        if arr.len() != 1 || arr[0].get("selector").is_some()
+            || arr[0].pointer("/properties/show/expr/Literal/Value")?.as_str()? != "false" { return None; }
+    }
+    let pos = vj.get("position")?;
+    if pos.get("z")?.as_f64()? != 0.0 || pos.get("rotation").is_some()
+        || !valid_rectangle_geometry(pos.get("x")?.as_f64()?, pos.get("y")?.as_f64()?,
+            pos.get("width")?.as_f64()?, pos.get("height")?.as_f64()?) { return None; }
+    let fill = extract_pbir_solid_color_literal(visual.pointer("/objects/fill/0/properties/fillColor")?)?;
+    valid_rectangle_color(&fill).then_some(fill)
+}
+
+// The Acme basicShape contract: opaque right-arrow, 1px solid stroke,
+// fixed source layer 12000. Other arrow styles/positions remain omissions.
+fn plain_arrow_colors(vj: &JsonValue, visual: &JsonValue) -> Option<(String, String)> {
+    let objects = visual.get("objects")?.as_object()?;
+    if objects.len() != 3 || visual.get("query").is_some()
+        || vj.get("filterConfig").is_some() || vj.get("parentGroupName").is_some() { return None; }
+    for (key, count) in [("general",1),("fill",2),("line",2)] {
+        let arr = objects.get(key)?.as_array()?;
+        if arr.len() != 1 || arr[0].get("selector").is_some()
+            || arr[0].get("properties")?.as_object()?.len() != count { return None; }
+    }
+    let literal = |path: &str| visual.pointer(path).and_then(JsonValue::as_str);
+    if literal("/objects/general/0/properties/shapeType/expr/Literal/Value") != Some("'arrow'")
+        || literal("/objects/fill/0/properties/show/expr/Literal/Value") != Some("true")
+        || literal("/objects/line/0/properties/weight/expr/Literal/Value") != Some("1D") { return None; }
+    let containers = visual.get("visualContainerObjects")?.as_object()?;
+    if containers.len() != 3 { return None; }
+    for key in ["title","background","border"] {
+        let arr = containers.get(key)?.as_array()?;
+        if arr.len() != 1 || arr[0].get("selector").is_some()
+            || arr[0].pointer("/properties/show/expr/Literal/Value")?.as_str()? != "false" { return None; }
+    }
+    let pos = vj.get("position")?;
+    if pos.get("z")?.as_f64()? != 12000.0 || pos.get("rotation").is_some()
+        || !valid_rectangle_geometry(pos.get("x")?.as_f64()?, pos.get("y")?.as_f64()?,
+            pos.get("width")?.as_f64()?, pos.get("height")?.as_f64()?) { return None; }
+    let fill = extract_pbir_solid_color_literal(visual.pointer("/objects/fill/0/properties/fillColor")?)?;
+    let line = extract_pbir_solid_color_literal(visual.pointer("/objects/line/0/properties/lineColor")?)?;
+    (valid_rectangle_color(&fill) && valid_rectangle_color(&line)).then_some((fill,line))
+}
+
 fn parse_pbir_visual_json(vj: &JsonValue, page_id: &str, v_idx: usize) -> Option<PbiVisualMeta> {
     let visual_obj = vj.get("visual")?;
     let orig_type = visual_obj
@@ -420,14 +518,16 @@ fn parse_pbir_visual_json(vj: &JsonValue, page_id: &str, v_idx: usize) -> Option
         .to_string();
 
     let orig_lower = orig_type.to_lowercase();
-    if matches!(
-        orig_lower.as_str(),
-        "shape" | "image" | "basicshape"
-    ) {
+    let rectangle_fill = if orig_lower == "shape" {
+        Some(background_rectangle_fill(vj, visual_obj)?)
+    } else if orig_lower == "image" {
         return None;
-    }
+    } else { None };
+    let arrow_colors = if orig_lower == "basicshape" { Some(plain_arrow_colors(vj, visual_obj)?) } else { None };
 
-    let mut mapped_type = map_pbi_visual_type(&orig_type).to_string();
+    let mut mapped_type = if rectangle_fill.is_some() { "rectangle".to_string() }
+        else if arrow_colors.is_some() { "arrow".to_string() }
+        else { map_pbi_visual_type(&orig_type).to_string() };
 
     let pos = vj.get("position");
     let x = pos.and_then(|p| p.get("x")).and_then(|v| v.as_f64()).unwrap_or(20.0);
@@ -613,8 +713,8 @@ fn parse_pbir_visual_json(vj: &JsonValue, page_id: &str, v_idx: usize) -> Option
         slicer_relative_unit: slicer_self_filter.relative_unit,
         slicer_relative_include_today: slicer_self_filter.relative_include_today,
         slicer_show_search,
-        background_color: extract_pbir_container_color(visual_obj, vj, "background"),
-        border_color: extract_pbir_container_color(visual_obj, vj, "border"),
+        border_color: if rectangle_fill.is_some() { None } else if let Some((_,line)) = &arrow_colors { Some(line.clone()) } else { extract_pbir_container_color(visual_obj, vj, "border") },
+        background_color: rectangle_fill.or_else(|| arrow_colors.map(|(fill,_)| fill)).or_else(|| extract_pbir_container_color(visual_obj, vj, "background")),
         matrix_row_subtotals_enabled: matrix_subtotals.row_subtotals_enabled,
         matrix_column_subtotals_enabled: matrix_subtotals.column_subtotals_enabled,
         matrix_row_subtotals_per_level: matrix_subtotals.row_per_level,
@@ -1457,6 +1557,37 @@ mod tests {
             "PBIR: page page1: 1 omitted visual record(s) (other); not imported.".to_string(),
             "PBIR: page page1: 2 omitted visual record(s) (shape); not imported.".to_string(),
         ]);
+    }
+
+    #[test]
+    fn pbir_solid_background_rectangle_is_preserved_without_data_fields() {
+        let v = serde_json::json!({
+            "name":"header","position":{"x":0,"y":0,"width":1280,"height":64,"z":0},
+            "visual":{"visualType":"shape",
+                "objects":{
+                    "shape":[{"properties":{"tileShape":{"expr":{"Literal":{"Value":"'rectangle'"}}}}}],
+                    "fill":[{"properties":{"show":{"expr":{"Literal":{"Value":"true"}}},"fillColor":{"solid":{"color":{"expr":{"Literal":{"Value":"'#1F3A2E'"}}}}},"transparency":{"expr":{"Literal":{"Value":"0D"}}}}}],
+                    "outline":[{"properties":{"show":{"expr":{"Literal":{"Value":"false"}}}}}]
+                },
+                "visualContainerObjects":{
+                    "title":[{"properties":{"show":{"expr":{"Literal":{"Value":"false"}}}}}],
+                    "background":[{"properties":{"show":{"expr":{"Literal":{"Value":"false"}}}}}],
+                    "border":[{"properties":{"show":{"expr":{"Literal":{"Value":"false"}}}}}]
+                }
+            }
+        });
+        let result = parse_pbir_visual_json(&v, "p", 0).unwrap();
+        assert_eq!(result.id, "header");
+        assert_eq!(result.visual_type, "rectangle");
+        assert_eq!((result.x,result.y,result.w,result.h),(0.0,0.0,1280.0,64.0));
+        assert_eq!(result.background_color.as_deref(), Some("#1F3A2E"));
+        assert!(result.value_fields.is_empty() && result.table_hint.is_none() && result.border_color.is_none());
+        let mut bad = v.clone();
+        bad["position"]["z"] = serde_json::json!(1000);
+        assert!(parse_pbir_visual_json(&bad,"p",0).is_none());
+        bad = v.clone();
+        bad["visual"]["objects"]["fill"][0]["properties"]["transparency"]["expr"]["Literal"]["Value"] = serde_json::json!("50D");
+        assert!(parse_pbir_visual_json(&bad,"p",0).is_none());
     }
 
     #[test]

@@ -88,7 +88,7 @@ interface VisualCardProps {
   isTooltipPreview?: boolean;
 }
 
-export const VisualCard: React.FC<VisualCardProps> = React.memo(({ visual, isSelected, isMultiSelected, onSelect, onSnapGuidesChange, isMobile, extraFilters, extraDrillFilters, isTooltipPreview }) => {
+const DataVisualCard: React.FC<VisualCardProps> = React.memo(({ visual, isSelected, isMultiSelected, onSelect, onSnapGuidesChange, isMobile, extraFilters, extraDrillFilters, isTooltipPreview }) => {
   const cardRef = useRef<HTMLDivElement>(null);
   const didDragMoveRef = useRef(false);
   const storeFilters = useBiStore(s => s.filters);
@@ -1110,4 +1110,38 @@ export const VisualCard: React.FC<VisualCardProps> = React.memo(({ visual, isSel
       )}
     </div>
   );
+});
+
+/** Dedicated background decoration path: never initializes data/chart hooks. */
+export const VisualCard: React.FC<VisualCardProps> = React.memo((props) => {
+  const { visual, isSelected, isMobile, isTooltipPreview, onSelect } = props;
+  const arrow = visual.type === 'arrow';
+  if (visual.type !== 'rectangle' && !arrow) return <DataVisualCard {...props} />;
+  if (visual.formatConfig.hidden) return null;
+  const color = visual.formatConfig.backgroundColor || '';
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return null;
+  const stroke = visual.formatConfig.borderColor || '';
+  if (arrow && !/^#[0-9a-f]{6}$/i.test(stroke)) return null;
+  return <div
+    data-visual-id={visual.id}
+    data-testid={arrow ? 'decorative-arrow' : 'background-rectangle'}
+    aria-hidden={isTooltipPreview || undefined}
+    onClick={isTooltipPreview ? undefined : (event) => {
+      event.stopPropagation();
+      onSelect(visual.id, event.shiftKey || event.ctrlKey || event.metaKey);
+    }}
+    style={{
+      position: isMobile ? 'relative' : 'absolute',
+      left: isMobile ? undefined : visual.x,
+      top: isMobile ? undefined : visual.y,
+      width: isMobile ? '100%' : visual.w,
+      height: isMobile ? 'auto' : visual.h,
+      aspectRatio: isMobile ? `${visual.w}/${visual.h}` : undefined,
+      zIndex: arrow ? 12 : 0,
+      backgroundColor: arrow ? undefined : color,
+      outline: isSelected ? '2px solid #eab308' : undefined,
+    }}
+  >{arrow && <svg viewBox="0 0 200 24" preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true">
+    <path d="M1 7 H185 V1 L199 12 L185 23 V17 H1 Z" fill={color} stroke={stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+  </svg>}</div>;
 });

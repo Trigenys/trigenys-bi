@@ -201,3 +201,47 @@ describe('VisualCard: busca de dados nativa — tabela (query_table_native, pagi
     expect(req2.filters).toEqual([{ tableId: 'fVendas', column: 'Regiao', operator: 'equals', values: ['Norte'] }]);
   });
 });
+
+
+describe('imported background rectangle', () => {
+  it('uses the exact geometry and fill without requesting chart data', () => {
+    vi.clearAllMocks();
+    const visual: Visual = {
+      id:'header', type:'rectangle', title:'Header', x:0,y:0,w:1280,h:64,zIndex:0,
+      dataConfig:{tableId:''}, formatConfig:{showTitle:false,backgroundColor:'#1F3A2E'},
+    };
+    const onSelect = vi.fn();
+    render(<VisualCard visual={visual} isSelected={false} onSelect={onSelect} />);
+    const rectangle = screen.getByTestId('background-rectangle');
+    expect(rectangle.style.width).toBe('1280px');
+    expect(rectangle.style.height).toBe('64px');
+    expect(rectangle.style.zIndex).toBe('0');
+    expect(rectangle.style.backgroundColor).toBe('rgb(31, 58, 46)');
+    expect(rectangle.textContent).toBe('');
+    fireEvent.click(rectangle);
+    expect(onSelect).toHaveBeenCalledWith('header',false);
+    expect(queryVisualNative).not.toHaveBeenCalled();
+    expect(queryTableNative).not.toHaveBeenCalled();
+    expect(queryScatterNative).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('imported non-overlapping arrow', () => {
+  it('renders a decoration without mounting any analytical query', () => {
+    vi.clearAllMocks();
+    const visual: Visual = {
+      id:'arrow',type:'arrow',title:'Arrow',x:24,y:392,w:200,h:24,zIndex:12,
+      dataConfig:{tableId:''},formatConfig:{showTitle:false,backgroundColor:'#D9C9A3',borderColor:'#2F6B4F'},
+    };
+    render(<VisualCard visual={visual} isSelected={false} onSelect={vi.fn()} />);
+    const node=screen.getByTestId('decorative-arrow');
+    expect(node.style.width).toBe('200px');
+    expect(node.style.height).toBe('24px');
+    expect(node.querySelector('path')?.getAttribute('fill')).toBe('#D9C9A3');
+    expect(node.querySelector('path')?.getAttribute('stroke')).toBe('#2F6B4F');
+    expect(queryVisualNative).not.toHaveBeenCalled();
+    expect(queryTableNative).not.toHaveBeenCalled();
+    expect(queryScatterNative).not.toHaveBeenCalled();
+  });
+});

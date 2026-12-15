@@ -221,3 +221,38 @@ fn bench_sync_1_million_rows() {
         elapsed, rss_before, rss_after
     );
 }
+
+
+#[test]
+fn physical_duckdb_name_does_not_replace_semantic_row_context() {
+    use crate::dax::{DaxMeasureInput,DaxRelationshipInput,FilterContext};
+    let conn=open_mem();
+    conn.execute_batch("CREATE TABLE physical_orders AS SELECT * FROM (VALUES (1, 10.0, 'Completed', 2), (2, 20.0, 'Pending', 1)) AS t(Id, Amount, Status, ProductId); CREATE TABLE physical_products AS SELECT * FROM (VALUES (1, 3.0),(2, 5.0)) AS t(Id, Cost)").unwrap();
+    let mut loaded=std::collections::HashMap::new();
+    let mut tables=Vec::new();
+    for (logical,physical) in [("Orders","physical_orders"),("Products","physical_products")] {
+        let data=load_table_from_duckdb(&conn,physical,&[]).unwrap();
+        let mut input=DaxTableInput{name:logical.into(),columns:data.columns.clone(),duckdb_table:Some(physical.into()),..Default::default()};
+        if logical=="Orders"{input.calculated_columns.insert("Line Cost".into(),"RELATED(Products[Cost])".into());}
+        tables.push(input);
+        loaded.insert(physical.into(),(1u64,data));
+    }
+    let payload=DaxModelSyncPayload{tables,relationships:vec![DaxRelationshipInput{from_table:"Orders".into(),from_column:"ProductId".into(),to_table:"Products".into(),to_column:"Id".into(),cross_filter_direction:"single".into(),is_active:true,cardinality:"N:1".into()}],measures:vec![DaxMeasureInput{name:"Sales".into(),table_name:"Orders".into(),formula:"SUM(Orders[Amount])".into(),format_string:None}],functions:vec![]};
+    let mut model=DaxModel::new();
+    model.sync_from_payload_with_duckdb(payload.clone(),loaded);
+    for cached in [false,true] {
+        if cached{model.sync_from_payload_with_duckdb(payload.clone(),Default::default());}
+        assert_eq!(model.get_table("Orders").unwrap().name,"Orders");
+        assert_eq!(model.duckdb_table_name("Orders"),Some("physical_orders"));
+        let ctx=FilterContext::default();
+        for (expr,expected) in [
+            ("SUMX(Orders, Orders[Amount])",30.0),
+            ("AVERAGEX(VALUES(Orders[Id]), CALCULATE([Sales]))",15.0),
+            ("CALCULATE([Sales], KEEPFILTERS(Orders[Status] = \"Completed\"))",10.0),
+            ("SUM(Orders[Line Cost])",8.0)
+        ] {
+            let actual=model.evaluate_dax(expr,&ctx).unwrap().as_f64().unwrap();
+            assert_eq!(actual,expected,"{expr}, cached={cached}");
+        }
+    }
+}
