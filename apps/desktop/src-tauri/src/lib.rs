@@ -174,6 +174,16 @@ fn get_table_preview_typed(state:State<'_,AppState>,table_name:String,limit:Opti
     state.db.preview_table_typed(&table_name,limit.unwrap_or(500))
 }
 
+/// Full local base table export; no renderer row payload and no raw SQL.
+#[tauri::command]
+fn export_native_table(
+    state: State<'_, AppState>, table_name: String, format: export::NativeTableExportFormat, path: String,
+) -> Result<usize, String> {
+    let roles = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
+    engine::sql_route::require_raw_preview(!roles.active_roles.is_empty())?;
+    export::export_native_table(&state.db, &table_name, format, &PathBuf::from(path))
+}
+
 #[tauri::command]
 fn parse_dashcraft_inspection(raw: String) -> Result<pbi::dashcraft::DashcraftInspection, String> {
     pbi::dashcraft::parse_inspection(&raw)
@@ -758,6 +768,7 @@ pub fn run() {
             list_duckdb_tables,
             get_table_preview,
             get_table_preview_typed,
+            export_native_table,
             parse_dashcraft_inspection,
             list_pbip_reports,
             inspect_power_bi_project,

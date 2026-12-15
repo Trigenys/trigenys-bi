@@ -70,7 +70,7 @@ USO:\n  \
   {BIN_NAME}                                   abre a GUI (tela de boas-vindas)\n  \
   {BIN_NAME} <projeto.pbip|.pbix|.insight>      abre o projeto na GUI (2a instância: traz a janela já aberta para frente)\n  \
   {BIN_NAME} refresh <projeto.pbip>             recarrega as fontes e reaplica o Power Query, sem abrir janela\n  \
-  {BIN_NAME} export <projeto> --table T --format csv|xlsx|parquet -o arquivo\n  \
+  {BIN_NAME} export <projeto> --table T --format csv|xlsx|parquet|json -o arquivo\n  \
   {BIN_NAME} query <projeto> --dax \"EVALUATE …\" [--format csv|json]\n  \
   {BIN_NAME} --version, -V                     mostra a versão e sai\n  \
   {BIN_NAME} --help, -h                         mostra esta ajuda e sai\n\n\
