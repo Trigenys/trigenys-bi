@@ -59,12 +59,12 @@ fn to_batch(schema:SchemaRef,rows:&[Vec<ColumnValues>])->Result<RecordBatch,Stri
                 Arc::new(TimestampMicrosecondArray::from(rows.iter().map(|r|match &r[i]{
                     Null=>Ok(None),DateTime2(d)=>datetime2_epoch(d,false).map(Some),
                     SmallDateTime(d)=>small_datetime_epoch(d).map(Some),_=>Err("Native timestamp mismatch".into())
-                }).collect::<Result<Vec<_>,String>>()?))
+                }).collect::<Result<Vec<_>,std::string::String>>()?))
             },
             DataType::Timestamp(TimeUnit::Nanosecond,None)=>{
                 Arc::new(TimestampNanosecondArray::from(rows.iter().map(|r|match &r[i]{
                     Null=>Ok(None),DateTime2(d)=>datetime2_epoch(d,true).map(Some),_=>Err("Native timestamp mismatch".into())
-                }).collect::<Result<Vec<_>,String>>()?))
+                }).collect::<Result<Vec<_>,std::string::String>>()?))
             },
             DataType::Date32=>{
                 Arc::new(Date32Array::from(rows.iter().map(|r|match &r[i]{
