@@ -1,0 +1,74 @@
+name: SQL native upstream result corpus
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - integrations/sql/sqllogictest-bridge.rs
+      - apps/desktop/src-tauri/examples/sql_corpus_bridge.rs
+      - apps/desktop/src-tauri/src/engine/duckdb_store.rs
+      - .github/workflows/sql-native-upstream.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sql-native-upstream-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qualify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: risinglightdb/sqllogictest-rs
+          ref: ebab8dae6d6655e86a4793c70246df6fbaa80ecb
+          path: .upstream/sqllogictest
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb
+          ref: 8d78114e90a53823803660bf821f6073ac87da8c
+          path: .upstream/duckdb
+          persist-credentials: false
+          sparse-checkout: |
+            test/sql/setops
+            test/sql/window
+            test/sql/pivot
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify pinned repositories and stage existing runner adapter
+        run: |
+          set -euo pipefail
+          test "$(git -C .upstream/sqllogictest rev-parse HEAD)" = ebab8dae6d6655e86a4793c70246df6fbaa80ecb
+          test "$(git -C .upstream/duckdb rev-parse HEAD)" = 8d78114e90a53823803660bf821f6073ac87da8c
+          mkdir -p .upstream/sqllogictest/sqllogictest/tests
+          cp integrations/sql/sqllogictest-bridge.rs .upstream/sqllogictest/sqllogictest/tests/trigenys_bridge.rs
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          shared-key: linux
+          save-if: false
+      - name: Install existing Tauri prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Build actual application adapter
+        working-directory: apps/desktop/src-tauri
+        run: cargo build --locked --example sql_corpus_bridge
+      - name: Run existing upstream SQLLogicTest runner on native app adapter
+        working-directory: .upstream/sqllogictest
+        env:
+          TRIGENYS_SQL_BRIDGE: ${{ github.workspace }}/apps/desktop/src-tauri/target/debug/examples/sql_corpus_bridge
+          TRIGENYS_DUCKDB_FIXTURES: ${{ github.workspace }}/.upstream/duckdb
+        run: |
+          set -o pipefail
+          cargo test --locked -p sqllogictest --test trigenys_bridge -- --nocapture 2>&1 | tee "$RUNNER_TEMP/sql-native-upstream.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sql-native-upstream-evidence
+          path: ${{ runner.temp }}/sql-native-upstream.log
+          if-no-files-found: warn
+          retention-days: 7
