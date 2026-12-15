@@ -66,3 +66,31 @@ fn calculate_membership_preserves_tuple_correlation_and_keepfilters() {
     assert_eq!(m.evaluate_dax("CALCULATE(COUNTROWS(Pairs), (Pairs[A],Pairs[B]) IN {(1,\"x\"),(2,\"y\")}, (Pairs[B],Pairs[A]) IN {(\"x\",1),(\"x\",2)})",&c).unwrap().as_f64(),Some(1.0));
     assert!(m.evaluate_dax("CALCULATE(COUNTROWS(Pairs), (Pairs[A],Pairs[B]) IN {1})",&c).is_err());
 }
+
+#[test]
+fn generate_and_generateall_correlated_rows() {
+    let m=fixture();let c=build_filter_context(&[],&m);
+    let inner="GENERATE(Products, FILTER(Orders, Orders[ID] = Products[ID]))";
+    let outer="GENERATEALL(Products, FILTER(Orders, Orders[ID] = Products[ID]))";
+    for (expr,want) in [(inner,2.0),(outer,3.0)] {
+        let src=format!("VAR T = {expr} RETURN COUNTROWS(T)");
+        assert_eq!(m.evaluate_dax(&src,&c).unwrap().as_f64(),Some(want),"{src}");
+    }
+    assert_eq!(m.evaluate_dax(&format!("SUMX({outer}, Orders[ID])"),&c).unwrap().as_f64(),Some(4.0));
+    assert!(m.evaluate_dax("COUNTROWS(GENERATE({1},{2}))",&c).is_err());
+}
+#[test]
+fn natural_joins_preserve_duplicates_and_unmatched_rows() {
+    let m=fixture();let c=build_filter_context(&[],&m);
+    let l="DATATABLE(\"K\", INTEGER, \"L\", STRING, {{1,\"a\"},{2,\"b\"}})";
+    let r="DATATABLE(\"K\", INTEGER, \"R\", INTEGER, {{1,10},{1,20}})";
+    for (f,want) in [("NATURALINNERJOIN",2.0),("NATURALLEFTOUTERJOIN",3.0)] {
+        let src=format!("VAR T = {f}({l},{r}) RETURN COUNTROWS(T)");
+        assert_eq!(m.evaluate_dax(&src,&c).unwrap().as_f64(),Some(want),"{src}");
+        assert_eq!(m.evaluate_dax(&format!("SUMX({f}({l},{r}),[R])"),&c).unwrap().as_f64(),Some(30.0));
+    }
+    assert!(m.evaluate_dax("COUNTROWS(NATURALINNERJOIN(Products, Orders))",&c).is_err());
+    assert!(m.evaluate_dax("COUNTROWS(NATURALINNERJOIN({1},{\"1\"}))",&c).is_err());
+    assert!(m.evaluate_dax("COUNTROWS(NATURALINNERJOIN({1}, DATATABLE(\"Other\",INTEGER,{{1}})))",&c).is_err());
+    assert_eq!(m.evaluate_dax("COUNTROWS(NATURALINNERJOIN({0.12345671},{0.12345672}))",&c).unwrap().as_f64(),Some(0.0));
+}

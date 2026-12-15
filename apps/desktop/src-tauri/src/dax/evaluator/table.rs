@@ -182,6 +182,9 @@ pub(super) fn eval_table_expr<'a>(
             };
             return Ok((TableEval::Owned(synth), (0..n).collect(), c1));
         }
+        if matches!(upper.as_str(), "GENERATE" | "GENERATEALL" | "NATURALINNERJOIN" | "NATURALLEFTOUTERJOIN") {
+            return eval_table_combinator(&upper, args, model, ctx, row_stack, vars);
+        }
         if upper == "CROSSJOIN" && args.len() >= 2 {
             let (t1, i1, c1) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
             let (t2, i2, _) = eval_table_expr(&args[1], model, ctx, row_stack, vars)?;
@@ -279,6 +282,138 @@ pub(super) fn eval_table_expr<'a>(
         }
     }
     eval_base_table_expr(expr, model, ctx, row_stack, vars)
+}
+
+// Adapt the pinned DashCraft GENERATE and hash-indexed natural join
+// contracts to native rows. Keep original values, lineage and RLS visibility.
+const COMBINATOR_MAX_ROWS: usize = 1_000_000;
+const COMBINATOR_MAX_CELLS: usize = 8_000_000;
+
+fn combinator_columns(model: &DaxModel, table: &DaxTableData) -> Vec<String> {
+    table.columns.iter().enumerate().map(|(i, name)| {
+        column_lineage(model, table, i).map(|(t,c)|qualified_col_name(&t,&c)).unwrap_or_else(||name.clone())
+    }).collect()
+}
+fn combinator_schema(columns: &[String]) -> Result<(), String> {
+    let mut names = HashSet::new();
+    if columns.is_empty() || columns.len() > 256 || columns.iter().any(|c| !names.insert(c.to_lowercase())) {
+        return Err("Table combinator requires unique columns and a bounded nonempty schema".into());
+    }
+    Ok(())
+}
+fn push_combined(rows: &mut Vec<Vec<DaxValue>>, left: &[DaxValue], right: impl IntoIterator<Item=DaxValue>, width: usize) -> Result<(), String> {
+    if rows.len() >= COMBINATOR_MAX_ROWS || (rows.len()+1).saturating_mul(width) > COMBINATOR_MAX_CELLS {
+        return Err("DAX table combinator output exceeds row/cell limit".into());
+    }
+    let mut row = left.to_vec();
+    row.extend(right);
+    if row.len()!=width {return Err("Table combinator row width differs from schema".into());}
+    rows.push(row);
+    Ok(())
+}
+
+// Natural joins use strict typed equality, not the legacy rounded numeric
+// filter key: integers, decimals, currency, dates and text stay distinct.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum JoinKey { Blank, Bool(bool), Int(i64), Decimal(u64), Currency(i64), Date(u64), Text(String) }
+fn exact_join_key(value: &DaxValue) -> Result<JoinKey, String> {
+    let bits = |n: f64| if n.is_finite() { Ok(if n==0.0 {0} else {n.to_bits()}) } else {Err("Non-finite natural join key".to_string())};
+    Ok(match value {
+        DaxValue::Blank => JoinKey::Blank, DaxValue::Boolean(b) => JoinKey::Bool(*b),
+        DaxValue::Integer(n) => JoinKey::Int(*n), DaxValue::Decimal(n) => JoinKey::Decimal(bits(*n)?),
+        DaxValue::Currency(n) => JoinKey::Currency(*n), DaxValue::DateTime(n) => JoinKey::Date(bits(*n)?),
+        DaxValue::Text(s) => JoinKey::Text(s.to_lowercase()),
+    })
+}
+fn eval_table_combinator<'a>(
+    name: &str, args: &[Expr], model: &'a DaxModel, ctx: &FilterContext,
+    row_stack: &[RowContext<'_>], vars: &VarScope,
+) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
+    if args.len()!=2 { return Err(format!("{name} requires exactly two table arguments")); }
+    let (left, li, _) = eval_table_expr(&args[0],model,ctx,row_stack,vars)?;
+    let left = left.as_ref();
+    let mut columns = combinator_columns(model,left);
+    let mut types = left.col_types.clone();
+    let mut rows = Vec::new();
+    if matches!(name,"GENERATE"|"GENERATEALL") {
+        let mut right_schema: Option<(Vec<String>,Vec<ColumnType>)> = None;
+        for &idx in &li {
+            let mut stack = row_stack.to_vec();
+            stack.push(RowContext {table:left,row_idx:idx});
+            let (right, ri, _) = eval_table_expr(&args[1],model,ctx,&stack,vars)?;
+            let right = right.as_ref();
+            let schema = (combinator_columns(model,right),right.col_types.clone());
+            if let Some(previous)=&right_schema {
+                if previous != &schema { return Err(format!("{name} right schema varies by row")); }
+            } else {
+                columns.extend(schema.0.iter().cloned());
+                types.extend(schema.1.iter().copied());
+                combinator_schema(&columns)?;
+                right_schema=Some(schema);
+            }
+            if ri.is_empty() && name=="GENERATEALL" {
+                push_combined(&mut rows,&left.rows[idx],std::iter::repeat_n(DaxValue::Blank,right.columns.len()),columns.len())?;
+            }
+            for j in ri {
+                push_combined(&mut rows,&left.rows[idx],right.rows[j].iter().cloned(),columns.len())?;
+            }
+        }
+        if right_schema.is_none() {
+            let (right,_,_)=eval_table_expr(&args[1],model,ctx,row_stack,vars)?;
+            columns.extend(combinator_columns(model,right.as_ref()));
+            types.extend(right.as_ref().col_types.iter().copied());
+        }
+    } else {
+        let (right,ri,_)=eval_table_expr(&args[1],model,ctx,row_stack,vars)?;
+        let right=right.as_ref();
+        let bare = |n: &str| split_qualified_col(n).map(|(_,c)|c.to_lowercase()).unwrap_or_else(||n.to_lowercase());
+        let mut keys=Vec::new();
+        for (i,c) in left.columns.iter().enumerate() {
+            let matches:Vec<usize>=right.columns.iter().enumerate().filter_map(|(j,d)|(bare(c)==bare(d)).then_some(j)).collect();
+            if matches.len()>1 {return Err("Ambiguous natural join key".into());}
+            if let Some(&j)=matches.first() {
+                let ll=column_lineage(model,left,i).map(|(t,c)|(t.to_lowercase(),c.to_lowercase()));
+                let rl=column_lineage(model,right,j).map(|(t,c)|(t.to_lowercase(),c.to_lowercase()));
+                if ll!=rl || keys.iter().any(|&(_,r)|r==j) {return Err("Incompatible or ambiguous natural join lineage".into());}
+                // Synthetic projections may advertise Text metadata regardless of
+                // actual cells. Validate nonblank value kinds using native values.
+                let mut kinds=HashSet::new();
+                for v in li.iter().map(|&n|&left.rows[n][i]).chain(ri.iter().map(|&n|&right.rows[n][j])) {
+                    if !v.is_blank() {kinds.insert(std::mem::discriminant(v));}
+                }
+                if kinds.len()>1 {return Err("Natural join keys require identical value types".into());}
+                keys.push((i,j));
+            }
+        }
+        if keys.is_empty(){return Err("Natural join requires common column names".into());}
+        let keep:Vec<usize>=(0..right.columns.len()).filter(|j|!keys.iter().any(|&(_,r)|r==*j)).collect();
+        let rc=combinator_columns(model,right);
+        for &j in &keep {columns.push(rc[j].clone());types.push(right.col_types[j]);}
+        combinator_schema(&columns)?;
+        if ri.len().saturating_mul(keys.len())>COMBINATOR_MAX_CELLS {return Err("Natural join index exceeds cell limit".into());}
+        let mut index:HashMap<Vec<JoinKey>,Vec<usize>>=HashMap::new();
+        for j in ri {
+            let key=keys.iter().map(|&(_,r)|exact_join_key(&right.rows[j][r])).collect::<Result<Vec<_>,_>>()?;
+            index.entry(key).or_default().push(j);
+        }
+        for i in li {
+            let key=keys.iter().map(|&(l,_)|exact_join_key(&left.rows[i][l])).collect::<Result<Vec<_>,_>>()?;
+            if let Some(matches)=index.get(&key) {
+                for &j in matches {
+                    push_combined(&mut rows,&left.rows[i],keep.iter().map(|&k|right.rows[j][k].clone()),columns.len())?;
+                }
+            } else if name=="NATURALLEFTOUTERJOIN" {
+                push_combined(&mut rows,&left.rows[i],std::iter::repeat_n(DaxValue::Blank,keep.len()),columns.len())?;
+            }
+        }
+    }
+    combinator_schema(&columns)?;
+    let mut synthetic_name=format!("__{name}_result");
+    while model.get_table(&synthetic_name).is_some(){synthetic_name.push('_');}
+    let mut result=synth_table(synthetic_name,columns,rows);
+    result.col_types=types;
+    let n=result.rows.len();
+    Ok((TableEval::Owned(result),(0..n).collect(),ctx.clone()))
 }
 
 /// Builds an in-memory (synthetic) table, indexing column names case-insensitively.
