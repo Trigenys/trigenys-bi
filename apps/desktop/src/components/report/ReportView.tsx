@@ -26,9 +26,19 @@ import { ErrorBoundary } from '../shared/ErrorBoundary';
 import { useTranslation } from '../../i18n';
 import { getEffectiveCanvasSize } from '../../lib/canvasPresets';
 import { visiblePagesForPresentation } from './tooltipPage';
+import { useUiPrefs } from '../../store/useUiPrefs';
+import { firstReportLabels, firstChartTable } from '../../lib/firstReport';
 
 export const ReportView: React.FC = () => {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const copy = firstReportLabels[language];
+  const mode = useUiPrefs(s => s.workspaceMode);
+  const setPaneHidden = useUiPrefs(s => s.setPaneHidden);
+  const tables = useBiStore(s => s.tables);
+  const addVisual = useBiStore(s => s.addVisual);
+  const setDataSourceModalOpen = useBiStore(s => s.setDataSourceModalOpen);
+  const chartTable = firstChartTable(tables);
+  const showFields = () => { setPaneHidden('visualizations', false); setPaneHidden('fields', false); };
   const {
     pages,
     activePageId,
@@ -513,10 +523,23 @@ export const ReportView: React.FC = () => {
                   )}
 
                   {(!activePage?.visuals || activePage?.visuals.length === 0) && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 pointer-events-none">
-                      <p className="text-sm font-semibold">{t.report.emptyPageTitle}</p>
-                      <p className="text-xs mt-1">{t.report.emptyPageSubtitle}</p>
-                    </div>
+                    mode === 'essential' && !isPresentationMode ? (
+                      <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <section aria-label={copy.title} className="pointer-events-auto bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 p-6 max-w-sm space-y-3" onMouseDown={e => e.stopPropagation()}>
+                          <h2 className="text-base font-bold">{copy.title}</h2>
+                          <p className="text-xs text-slate-500">{tables.length ? copy.ready : copy.noData}</p>
+                          <button type="button" onClick={() => setDataSourceModalOpen(true)} className="block w-full text-left rounded-lg px-3 py-2 bg-indigo-600 text-white font-medium text-xs">{copy.data}</button>
+                          <button type="button" disabled={!tables.length} onClick={showFields} className="block w-full text-left rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs disabled:opacity-40">{copy.choose}</button>
+                          {chartTable && <button type="button" onClick={() => { addVisual('column', chartTable); showFields(); }} className="block w-full text-left rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs">{copy.create}</button>}
+                          <p className="text-xs text-slate-500">{copy.save} · Ctrl+S</p>
+                        </section>
+                      </div>
+                    ) : (
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 pointer-events-none">
+                        <p className="text-sm font-semibold">{t.report.emptyPageTitle}</p>
+                        <p className="text-xs mt-1">{t.report.emptyPageSubtitle}</p>
+                      </div>
+                    )
                   )}
                 </div>
               </div>

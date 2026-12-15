@@ -1,0 +1,5 @@
+# Guided first report
+
+Reuse the original WelcomeScreen, project creation, native DataSourceModal, ReportView, addVisual and existing field/visual panes. Welcome exposes language and currency selectors before project creation and localized primary actions; a guided new report opens the existing data import dialog. Blank project remains available. Discard confirmation is applied to new, sample, previous session and .insight replacement. Existing preference defaults are preserved; users can select FR/XAF before entering workspace.
+
+Essentiel empty report offers import, fields/visuals pane opening and one-click column chart only if an existing visible table has suitable text and numeric/currency fields. Existing chart configuration and history are reused; no fake fields, sample data or new engine inserted automatically. Save via existing Ctrl+S. Other modes and presentation preserve original empty state. All four locales have guided labels. Some inherited labels/errors remain. CI and actual visual qualification pending. This increment does not yet include DashCraft runtime sidecar or full semantic migration. Refs #3 #5.
