@@ -498,10 +498,7 @@ pub(super) fn eval_base_table_expr<'a>(
             if args.is_empty() {
                 return Err("CALCULATETABLE requer ao menos 1 argumento".to_string());
             }
-            let mut next_ctx = apply_context_transition(model, ctx, row_stack);
-            for filter_expr in &args[1..] {
-                apply_calculate_modifier(filter_expr, model, ctx, &mut next_ctx, row_stack, vars)?;
-            }
+            let next_ctx = calculate_context_for_args(&args[1..], model, ctx, row_stack, vars)?;
             eval_table_expr(&args[0], model, &next_ctx, &[], vars)
         }
         // ALL/VALUES/DISTINCT over a single column are materialized in `eval_table_expr`;
