@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "VetroBI",
+  "productName": "Trigenys BI",
   "version": "0.13.0",
-  "identifier": "dev.vetrobi.app",
+  "identifier": "com.trigenys.bi",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "VetroBI",
+        "title": "Trigenys BI",
         "width": 1440,
         "height": 900,
         "minWidth": 1024,
@@ -35,58 +35,10 @@
       "icons/icon.ico",
       "icons/icon.png"
     ],
-    "fileAssociations": [
-      {
-        "ext": ["insight"],
-        "name": "Projeto VetroBI",
-        "description": "Projeto VetroBI",
-        "role": "Editor",
-        "mimeType": "application/x-vetrobi-insight"
-      },
-      {
-        "ext": ["pbip"],
-        "name": "Projeto Power BI",
-        "description": "Projeto Power BI (.pbip)",
-        "role": "Editor",
-        "mimeType": "application/x-vetrobi-pbip"
-      },
-      {
-        "ext": ["pbix"],
-        "name": "Relatório Power BI",
-        "description": "Relatório Power BI (.pbix)",
-        "role": "Editor",
-        "mimeType": "application/x-vetrobi-pbix"
-      }
-    ],
-    "linux": {
-      "deb": {
-        "conflicts": ["prismbi"],
-        "replaces": ["prismbi"],
-        "provides": ["prismbi"],
-        "desktopTemplate": "../packaging/linux/dev.vetrobi.app.desktop.hbs",
-        "files": {
-          "/usr/share/mime/packages/dev.vetrobi.app.xml": "../packaging/linux/dev.vetrobi.app-mime.xml"
-        }
-      },
-      "rpm": {
-        "conflicts": ["prismbi"],
-        "obsoletes": ["prismbi"],
-        "provides": ["prismbi"],
-        "desktopTemplate": "../packaging/linux/dev.vetrobi.app.desktop.hbs",
-        "files": {
-          "/usr/share/mime/packages/dev.vetrobi.app.xml": "../packaging/linux/dev.vetrobi.app-mime.xml"
-        }
-      },
-      "appimage": {
-        "files": {
-          "/usr/share/mime/packages/dev.vetrobi.app.xml": "../packaging/linux/dev.vetrobi.app-mime.xml"
-        }
-      }
-    },
     "windows": {
       "wix": {
-        "language": "pt-BR",
-        "upgradeCode": "6f4d6c9a-9e3b-4b7a-9c2d-2a9f0b7c5d6e"
+        "language": "en-US",
+        "upgradeCode": "d00c7dce-0608-4ed7-9e09-6132241b815f"
       },
       "webviewInstallMode": {
         "type": "embedBootstrapper",

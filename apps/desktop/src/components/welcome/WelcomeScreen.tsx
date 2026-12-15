@@ -7,7 +7,6 @@ import {
   Sparkles,
   Sun,
   Moon,
-  Download,
   Trash2,
   Play,
   ArrowRight,
@@ -31,8 +30,6 @@ export const WelcomeScreen: React.FC = () => {
     removeRecentProject,
     isDarkMode,
     toggleThemeMode,
-    setUpdateModalOpen,
-    availableUpdate,
   } = useBiStore(
     useShallow(s => ({
       newProject: s.newProject,
@@ -44,8 +41,6 @@ export const WelcomeScreen: React.FC = () => {
       removeRecentProject: s.removeRecentProject,
       isDarkMode: s.isDarkMode,
       toggleThemeMode: s.toggleThemeMode,
-      setUpdateModalOpen: s.setUpdateModalOpen,
-      availableUpdate: s.availableUpdate,
     }))
   );
 
@@ -133,11 +128,11 @@ export const WelcomeScreen: React.FC = () => {
       {/* Top Bar */}
       <header className="w-full px-8 py-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/70 backdrop-blur-xs">
         <div className="flex items-center gap-3">
-          <img src="/icon.png" alt="VetroBI" className="w-9 h-9 rounded-lg shadow-sm" />
+          <img src="/trigenys-bi.svg" alt="Trigenys BI" className="w-9 h-9 rounded-lg shadow-sm" />
           <div>
             <div className="flex items-center gap-2">
               <span className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white">
-                VetroBI
+                Trigenys BI
               </span>
               <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-mono font-bold">
                 v{APP_VERSION}
@@ -150,22 +145,7 @@ export const WelcomeScreen: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setUpdateModalOpen(true)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
-              availableUpdate?.updateAvailable
-                ? 'bg-emerald-500 text-slate-950 border-emerald-400 hover:bg-emerald-400 font-bold animate-pulse'
-                : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-            }`}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>
-              {availableUpdate?.updateAvailable
-                ? `Atualização v${availableUpdate.latestVersion}`
-                : 'Verificar Atualizações'}
-            </span>
-          </button>
+
 
           <button
             type="button"
@@ -183,7 +163,7 @@ export const WelcomeScreen: React.FC = () => {
         <div className="max-w-4xl w-full space-y-8">
           <div className="text-center space-y-2">
             <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Bem-vindo ao VetroBI
+              Bem-vindo ao Trigenys BI
             </h1>
             <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 max-w-xl mx-auto">
               Escolha começar um modelo em branco ou abrir um projeto Power BI (<code className="font-mono">.pbip</code> /{' '}
