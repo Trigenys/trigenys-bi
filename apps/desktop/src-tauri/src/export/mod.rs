@@ -455,3 +455,6 @@ mod tests {
         assert!(export_report_pdf(&[], &path, PdfPageSize::A4Landscape).is_err());
     }
 }
+
+mod native_table;
+pub use native_table::{export_native_table,NativeTableExportFormat};

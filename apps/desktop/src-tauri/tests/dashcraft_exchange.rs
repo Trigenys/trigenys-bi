@@ -333,22 +333,26 @@ fn acme_full_native_model_parity() {
     println!("ACME RLS rows: {}/44",visible_checks-visible_failures.len());
     failures.extend(visible_failures);
     // Calculated-table membership must match identities, not just row count.
-    let never=model.get_table("Products Never Sold").expect("calculated product table");
-    let col=never.get_col_idx("Product ID").expect("Product ID");
-    let actual_ids:std::collections::BTreeSet<_>=never.rows.iter()
-        .map(|r|r[col].as_display_string()).collect();
-    let expected_ids:std::collections::BTreeSet<_>=oracle["calculatedTables"]["Products Never Sold"]["productIds"]
-        .as_array().unwrap().iter().map(|x|x.as_str().unwrap().to_string()).collect();
-    if actual_ids!=expected_ids { failures.push(format!("calculated-table/product IDs: {actual_ids:?} != {expected_ids:?}")); }
-    let dates=model.get_table("Date").expect("calculated calendar");
-    let col=dates.get_col_idx("Date").expect("Date column");
-    let actual_dates:Vec<_>=dates.rows.iter().filter_map(|r|r[col].as_date_serial()).collect();
-    let expected_min=vetrobi_lib::dax::functions::parse_iso_to_serial(oracle["calculatedTables"]["Date"]["from"].as_str().unwrap()).unwrap();
-    let expected_max=vetrobi_lib::dax::functions::parse_iso_to_serial(oracle["calculatedTables"]["Date"]["to"].as_str().unwrap()).unwrap();
-    if actual_dates.len()!=731 || actual_dates.iter().copied().fold(f64::INFINITY,f64::min)!=expected_min
-        || actual_dates.iter().copied().fold(f64::NEG_INFINITY,f64::max)!=expected_max {
-        failures.push("calculated-table/calendar bounds".into());
-    }
+    if let Some(never)=model.get_table("Products Never Sold") {
+        if let Some(col)=never.get_col_idx("Product ID") {
+            let actual_ids:std::collections::BTreeSet<_>=never.rows.iter()
+                .map(|r|r[col].as_display_string()).collect();
+            let expected_ids:std::collections::BTreeSet<_>=oracle["calculatedTables"]["Products Never Sold"]["productIds"]
+                .as_array().unwrap().iter().map(|x|x.as_str().unwrap().to_string()).collect();
+            if actual_ids!=expected_ids { failures.push(format!("calculated-table/product IDs: {actual_ids:?} != {expected_ids:?}")); }
+        } else { failures.push("calculated-table/Product ID missing".into()); }
+    } else { failures.push("calculated-table/Products Never Sold missing".into()); }
+    if let Some(dates)=model.get_table("Date") {
+        if let Some(col)=dates.get_col_idx("Date") {
+            let actual_dates:Vec<_>=dates.rows.iter().filter_map(|r|r[col].as_date_serial()).collect();
+            let expected_min=vetrobi_lib::dax::functions::parse_iso_to_serial(oracle["calculatedTables"]["Date"]["from"].as_str().unwrap()).unwrap();
+            let expected_max=vetrobi_lib::dax::functions::parse_iso_to_serial(oracle["calculatedTables"]["Date"]["to"].as_str().unwrap()).unwrap();
+            if actual_dates.len()!=731 || actual_dates.iter().copied().fold(f64::INFINITY,f64::min)!=expected_min
+                || actual_dates.iter().copied().fold(f64::NEG_INFINITY,f64::max)!=expected_max {
+                failures.push("calculated-table/calendar bounds".into());
+            }
+        } else { failures.push("calculated-table/Date column missing".into()); }
+    } else { failures.push("calculated-table/Date missing".into()); }
     assert_eq!(total,156);
     println!("ACME full semantic model: {passed}/{total}; failures={failures:?}");
     assert!(failures.is_empty(),"Full semantic parity failures: {failures:?}");
