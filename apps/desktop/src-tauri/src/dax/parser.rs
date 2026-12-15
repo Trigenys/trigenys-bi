@@ -253,6 +253,26 @@ impl Parser {
         Ok(())
     }
 
+    // Internal syntax node for brace-delimited constant rows. It is
+    // consumed only by DATATABLE, not evaluated as an ordinary function.
+    fn parse_constant_rows(&mut self,depth:usize)->Result<Expr,String>{
+        if depth>1{return Err("DATATABLE rows cannot be nested further".into());}
+        if !matches!(self.advance(),TokenKind::LBrace){return Err("Expected DATATABLE braces".into());}
+        let mut items=Vec::new();
+        if !matches!(self.peek(),TokenKind::RBrace){
+            loop {
+                let item=if matches!(self.peek(),TokenKind::LBrace){self.parse_constant_rows(depth+1)?}
+                    else if matches!(self.peek(),TokenKind::Comma|TokenKind::Semicolon|TokenKind::RBrace){Expr::Blank}
+                    else{self.parse_expr()?};
+                items.push(item);
+                if items.len()>1_000_000{return Err("DATATABLE literal exceeds item limit".into());}
+                if matches!(self.peek(),TokenKind::Comma|TokenKind::Semicolon){self.advance();}else{break;}
+            }
+        }
+        if !matches!(self.advance(),TokenKind::RBrace){return Err("Expected closing DATATABLE brace".into());}
+        Ok(Expr::Call{name:"__DATATABLE_LITERAL".into(),args:items})
+    }
+
     fn parse_primary(&mut self) -> Result<Expr, String> {
         match self.advance() {
             TokenKind::Number(n) => Ok(Expr::Number(n)),
@@ -282,6 +302,8 @@ impl Parser {
                             // Omitted positional argument, e.g. RANKX(t, e, , ASC)
                             if matches!(self.peek(), TokenKind::Comma | TokenKind::Semicolon | TokenKind::RParen) {
                                 args.push(Expr::Blank);
+                            } else if id.eq_ignore_ascii_case("DATATABLE")&&matches!(self.peek(),TokenKind::LBrace) {
+                                args.push(self.parse_constant_rows(0)?);
                             } else {
                                 args.push(self.parse_expr()?);
                             }

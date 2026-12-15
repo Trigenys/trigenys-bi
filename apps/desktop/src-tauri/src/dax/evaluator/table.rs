@@ -53,6 +53,11 @@ pub(super) fn eval_table_expr<'a>(
     }
     if let Expr::Call { name, args } = expr {
         let upper = name.to_uppercase();
+        if upper=="DATATABLE"{
+            let table=eval_datatable(args)?;
+            let n=table.rows.len();
+            return Ok((TableEval::Owned(table),(0..n).collect(),ctx.clone()));
+        }
         if matches!(upper.as_str(), "VALUES" | "DISTINCT" | "ALL" | "ALLSELECTED") {
             if args.len() >= 2 && args.iter().all(|a| matches!(a, Expr::TableColRef { .. })) {
                 return eval_multicol_table_fn(&upper, args, model, ctx);
@@ -1057,4 +1062,107 @@ fn eval_summarizecolumns<'a>(
 
     let n = groups.rows.len();
     Ok((TableEval::Owned(groups), (0..n).collect(), eval_ctx))
+}
+
+// DATATABLE has no dependency on the current model or filter context.
+// Reuse the native typed values; no CSV/text-search interpretation.
+fn eval_datatable(args:&[Expr])->Result<DaxTableData,String>{
+    fn literal(expr:&Expr)->Result<DaxValue,String>{
+        match expr{
+            Expr::Blank=>Ok(DaxValue::Blank),
+            Expr::Number(n) if n.is_finite()=>Ok(DaxValue::number_smart(*n)),
+            Expr::Text(s)=>Ok(DaxValue::Text(s.clone())),
+            Expr::Boolean(b)=>Ok(DaxValue::Boolean(*b)),
+            Expr::Unary{op,expr}=>{
+                let Expr::Number(n)=expr.as_ref() else{return Err("DATATABLE unary operand must be numeric literal".into());};
+                let n=match op{UnaryOp::Neg=>-*n,UnaryOp::Pos=>*n,_=>return Err("Unsupported DATATABLE unary operator".into())};
+                if !n.is_finite(){return Err("Invalid DATATABLE number".into());}
+                Ok(DaxValue::number_smart(n))
+            }
+            Expr::Call{name,args} if name.eq_ignore_ascii_case("BLANK")&&args.is_empty()=>Ok(DaxValue::Blank),
+            Expr::Call{name,args} if name.eq_ignore_ascii_case("DATE")&&args.len()==3=>{
+                let mut values=Vec::new();
+                for a in args{
+                    let Expr::Number(n)=a else{return Err("DATATABLE DATE requires literal arguments".into());};
+                    if !n.is_finite()||n.fract()!=0.0||*n<0.0||*n>9999.0{return Err("Invalid DATATABLE DATE literal".into());}
+                    values.push(*n as i32);
+                }
+                let(y,m,d)=(values[0],values[1],values[2]);
+                let y=if y<100{y+1900}else{y};
+                if !(1..=12).contains(&m)||!(1..=31).contains(&d){return Err("Invalid DATATABLE date".into());}
+                let serial=functions::civil_to_serial(y,m as u32,d as u32);
+                if functions::serial_to_civil(serial)!=(y,m as u32,d as u32){return Err("Invalid DATATABLE calendar date".into());}
+                Ok(DaxValue::DateTime(serial))
+            }
+            _=>Err("DATATABLE values must be supported constants, not model expressions".into())
+        }
+    }
+    fn coerce(value:DaxValue,kind:ColumnType)->Result<DaxValue,String>{
+        if value.is_blank(){return Ok(value);}
+        let converted=match (kind,value){
+            (ColumnType::Text,DaxValue::Text(s))=>DaxValue::Text(s),
+            (ColumnType::Boolean,DaxValue::Boolean(b))=>DaxValue::Boolean(b),
+            (ColumnType::Integer,DaxValue::Integer(n))=>DaxValue::Integer(n),
+            (ColumnType::Decimal,DaxValue::Integer(n))=>DaxValue::Decimal(n as f64),
+            (ColumnType::Decimal,DaxValue::Decimal(n)) if n.is_finite()=>DaxValue::Decimal(n),
+            (ColumnType::Currency,v @ (DaxValue::Integer(_)|DaxValue::Decimal(_)))=>{
+                let scaled=v.as_f64().unwrap()*10_000.0;
+                // The inherited literal lexer stores f64. Refuse values
+                // beyond the exact integer envelope rather than round them.
+                if !scaled.is_finite()||scaled.abs()>9_007_199_254_740_991.0||(scaled-scaled.round()).abs()>1e-5{
+                    return Err("DATATABLE currency outside exact four-decimal range".into());
+                }
+                DaxValue::Currency(scaled.round() as i64)
+            }
+            (ColumnType::Date,DaxValue::DateTime(n))=>DaxValue::DateTime(n),
+            (ColumnType::Date,DaxValue::Text(s))=>DaxValue::DateTime(functions::parse_iso_to_serial(&s).ok_or("Invalid DATATABLE date literal")?),
+            _=>return Err("DATATABLE constant does not match declared column type".into()),
+        };
+        Ok(converted)
+    }
+    let Some((data,defs))=args.split_last() else{return Err("DATATABLE requires definitions and rows".into());};
+    if defs.is_empty()||defs.len()%2!=0||defs.len()>512{return Err("Invalid DATATABLE column definitions".into());}
+    let mut columns=Vec::new();let mut types=Vec::new();let mut col_index=HashMap::new();
+    for pair in defs.chunks_exact(2){
+        let(Expr::Text(name),Expr::Ident(kind))=(&pair[0],&pair[1]) else{return Err("DATATABLE requires literal column names and type keywords".into());};
+        if name.is_empty()||name.len()>512||col_index.insert(name.to_lowercase(),columns.len()).is_some(){return Err("Invalid or duplicate DATATABLE column".into());}
+        let kind=match kind.to_ascii_uppercase().as_str(){
+            "INTEGER"|"INT64"=>ColumnType::Integer,"DOUBLE"=>ColumnType::Decimal,"STRING"=>ColumnType::Text,
+            "BOOLEAN"=>ColumnType::Boolean,"CURRENCY"|"DECIMAL"=>ColumnType::Currency,"DATETIME"=>ColumnType::Date,
+            _=>return Err("Unsupported DATATABLE type".into()),
+        };
+        columns.push(name.clone());types.push(kind);
+    }
+    let Expr::Call{name,args:rows}=data else{return Err("DATATABLE requires brace-delimited rows".into());};
+    if name!="__DATATABLE_LITERAL"||rows.len()>1_000_000||rows.len().saturating_mul(columns.len())>8_000_000{return Err("Invalid DATATABLE rows or budget exceeded".into());}
+    let mut out=Vec::with_capacity(rows.len());
+    for row in rows{
+        let Expr::Call{name,args:cells}=row else{return Err("DATATABLE requires a brace-delimited row".into());};
+        if name!="__DATATABLE_LITERAL"||cells.len()!=columns.len(){return Err("DATATABLE row width differs from schema".into());}
+        out.push(cells.iter().zip(&types).map(|(e,t)|coerce(literal(e)?,*t)).collect::<Result<Vec<_>,String>>()?);
+    }
+    Ok(DaxTableData{name:"__datatable".into(),columns,col_index,col_types:types,rows:out,sort_by_columns:HashMap::new(),is_calculated:false})
+}
+
+#[cfg(test)]
+mod datatable_regression{
+    use super::*;
+    #[test]
+    fn typed_datatable_materializes_values_without_model_access(){
+        let model=DaxModel::new();
+        let expression=r#"DATATABLE("Id", INTEGER, "Label", STRING, "Enabled", BOOLEAN, "Price", CURRENCY, "Day", DATETIME, {{1,"a,b",TRUE,12.3456,DATE(2025,6,9)},{-2,BLANK(),FALSE,-1.25,BLANK()}})"#;
+        let table=super::super::evaluate_table_ast("Typed",&parse_dax(expression).unwrap(),&model,&FilterContext::default()).unwrap();
+        assert_eq!(table.col_types,vec![ColumnType::Integer,ColumnType::Text,ColumnType::Boolean,ColumnType::Currency,ColumnType::Date]);
+        assert_eq!(table.rows[0],vec![DaxValue::Integer(1),DaxValue::Text("a,b".into()),DaxValue::Boolean(true),DaxValue::Currency(123456),DaxValue::DateTime(functions::civil_to_serial(2025,6,9))]);
+        assert_eq!(table.rows[1][1],DaxValue::Blank);
+        assert_eq!(table.rows[1][3],DaxValue::Currency(-12500));
+    }
+    #[test]
+    fn rejects_bad_width_duplicate_names_and_nonconstant_expressions(){
+        let model=DaxModel::new();
+        for src in [r#"DATATABLE("A",INTEGER,{{1,2}})"#,r#"DATATABLE("A",INTEGER,"a",INTEGER,{{1,2}})"#,r#"DATATABLE("A",INTEGER,{{[Measure]}})"#,r#"DATATABLE("A",INTEGER,{{1.5}})"#]{
+            let expr=parse_dax(src).unwrap();
+            assert!(super::super::evaluate_table_ast("Bad",&expr,&model,&FilterContext::default()).is_err(),"{src}");
+        }
+    }
 }

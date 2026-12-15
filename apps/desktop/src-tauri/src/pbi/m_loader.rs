@@ -21,7 +21,7 @@ pub struct RefreshTableRequest {
     pub pbip_root: Option<String>,
 }
 
-/// Materializes `.pbip` model tables into DuckDB by interpreting Power Query M and DAX `DATATABLE` partitions.
+/// Materializes physical `.pbip` M partitions into DuckDB. Calculated DAX tables are evaluated by the semantic engine.
 ///
 /// The declared M program is authoritative. Never fall back to raw source
 /// data if the transformation fails. Failed dependencies are not eligible
@@ -58,13 +58,10 @@ pub fn materialize_pbip_tables(
             continue;
         }
 
-        // 1. Calculated DATATABLE(...) partition (e.g. dEstrutura): DAX, not M.
-        if part.source_type.eq_ignore_ascii_case("calculated") || expr.to_uppercase().contains("DATATABLE") {
-            match parse_and_load_datatable(table, expr, db) {
-                Ok(Some(payload)) => loaded.push(payload),
-                Ok(None) => {unavailable.insert(table.name.to_lowercase());}
-                Err(e) => {unavailable.insert(table.name.to_lowercase());warnings.push(format!("Tabela calculada '{}': {}", table.name, e));}
-            }
+        // DAX, including DATATABLE, belongs exclusively to the semantic
+        // engine. Never guess its contents from substrings in an M script.
+        if part.source_type.eq_ignore_ascii_case("calculated"){
+            unavailable.insert(table.name.to_ascii_lowercase());
             continue;
         }
         m_tables.push((table, expr));
@@ -545,135 +542,6 @@ fn generate_and_load_calendar(
     payload.table_name = table.name.clone();
     payload.original_name = table.name.clone();
     Ok(payload)
-}
-
-fn parse_and_load_datatable(
-    table: &PbiTableMeta,
-    expr: &str,
-    db: &DuckDbStore,
-) -> Result<Option<ImportedTablePayload>, String> {
-    let upper = expr.to_uppercase();
-    let Some(dt_pos) = upper.find("DATATABLE") else {
-        return Ok(None);
-    };
-    let rest = &expr[dt_pos + "DATATABLE".len()..];
-    let Some(open_paren) = rest.find('(') else {
-        return Ok(None);
-    };
-    let body = &rest[open_paren + 1..];
-
-    // Find the opening '{' of rows block
-    let Some(rows_brace) = body.find('{') else {
-        return Ok(None);
-    };
-    let header_part = &body[..rows_brace];
-    let rows_part = &body[rows_brace + 1..];
-
-    // Parse column pairs: "ColName", TYPE, ...
-    let mut columns: Vec<(String, String)> = Vec::new();
-    let mut header_tokens = Vec::new();
-    let mut cur = String::new();
-    let mut in_quotes = false;
-    for ch in header_part.chars() {
-        if ch == '"' {
-            in_quotes = !in_quotes;
-            cur.push(ch);
-        } else if ch == ',' && !in_quotes {
-            let t = cur.trim().to_string();
-            if !t.is_empty() {
-                header_tokens.push(t);
-            }
-            cur.clear();
-        } else {
-            cur.push(ch);
-        }
-    }
-    if !cur.trim().is_empty() {
-        header_tokens.push(cur.trim().to_string());
-    }
-
-    let mut idx = 0;
-    while idx + 1 < header_tokens.len() {
-        let cname = header_tokens[idx].trim_matches('"').to_string();
-        let ctype_raw = header_tokens[idx + 1].to_uppercase();
-        let bi_type = if ctype_raw.contains("INT") || ctype_raw.contains("DOUBLE") || ctype_raw.contains("CURRENCY") {
-            "number"
-        } else if ctype_raw.contains("BOOL") {
-            "boolean"
-        } else {
-            "text"
-        }
-        .to_string();
-        columns.push((cname, bi_type));
-        idx += 2;
-    }
-
-    if columns.is_empty() {
-        return Ok(None);
-    }
-
-    // Parse inner tuples { "val", 1 } inside rows_part
-    let mut rows = Vec::new();
-    let mut depth = 1i32;
-    let mut tuple_buf = String::new();
-    let mut in_tuple = false;
-    in_quotes = false;
-
-    for ch in rows_part.chars() {
-        if ch == '"' {
-            in_quotes = !in_quotes;
-            if in_tuple {
-                tuple_buf.push(ch);
-            }
-            continue;
-        }
-        if !in_quotes {
-            if ch == '{' {
-                depth += 1;
-                if depth == 2 {
-                    in_tuple = true;
-                    tuple_buf.clear();
-                    continue;
-                }
-            } else if ch == '}' {
-                if depth == 2 && in_tuple {
-                    in_tuple = false;
-                    let vals = split_csv_respecting_quotes(&tuple_buf);
-                    let mut map = Map::new();
-                    for (c_idx, (cname, bi_type)) in columns.iter().enumerate() {
-                        let raw_val = vals.get(c_idx).map(|s| s.trim()).unwrap_or("");
-                        let jv = if raw_val.starts_with('"') && raw_val.ends_with('"') && raw_val.len() >= 2 {
-                            JsonValue::String(raw_val[1..raw_val.len() - 1].to_string())
-                        } else if bi_type == "number" {
-                            raw_val
-                                .parse::<f64>()
-                                .ok()
-                                .and_then(serde_json::Number::from_f64)
-                                .map(JsonValue::Number)
-                                .unwrap_or(JsonValue::Null)
-                        } else {
-                            JsonValue::String(raw_val.to_string())
-                        };
-                        map.insert(cname.clone(), jv);
-                    }
-                    rows.push(map);
-                }
-                depth -= 1;
-                if depth <= 0 {
-                    break;
-                }
-                continue;
-            }
-        }
-        if in_tuple {
-            tuple_buf.push(ch);
-        }
-    }
-
-    let mut payload = db.insert_table_rows(&table.name, &columns, &rows)?;
-    payload.table_name = table.name.clone();
-    payload.original_name = table.name.clone();
-    Ok(Some(payload))
 }
 
 fn split_csv_respecting_quotes(s: &str) -> Vec<String> {
