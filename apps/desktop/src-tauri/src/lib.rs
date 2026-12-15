@@ -1,5 +1,6 @@
 pub mod cli;
 pub mod connectors;
+mod sqlserver_ipc;
 pub mod dax;
 pub mod engine;
 pub mod etl;
@@ -47,6 +48,10 @@ pub struct AppState {
     /// Credenciais (senhas de conexão + chave de IA), nunca enviadas ao
     /// frontend; ver `connectors::keyring_store`.
     pub credentials: Box<dyn CredentialStore>,
+    // Separate OS keyring service; not accessible via generic credential commands.
+    sqlserver_credentials: Box<dyn CredentialStore>,
+    sqlserver_epoch: std::sync::atomic::AtomicU64,
+    sqlserver_busy: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -298,6 +303,7 @@ fn open_pbip_project(
         };
         if let Ok(mut guard) = state.dax_model.lock() {
             guard.sync_from_payload(sync_payload);
+        state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
     }
     Ok(summary)
@@ -360,6 +366,7 @@ fn sync_model_to_rust(
         .lock()
         .map_err(|_| "Lock DaxModel corrompido".to_string())?;
     guard.sync_from_payload_with_duckdb(payload, freshly_loaded);
+        state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(count)
 }
 
@@ -376,6 +383,7 @@ fn set_rls_roles(state: State<'_, AppState>, roles: Vec<dax::DaxRoleInput>) -> R
     let known: std::collections::HashSet<String> =
         guard.roles.iter().map(|r| r.name.to_lowercase()).collect();
     guard.active_roles.retain(|r| known.contains(&r.to_lowercase()));
+        state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }
 
@@ -386,6 +394,7 @@ fn set_rls_roles(state: State<'_, AppState>, roles: Vec<dax::DaxRoleInput>) -> R
 fn set_active_roles(state: State<'_, AppState>, roles: Vec<String>) -> Result<(), String> {
     let mut guard = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
     guard.active_roles = roles;
+        state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }
 
@@ -395,6 +404,7 @@ fn set_active_roles(state: State<'_, AppState>, roles: Vec<String>) -> Result<()
 fn set_simulated_user(state: State<'_, AppState>, user: String) -> Result<(), String> {
     let mut guard = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
     guard.simulated_user = user;
+        state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }
 
@@ -754,6 +764,9 @@ pub fn run() {
             dax_model: Mutex::new(DaxModel::new()),
             connections: ConnectionManager::new(),
             credentials: Box::new(NativeKeyringStore::new()),
+            sqlserver_credentials: Box::new(NativeKeyringStore::for_sqlserver()),
+            sqlserver_epoch: std::sync::atomic::AtomicU64::new(0),
+            sqlserver_busy: std::sync::atomic::AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
             get_engine_info,
@@ -787,6 +800,10 @@ pub fn run() {
             dax_validate,
             query_table_native,
             query_scatter_native,
+            sqlserver_ipc::sqlserver_create_profile,
+            sqlserver_ipc::sqlserver_forget_profile,
+            sqlserver_ipc::sqlserver_list_tables,
+            sqlserver_ipc::sqlserver_preview_table,
             db_connect,
             db_list_schemas,
             db_list_tables,
