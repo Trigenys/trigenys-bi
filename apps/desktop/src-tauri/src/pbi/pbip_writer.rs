@@ -1,4 +1,4 @@
-use crate::pbi::pbip::operator_to_comparison_kind;
+use crate::pbi::pbip::{operator_to_comparison_kind, valid_rectangle_color, valid_rectangle_geometry};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::fs;
@@ -345,7 +345,43 @@ pub struct ExportRolePayload {
     pub table_permissions: Vec<ExportRoleTablePermissionPayload>,
 }
 
+fn background_rectangle_json(vis: &ExportVisualPayload, id: &str) -> Result<serde_json::Value, String> {
+    let color = vis.background_color.as_deref().filter(|c| valid_rectangle_color(c))
+        .ok_or("Rectangle requires a solid hexadecimal fill")?;
+    if !valid_rectangle_geometry(vis.x, vis.y, vis.w, vis.h)
+        || !vis.table_id.is_empty() || vis.x_axis_field.is_some() || vis.legend_field.is_some()
+        || !vis.y_axis_fields.is_empty() || !vis.filters.is_empty()
+        || vis.show_title == Some(true) || vis.border_color.is_some()
+        || vis.sort_field.is_some() || vis.sort_order.is_some()
+        || !vis.cond_formats.is_empty() || vis.action_type.is_some() {
+        return Err("Unsupported rectangle export properties".into());
+    }
+    Ok(json!({
+        "name": id,
+        "position": {"x":vis.x,"y":vis.y,"width":vis.w,"height":vis.h,"z":0,"tabOrder":0},
+        "visual": {
+            "visualType":"shape",
+            "objects": {
+                "shape":[{"properties":{"tileShape":{"expr":{"Literal":{"Value":"'rectangle'"}}}}}],
+                "fill":[{"properties":{"show":{"expr":{"Literal":{"Value":"true"}}},"fillColor":{"solid":{"color":{"expr":{"Literal":{"Value":format!("'{}'",color)}}}}},"transparency":{"expr":{"Literal":{"Value":"0D"}}}}}],
+                "outline":[{"properties":{"show":{"expr":{"Literal":{"Value":"false"}}}}}]
+            },
+            "visualContainerObjects": {
+                "title":[{"properties":{"show":{"expr":{"Literal":{"Value":"false"}}}}}],
+                "background":[{"properties":{"show":{"expr":{"Literal":{"Value":"false"}}}}}],
+                "border":[{"properties":{"show":{"expr":{"Literal":{"Value":"false"}}}}}]
+            }
+        }
+    }))
+}
+
 pub fn save_pbip_project(target_dir: &Path, payload: &ExportPbipPayload) -> Result<String, String> {
+    // Reject unsupported rectangle properties before touching the destination.
+    for page in &payload.pages {
+        for vis in &page.visuals {
+            if vis.visual_type == "rectangle" { background_rectangle_json(vis, &vis.id)?; }
+        }
+    }
     let safe_project = sanitize_fs_name(&payload.project_name);
     let root = target_dir;
     fs::create_dir_all(root).map_err(|e| format!("Falha ao criar pasta '{}': {}", root.display(), e))?;
@@ -673,6 +709,13 @@ pub fn save_pbip_project(target_dir: &Path, payload: &ExportPbipPayload) -> Resu
             let vid = sanitize_fs_name(if vis.id.is_empty() { &fallback_vid } else { &vis.id });
             let vdir = vdir_root.join(&vid);
             fs::create_dir_all(&vdir).map_err(|e| format!("Erro ao criar visual dir: {}", e))?;
+
+            if vis.visual_type == "rectangle" {
+                let value = background_rectangle_json(vis, &vid)?;
+                fs::write(vdir.join("visual.json"), serde_json::to_string_pretty(&value).unwrap())
+                    .map_err(|e| format!("Failed to write rectangle: {e}"))?;
+                continue;
+            }
 
             let pbi_vtype = if vis.visual_type == "slicer"
                 && vis.slicer_mode.as_deref() == Some("tiles")
@@ -1502,6 +1545,23 @@ mod tests {
         assert!(parsed.is_calculated, "tabela importada deve ficar marcada como calculada");
         assert_eq!(parsed.partitions.len(), 1);
         assert!(parsed.partitions[0].expression.contains("CALENDAR(DATE(2024,1,1), DATE(2024,12,31))"));
+    }
+
+    #[test]
+    fn test_background_rectangle_json_and_validation() {
+        let vis = ExportVisualPayload {
+            id: "header".into(), visual_type: "rectangle".into(),
+            x: 0.0, y: 0.0, w: 1280.0, h: 64.0,
+            background_color: Some("#1F3A2E".into()), show_title: Some(false),
+            ..Default::default()
+        };
+        let value = background_rectangle_json(&vis, "header").unwrap();
+        assert_eq!(value["visual"]["visualType"], "shape");
+        assert_eq!(value["position"]["z"], 0);
+        assert!(value["visual"].get("query").is_none());
+        let mut bad = vis.clone();
+        bad.background_color = Some("url(https://example.invalid)".into());
+        assert!(background_rectangle_json(&bad, "header").is_err());
     }
 
     #[test]
