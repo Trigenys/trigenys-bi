@@ -18,7 +18,10 @@ fn json_string(s:&str)->String {
 struct Bridge{child:Child,input:ChildStdin,output:BufReader<ChildStdout>,count:Arc<AtomicUsize>}
 impl Bridge {
     fn new(binary:&PathBuf,count:Arc<AtomicUsize>)->io::Result<Self>{
-        let mut child=Command::new(binary).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?;
+        Self::new_mode(binary,count,false)
+    }
+    fn new_mode(binary:&PathBuf,count:Arc<AtomicUsize>,typed:bool)->io::Result<Self>{
+        let mut child=Command::new(binary).env("TRIGENYS_TYPED_CORPUS",if typed {"1"} else {"0"}).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).spawn()?;
         let input=child.stdin.take().unwrap();let output=BufReader::new(child.stdout.take().unwrap());
         Ok(Self{child,input,output,count})
     }
@@ -102,4 +105,43 @@ fn trigenys_upstream_strict_column_families(){
     }
     assert!(failures.is_empty(),"Strict type corpus failures: {failures:?}; executed={total}/6");
     assert_eq!(total,6);
+}
+
+#[test]
+fn trigenys_upstream_datafusion_portable_results(){
+    use sqllogictest::{parse_file,Record};
+    let bin=PathBuf::from(std::env::var_os("TRIGENYS_SQL_BRIDGE").unwrap());
+    let root=PathBuf::from(std::env::var_os("TRIGENYS_DATAFUSION_FIXTURES").unwrap());
+    // Reviewed source record ordinals (1-based, SQL statements/queries only).
+    // No SQL or oracle rewriting. Nonportable plan/config/Arrow functions are
+    // not in this initial portability subset; omitted records are counted.
+    let files: [(&str,usize,&[usize]);5]=[
+        ("joins_conditionless.slt",11,&[1,2,3,4,5,6,7,8,9,10,11]),
+        ("case.slt",133,&[1,2,3,4,5,6,9,10,11,12]),
+        ("coalesce.slt",80,&[1,3,19,20,21,24]),
+        ("nullif.slt",28,&[1,2,3,4,5,6,7,8,9]),
+        ("order_by_all.slt",8,&[2,3,4,5,6,7]),
+    ];
+    let mut total=0;let mut passed=0;let mut failures=Vec::new();
+    for (name,inventory,selected) in files {
+        let records=parse_file::<DefaultColumnType>(root.join(name)).unwrap();
+        let sql:Vec<_>=records.into_iter().filter(|r| matches!(r,Record::Statement{..}|Record::Query{..})).collect();
+        assert_eq!(sql.len(),inventory,"Upstream SQL inventory drift: {name}");
+        let count=Arc::new(AtomicUsize::new(0));let b=bin.clone();let c=count.clone();
+        let mut runner=Runner::new(move || {let b=b.clone();let c=c.clone();async move {Bridge::new_mode(&b,c,true)}});
+        for (i,record) in sql.into_iter().enumerate(){
+            let ordinal=i+1;
+            if !selected.contains(&ordinal){continue;}
+            total+=1;
+            let before=count.load(Ordering::Relaxed);
+            let result=runner.run(record);
+            let executed=count.load(Ordering::Relaxed)==before+1;
+            println!("DATAFUSION {name}#{ordinal}: executed={executed}; result={result:?}");
+            if executed && result.is_ok(){passed+=1;}else{failures.push(format!("{name}#{ordinal}"));}
+        }
+        println!("DATAFUSION INVENTORY {name}: selected={}/{} omitted={}",selected.len(),inventory,inventory-selected.len());
+    }
+    assert_eq!(total,42);
+    println!("DATAFUSION PORTABILITY: passed={passed}/{total}; omitted=218");
+    assert!(failures.is_empty(),"DataFusion portability discrepancies (classify before expanding): {failures:?}");
 }

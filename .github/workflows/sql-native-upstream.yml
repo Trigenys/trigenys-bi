@@ -5,7 +5,7 @@ on:
     paths:
       - integrations/sql/sqllogictest-bridge.rs
       - apps/desktop/src-tauri/examples/sql_corpus_bridge.rs
-      - apps/desktop/src-tauri/src/engine/duckdb_store.rs
+      - apps/desktop/src-tauri/src/engine/**
       - .github/workflows/sql-native-upstream.yml
   workflow_dispatch:
 permissions:
@@ -38,12 +38,21 @@ jobs:
             test/sql/window
             test/sql/pivot
             test/sql/cte
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/datafusion
+          ref: 2f8a6cf49b6690a35dff45b656878c7a1766a0ee
+          path: .upstream/datafusion
+          persist-credentials: false
+          sparse-checkout: |
+            datafusion/sqllogictest/test_files
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify pinned repositories and stage existing runner adapter
         run: |
           set -euo pipefail
           test "$(git -C .upstream/sqllogictest rev-parse HEAD)" = ebab8dae6d6655e86a4793c70246df6fbaa80ecb
           test "$(git -C .upstream/duckdb rev-parse HEAD)" = 8d78114e90a53823803660bf821f6073ac87da8c
+          test "$(git -C .upstream/datafusion rev-parse HEAD)" = 2f8a6cf49b6690a35dff45b656878c7a1766a0ee
           mkdir -p .upstream/sqllogictest/sqllogictest/tests
           cp integrations/sql/sqllogictest-bridge.rs .upstream/sqllogictest/sqllogictest/tests/trigenys_bridge.rs
       - uses: Swatinem/rust-cache@v2
@@ -62,6 +71,7 @@ jobs:
         working-directory: .upstream/sqllogictest
         env:
           TRIGENYS_SQL_BRIDGE: ${{ github.workspace }}/apps/desktop/src-tauri/target/debug/examples/sql_corpus_bridge
+          TRIGENYS_DATAFUSION_FIXTURES: ${{ github.workspace }}/.upstream/datafusion/datafusion/sqllogictest/test_files
           TRIGENYS_DUCKDB_FIXTURES: ${{ github.workspace }}/.upstream/duckdb
         run: |
           set -o pipefail

@@ -30,6 +30,7 @@ fn main()->Result<(),Box<dyn std::error::Error>> {
         let c=db.connection().lock().unwrap();
         c.execute_batch("SET autoinstall_known_extensions=false; SET autoload_known_extensions=false; SET enable_external_access=false; SET memory_limit='512MB'; SET threads=2; SET lock_configuration=true;")?;
     }
+    let typed=std::env::var("TRIGENYS_TYPED_CORPUS").as_deref()==Ok("1");
     let stdin=io::stdin();let mut out=io::BufWriter::new(io::stdout().lock());
     for line in stdin.lock().lines(){
         let sql:String=serde_json::from_str(&line?)?;
@@ -38,7 +39,21 @@ fn main()->Result<(),Box<dyn std::error::Error>> {
             // Reviewed fixture setup, in-memory only. Not a user-query policy.
             db.connection().lock().unwrap().execute(&sql,[]).map(|n|format!("S\t{n}\n")).map_err(|e|e.to_string())
         }else if matches!(command.as_str(),"SELECT"|"WITH"|"PIVOT"|"UNPIVOT"|"VALUES") {
-            db.query_sql_with_types(&sql).and_then(|(r,types)|{
+            if typed {
+                db.query_sql_typed(&sql).map(|r|{
+                    let families:String=r.columns.iter().map(|c| match c.encoding.as_str() {
+                        "integer-text"=>'I',"float-text"|"decimal-text"=>'R',"utf8"=>'T',_=>'?'
+                    }).collect();
+                    let mut lines=format!("R\t{}\t{}\t{}\n",r.columns.len(),r.rows.len(),families);
+                    for row in r.rows {
+                        let cells:Vec<_>=row.into_iter().map(|v|hex(&match v {
+                            None=>"NULL".into(),Some(s) if s.is_empty()=>"(empty)".into(),Some(s)=>s
+                        })).collect();
+                        lines.push_str(&cells.join("\t"));lines.push('\n');
+                    }
+                    lines
+                })
+            } else { db.query_sql_with_types(&sql).and_then(|(r,types)|{
                 if r.columns.iter().collect::<std::collections::BTreeSet<_>>().len()!=r.columns.len(){
                     return Err("Duplicate result column names: app row map cannot preserve them".into());
                 }
@@ -49,7 +64,7 @@ fn main()->Result<(),Box<dyn std::error::Error>> {
                     lines.push_str(&cells?.join("\t"));lines.push('\n');
                 }
                 Ok(lines)
-            })
+            }) }
         }else{Err(format!("Unsupported fixture command: {command}"))};
         match result {Ok(s)=>out.write_all(s.as_bytes())?,Err(e)=>writeln!(out,"E\t{}",hex(&e))?}
         out.flush()?;
