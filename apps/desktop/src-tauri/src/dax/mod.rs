@@ -398,6 +398,7 @@ impl DaxModel {
     pub fn has_orphan_member(&self, dim_table: &str) -> bool {
         self.relationships.iter().any(|rel| {
             rel.is_active
+                && !rel.cardinality.eq_ignore_ascii_case("N:N")
                 && rel.to_table.eq_ignore_ascii_case(dim_table)
                 && (|| -> Option<bool> {
                     let dim = self.get_table(dim_table)?;
@@ -661,7 +662,7 @@ impl DaxModel {
                             // dimensão também está — isto é, nenhum filtro
                             // direto/intervalo/tupla ativo na dimensão excluiria
                             // uma linha hipotética toda em branco.
-                            let blank_member_visible = self.blank_member_visible(&one_k, ctx);
+                            let blank_member_visible = !rel.cardinality.eq_ignore_ascii_case("N:N") && self.blank_member_visible(&one_k, ctx);
                             let full_dim_keys: HashSet<&ValueKey> = if blank_member_visible {
                                 one_keys.iter().collect()
                             } else {

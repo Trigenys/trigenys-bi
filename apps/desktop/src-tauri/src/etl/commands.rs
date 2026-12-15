@@ -260,6 +260,77 @@ mod atomic_target_tests {
     }
 }
 
+/// Refresh a bounded group of native ETL queries, including raw staging and
+/// destination replacement. The caller must supply only explicitly approved
+/// local source queries. No partial cache version is published.
+pub fn etl_refresh_batch_impl(db:&DuckDbStore, queries:&[EtlQuery], pbip_root:Option<&Path>)->Result<Vec<ImportedTablePayload>,String>{
+    use super::model::{SourceKind,StepKind};
+    use std::collections::{HashMap,HashSet};
+    if queries.is_empty() || queries.len()>256 { return Err("Invalid ETL batch size (1..256)".into()); }
+    let mut names=HashMap::new();
+    for (i,q) in queries.iter().enumerate(){
+        let key=q.name.to_ascii_lowercase();
+        super::sql::check_user_name(&key)?;
+        if key.starts_with("raw__") || key.starts_with("__etl_") || names.insert(key,i).is_some(){
+            return Err("Duplicate or reserved ETL batch target".into());
+        }
+        if matches!(q.source.kind,SourceKind::Db|SourceKind::OpaqueM) || q.steps.iter().any(|s|matches!(s.kind,StepKind::OpaqueM{..})){
+            return Err(format!("Unsupported transactional source or step in '{}'",q.name));
+        }
+    }
+    let mut ordered=Vec::with_capacity(queries.len());
+    let mut done=HashSet::new();
+    while ordered.len()<queries.len(){
+        let before=ordered.len();
+        for (i,q) in queries.iter().enumerate(){
+            if done.contains(&i){continue;}
+            if q.referenced_queries().iter().all(|d|names.get(&d.to_ascii_lowercase()).is_none_or(|j|done.contains(j))){
+                done.insert(i);ordered.push(i);
+            }
+        }
+        if before==ordered.len(){return Err("Cyclic ETL batch dependencies".into());}
+    }
+    let mut conn=lock(db)?;
+    let tx=conn.transaction().map_err(|e|clean_err(&e.to_string()))?;
+    let mut payloads=Vec::with_capacity(queries.len());
+    for i in ordered {
+        let q=&queries[i];
+        let raw=super::raw::load_raw_in_transaction(&tx,&q.name,&q.source,pbip_root)?;
+        let compiled=compile(&tx,q,None)?;
+        if let Some((step,error))=&compiled.failed { return Err(format!("Query '{}', step {}: {}",q.name,step+1,error)); }
+        if compiled.chain.visible().is_empty(){return Err(format!("Query '{}' produced no columns",q.name));}
+        let body=compiled.chain.select(&select_visible(&compiled),&format!("ORDER BY {}",quote_ident(ROW_IDX)));
+        tx.execute_batch(&format!("CREATE OR REPLACE TABLE {} AS {}",quote_ident(&q.name),body)).map_err(|e|clean_err(&e.to_string()))?;
+        let mut payload=build_table_payload_unversioned(&tx,&q.name,&q.name)?;
+        payload.source_path=raw.source_path;payload.sheet_name=q.source.sheet.clone();
+        payloads.push(payload);
+    }
+    tx.commit().map_err(|e|clean_err(&e.to_string()))?;
+    for q in queries {bump_table_version(&q.name);}
+    Ok(payloads)
+}
+
+#[cfg(test)]
+mod atomic_batch_tests {
+    use super::*;
+    use super::super::model::Scalar;
+    #[test]
+    fn refresh_batch_rolls_back_raw_and_target_on_late_failure(){
+        let db=DuckDbStore::new_in_memory().unwrap();
+        let make=|name:&str,n:f64| EtlQuery{name:name.into(),source:EtlSource::inline(vec!["amount".into()],vec![vec![Scalar::Number(n)]]),steps:vec![]};
+        let first=make("first",10.0);let second=make("second",20.0);
+        etl_refresh_batch_impl(&db,&[first,second],None).unwrap();
+        let mut invalid=make("second",99.0);
+        invalid.source.rows=Some(vec![vec![]]);
+        assert!(etl_refresh_batch_impl(&db,&[make("first",999.0),invalid],None).is_err());
+        let conn=lock(&db).unwrap();
+        for (table,n) in [("first",10.0),("raw__first",10.0),("second",20.0)]{
+            let value:f64=conn.query_row(&format!("SELECT amount FROM {}",quote_ident(table)),[],|r|r.get(0)).unwrap();
+            assert_eq!(value,n);
+        }
+    }
+}
+
 pub fn etl_apply_impl(db: &DuckDbStore, query: &EtlQuery, target_table: &str) -> Result<ImportedTablePayload, String> {
     etl_apply_inner(db, query, target_table)?
         .ok_or_else(|| format!("A consulta '{}' não produz nenhuma coluna.", query.name))
