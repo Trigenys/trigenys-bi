@@ -165,12 +165,12 @@ jobs:
           docker run -d --name "$container" -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
           ready=0
           for i in $(seq 1 30); do
-            if docker exec "$container" pg_isready -U postgres >/dev/null 2>&1; then ready=1; break; fi
+            if docker exec "$container" psql -h 127.0.0.1 -U postgres -At -v ON_ERROR_STOP=1 -c 'SELECT 1' 2>/dev/null | grep -qx 1; then ready=1; break; fi
             sleep 1
           done
           test "$ready" = 1
           sql=$(python3 -c 'import json; print(next(c["sql"] for c in json.load(open("integrations/sql/corpus.json"))["cases"] if c["dialect"]=="postgresql" and c["id"]=="integer-division"))')
-          result=$(docker exec "$container" psql -U postgres -At -v ON_ERROR_STOP=1 -c "$sql")
+          result=$(docker exec "$container" psql -h 127.0.0.1 -U postgres -At -v ON_ERROR_STOP=1 -c "$sql")
           [[ "$result" =~ ^-?[0-9]+$ ]]
           printf 'TRIGENYS_POSTGRES_NATIVE_RESULT=[{"n":%s}]\n' "$result" >> "$GITHUB_ENV"
       - name: Qualify translations and explicit native-required route
