@@ -4,8 +4,9 @@ on:
     branches: [main]
     paths:
       - integrations/sql/sqllogictest-bridge.rs
+      - integrations/sql/qualify-babelfish.py
       - apps/desktop/src-tauri/examples/sql_corpus_bridge.rs
-      - apps/desktop/src-tauri/src/engine/duckdb_store.rs
+      - apps/desktop/src-tauri/src/engine/**
       - .github/workflows/sql-native-upstream.yml
   workflow_dispatch:
 permissions:
@@ -38,12 +39,36 @@ jobs:
             test/sql/window
             test/sql/pivot
             test/sql/cte
+      - uses: actions/checkout@v4
+        with:
+          repository: babelfish-for-postgresql/babelfish_extensions
+          ref: b55c6fb9fb3ae3d3b363f583b3a7a16c76802664
+          path: .upstream/babelfish
+          persist-credentials: false
+          sparse-checkout: |
+            test/JDBC/input
+            test/JDBC/expected
+      - uses: actions/checkout@v4
+        with:
+          repository: tobymao/sqlglot
+          ref: 98782638dd6dbdedebad0e6ff6edc6e69598b81e
+          path: .upstream/sqlglot
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/datafusion
+          ref: 2f8a6cf49b6690a35dff45b656878c7a1766a0ee
+          path: .upstream/datafusion
+          persist-credentials: false
+          sparse-checkout: |
+            datafusion/sqllogictest/test_files
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify pinned repositories and stage existing runner adapter
         run: |
           set -euo pipefail
           test "$(git -C .upstream/sqllogictest rev-parse HEAD)" = ebab8dae6d6655e86a4793c70246df6fbaa80ecb
           test "$(git -C .upstream/duckdb rev-parse HEAD)" = 8d78114e90a53823803660bf821f6073ac87da8c
+          test "$(git -C .upstream/datafusion rev-parse HEAD)" = 2f8a6cf49b6690a35dff45b656878c7a1766a0ee
           mkdir -p .upstream/sqllogictest/sqllogictest/tests
           cp integrations/sql/sqllogictest-bridge.rs .upstream/sqllogictest/sqllogictest/tests/trigenys_bridge.rs
       - uses: Swatinem/rust-cache@v2
@@ -62,14 +87,25 @@ jobs:
         working-directory: .upstream/sqllogictest
         env:
           TRIGENYS_SQL_BRIDGE: ${{ github.workspace }}/apps/desktop/src-tauri/target/debug/examples/sql_corpus_bridge
+          TRIGENYS_DATAFUSION_FIXTURES: ${{ github.workspace }}/.upstream/datafusion/datafusion/sqllogictest/test_files
           TRIGENYS_DUCKDB_FIXTURES: ${{ github.workspace }}/.upstream/duckdb
         run: |
           set -o pipefail
           cargo test --locked -p sqllogictest --test trigenys_bridge -- --nocapture 2>&1 | tee "$RUNNER_TEMP/sql-native-upstream.log"
+      - name: Compare original Babelfish T-SQL results through SQLGlot and application adapter
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.upstream/sqlglot
+        run: |
+          set -o pipefail
+          test "$(git -C .upstream/babelfish rev-parse HEAD)" = b55c6fb9fb3ae3d3b363f583b3a7a16c76802664
+          test "$(git -C .upstream/sqlglot rev-parse HEAD)" = 98782638dd6dbdedebad0e6ff6edc6e69598b81e
+          python3 integrations/sql/qualify-babelfish.py --root .upstream/babelfish/test/JDBC --bridge apps/desktop/src-tauri/target/debug/examples/sql_corpus_bridge 2>&1 | tee "$RUNNER_TEMP/sql-babelfish.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: sql-native-upstream-evidence
-          path: ${{ runner.temp }}/sql-native-upstream.log
+          path: |
+            ${{ runner.temp }}/sql-native-upstream.log
+            ${{ runner.temp }}/sql-babelfish.log
           if-no-files-found: warn
           retention-days: 7
