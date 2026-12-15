@@ -1,0 +1,2 @@
+# Typed SQL prepared parameter API
+Refs #42. Reuse DuckDB native params_from_iter and existing Arrow scalar output. Internal trusted query API binds duckdb::types::Value, caps parameter count at 256, preserves bigint/null/text without interpolation, reuses output limits. No raw untrusted IPC route, no automatic translation, no dependency. Tests verify injection-shaped text is data, bigint exactness and arity/count errors.
