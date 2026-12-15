@@ -79,6 +79,16 @@ impl ConnectionManager {
         }
     }
 
+    /// Prepares the native-driver route without attaching it to DuckDB or
+    /// opening a socket. Driver integration and TLS qualification are separate.
+    pub fn prepare_sqlserver(&self, profile:&super::sqlserver_profile::SqlServerProfile, credentials:&dyn super::CredentialStore, active_roles:bool)->Result<super::sqlserver_profile::PreparedSqlServer,String>{
+        use crate::engine::sql_route::{decide,SqlSource,SqlIntent,SqlRoute};
+        if decide(SqlSource::SqlServer,SqlIntent::TrustedDesktopPreview,active_roles)!=SqlRoute::NativeSqlServerRequired{
+            return Err("Native SQL Server connection denied in current role context".into());
+        }
+        profile.prepare(credentials)
+    }
+
     pub fn connect(
         &self,
         db: &DuckDbStore,

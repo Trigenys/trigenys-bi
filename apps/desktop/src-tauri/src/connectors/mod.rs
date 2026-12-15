@@ -14,3 +14,5 @@ pub use keyring_store::{CredentialStore, InMemoryCredentialStore, NativeKeyringS
 pub use manager::{
     ConnectionManager, DbConnectionInfo, DbSchemaInfo, DbTableInfo, PreviewResult,
 };
+
+pub mod sqlserver_profile;

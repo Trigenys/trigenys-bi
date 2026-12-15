@@ -168,6 +168,13 @@ fn get_table_preview(
 }
 
 #[tauri::command]
+fn get_table_preview_typed(state:State<'_,AppState>,table_name:String,limit:Option<usize>)->Result<engine::TypedSqlResult,String>{
+    let roles = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
+    engine::sql_route::require_raw_preview(!roles.active_roles.is_empty())?;
+    state.db.preview_table_typed(&table_name,limit.unwrap_or(500))
+}
+
+#[tauri::command]
 fn parse_dashcraft_inspection(raw: String) -> Result<pbi::dashcraft::DashcraftInspection, String> {
     pbi::dashcraft::parse_inspection(&raw)
 }
@@ -537,6 +544,8 @@ fn db_preview_table(
     table: String,
     limit: Option<usize>,
 ) -> Result<PreviewResult, String> {
+    let roles = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
+    engine::sql_route::require_raw_preview(!roles.active_roles.is_empty())?;
     state.connections.preview_table(
         &state.db,
         &connection_id,
@@ -578,6 +587,8 @@ fn db_import_table(
     source: DbImportSourcePayload,
     target_table_name: String,
 ) -> Result<ImportedTablePayload, String> {
+    let roles = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
+    engine::sql_route::require_raw_preview(!roles.active_roles.is_empty())?;
     let source = match source {
         DbImportSourcePayload::Table { schema, table } => ImportSource::Table { schema, table },
         DbImportSourcePayload::Sql { sql } => ImportSource::Sql(sql),
@@ -604,6 +615,8 @@ fn db_refresh_import(
     source: DbImportSourcePayload,
     target_table_name: String,
 ) -> Result<ImportedTablePayload, String> {
+    let roles = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
+    engine::sql_route::require_raw_preview(!roles.active_roles.is_empty())?;
     let password = match &credential_key {
         Some(key) => state.credentials.get(key)?,
         None => None,
@@ -744,6 +757,7 @@ pub fn run() {
             query_duckdb,
             list_duckdb_tables,
             get_table_preview,
+            get_table_preview_typed,
             parse_dashcraft_inspection,
             list_pbip_reports,
             inspect_power_bi_project,
