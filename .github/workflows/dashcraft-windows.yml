@@ -1,5 +1,9 @@
 name: DashCraft Windows sidecar qualification
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/dashcraft-windows.yml
   pull_request:
     branches: [main]
     paths:
@@ -39,7 +43,13 @@ jobs:
           workspaces: .upstream/dashcraft -> target
           shared-key: dashcraft-31343b2-windows-release
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/cache/restore@v4
+        id: dashcraft-cli
+        with:
+          path: .upstream/dashcraft/target/x86_64-pc-windows-msvc/release/dashcraft.exe
+          key: dashcraft-cli-v1-31343b2f366d665f43a0658191df960ab87eee75-rust1.99.1-windows-x64-msvc-release-crt-static
       - name: Build upstream CLI only (same static CRT as upstream)
+        if: steps.dashcraft-cli.outputs.cache-hit != 'true'
         working-directory: .upstream/dashcraft
         env:
           RUSTFLAGS: "-C target-feature=+crt-static"
@@ -70,6 +80,11 @@ jobs:
           $manifest = Get-Content "$env:RUNNER_TEMP/dashcraft-candidate/evidence/manifest.json" -Raw | ConvertFrom-Json
           if (($manifest.files | Where-Object path -eq 'dashcraft.exe').sha256 -ne $hash) { throw 'Staged binary hash mismatch' }
           Write-Host "Windows DashCraft synthetic inspection PASS; SHA256=$hash"
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.dashcraft-cli.outputs.cache-hit != 'true'
+        with:
+          path: .upstream/dashcraft/target/x86_64-pc-windows-msvc/release/dashcraft.exe
+          key: ${{ steps.dashcraft-cli.outputs.cache-primary-key }}
       - name: Upload qualification evidence only (no executable)
         uses: actions/upload-artifact@v4
         with:

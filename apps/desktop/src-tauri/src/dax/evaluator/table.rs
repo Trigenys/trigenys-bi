@@ -12,6 +12,7 @@ pub(super) fn extract_table_name(expr: Option<&Expr>) -> Result<String, String> 
 pub(super) enum TableEval<'a> {
     Borrowed(&'a DaxTableData),
     Owned(DaxTableData),
+    Shared(std::sync::Arc<DaxTableData>),
 }
 
 impl<'a> TableEval<'a> {
@@ -19,8 +20,16 @@ impl<'a> TableEval<'a> {
         match self {
             TableEval::Borrowed(t) => t,
             TableEval::Owned(t) => t,
+            TableEval::Shared(t) => t.as_ref(),
         }
     }
+}
+
+// Removing visual filters must never enumerate rows excluded by the current role.
+fn security_visible_indices(model: &DaxModel, table: &DaxTableData, ctx: &FilterContext) -> Vec<usize> {
+    if ctx.rls_row_masks.is_empty() { return (0..table.rows.len()).collect(); }
+    let security = FilterContext { rls_row_masks: ctx.rls_row_masks.clone(), ..Default::default() };
+    model.get_visible_row_indices(&table.name, &security)
 }
 
 pub(super) fn eval_table_expr<'a>(
@@ -28,10 +37,32 @@ pub(super) fn eval_table_expr<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
+    if let Expr::VarBlock{bindings,body}=expr {
+        let local=bind_vars(bindings,model,ctx,row_stack,vars)?;
+        return eval_table_expr(body,model,ctx,row_stack,&local);
+    }
+    if let Expr::Ident(id)=expr {
+        if let Some(value)=vars.get(&id.to_lowercase()){
+            return match value {
+                VarValue::Table(snapshot)=>Ok((TableEval::Shared(snapshot.clone()),(0..snapshot.rows.len()).collect(),ctx.clone())),
+                VarValue::Scalar(_)=>Err(format!("Scalar variable '{}' used as table",id)),
+            };
+        }
+    }
     if let Expr::Call { name, args } = expr {
         let upper = name.to_uppercase();
+        if upper=="__TABLE_CONSTRUCTOR"{
+            let table=eval_constructor(args,model,ctx,row_stack,vars)?;
+            let n=table.rows.len();
+            return Ok((TableEval::Owned(table),(0..n).collect(),ctx.clone()));
+        }
+        if upper=="DATATABLE"{
+            let table=eval_datatable(args)?;
+            let n=table.rows.len();
+            return Ok((TableEval::Owned(table),(0..n).collect(),ctx.clone()));
+        }
         if matches!(upper.as_str(), "VALUES" | "DISTINCT" | "ALL" | "ALLSELECTED") {
             if args.len() >= 2 && args.iter().all(|a| matches!(a, Expr::TableColRef { .. })) {
                 return eval_multicol_table_fn(&upper, args, model, ctx);
@@ -65,7 +96,7 @@ pub(super) fn eval_table_expr<'a>(
                     } else {
                         let mut cleared = ctx.clone();
                         cleared.clear_column(&tbl.name, column);
-                        ((0..tbl.rows.len()).collect(), cleared)
+                        (security_visible_indices(model, tbl, ctx), cleared)
                     };
                 let mut seen = HashSet::new();
                 let mut values = Vec::new();
@@ -112,8 +143,9 @@ pub(super) fn eval_table_expr<'a>(
             let (t2, i2, _) = eval_table_expr(&args[1], model, ctx, row_stack, vars)?;
             let t1 = t1.as_ref();
             let t2 = t2.as_ref();
-            let row_key = |t: &DaxTableData, idx: usize| -> String {
-                t.rows[idx].iter().map(|v| v.canonical_key()).collect::<Vec<_>>().join("\u{1}")
+            if t1.columns.len()!=t2.columns.len(){return Err(format!("{upper} requires equal table widths"));}
+            let row_key = |t: &DaxTableData, idx: usize| -> Vec<String> {
+                t.rows[idx].iter().map(|v| v.canonical_key()).collect()
             };
             let rows: Vec<Vec<DaxValue>> = match upper.as_str() {
                 "UNION" => i1
@@ -122,7 +154,7 @@ pub(super) fn eval_table_expr<'a>(
                     .chain(i2.iter().map(|&i| t2.rows[i].clone()))
                     .collect(),
                 "INTERSECT" => {
-                    let keys2: HashSet<String> = i2.iter().map(|&i| row_key(t2, i)).collect();
+                    let keys2: HashSet<Vec<String>> = i2.iter().map(|&i| row_key(t2, i)).collect();
                     i1.iter()
                         .filter(|&&i| keys2.contains(&row_key(t1, i)))
                         .map(|&i| t1.rows[i].clone())
@@ -130,7 +162,7 @@ pub(super) fn eval_table_expr<'a>(
                 }
                 _ => {
                     // EXCEPT
-                    let keys2: HashSet<String> = i2.iter().map(|&i| row_key(t2, i)).collect();
+                    let keys2: HashSet<Vec<String>> = i2.iter().map(|&i| row_key(t2, i)).collect();
                     i1.iter()
                         .filter(|&&i| !keys2.contains(&row_key(t1, i)))
                         .map(|&i| t1.rows[i].clone())
@@ -149,6 +181,9 @@ pub(super) fn eval_table_expr<'a>(
                 sort_by_columns: t1.sort_by_columns.clone(),
             };
             return Ok((TableEval::Owned(synth), (0..n).collect(), c1));
+        }
+        if matches!(upper.as_str(), "GENERATE" | "GENERATEALL" | "NATURALINNERJOIN" | "NATURALLEFTOUTERJOIN") {
+            return eval_table_combinator(&upper, args, model, ctx, row_stack, vars);
         }
         if upper == "CROSSJOIN" && args.len() >= 2 {
             let (t1, i1, c1) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
@@ -203,19 +238,19 @@ pub(super) fn eval_table_expr<'a>(
         if name.eq_ignore_ascii_case("GENERATESERIES") {
             let start = args
                 .first()
-                .map(|a| evaluate_ast(a, model, ctx, row_stack, vars))
+                .map(|a| evaluate_scoped(a, model, ctx, row_stack, vars))
                 .transpose()?
                 .and_then(|v| v.as_f64())
                 .unwrap_or(1.0);
             let end = args
                 .get(1)
-                .map(|a| evaluate_ast(a, model, ctx, row_stack, vars))
+                .map(|a| evaluate_scoped(a, model, ctx, row_stack, vars))
                 .transpose()?
                 .and_then(|v| v.as_f64())
                 .unwrap_or(start);
             let step = args
                 .get(2)
-                .map(|a| evaluate_ast(a, model, ctx, row_stack, vars))
+                .map(|a| evaluate_scoped(a, model, ctx, row_stack, vars))
                 .transpose()?
                 .and_then(|v| v.as_f64())
                 .unwrap_or(1.0);
@@ -247,6 +282,138 @@ pub(super) fn eval_table_expr<'a>(
         }
     }
     eval_base_table_expr(expr, model, ctx, row_stack, vars)
+}
+
+// Adapt the pinned DashCraft GENERATE and hash-indexed natural join
+// contracts to native rows. Keep original values, lineage and RLS visibility.
+const COMBINATOR_MAX_ROWS: usize = 1_000_000;
+const COMBINATOR_MAX_CELLS: usize = 8_000_000;
+
+fn combinator_columns(model: &DaxModel, table: &DaxTableData) -> Vec<String> {
+    table.columns.iter().enumerate().map(|(i, name)| {
+        column_lineage(model, table, i).map(|(t,c)|qualified_col_name(&t,&c)).unwrap_or_else(||name.clone())
+    }).collect()
+}
+fn combinator_schema(columns: &[String]) -> Result<(), String> {
+    let mut names = HashSet::new();
+    if columns.is_empty() || columns.len() > 256 || columns.iter().any(|c| !names.insert(c.to_lowercase())) {
+        return Err("Table combinator requires unique columns and a bounded nonempty schema".into());
+    }
+    Ok(())
+}
+fn push_combined(rows: &mut Vec<Vec<DaxValue>>, left: &[DaxValue], right: impl IntoIterator<Item=DaxValue>, width: usize) -> Result<(), String> {
+    if rows.len() >= COMBINATOR_MAX_ROWS || (rows.len()+1).saturating_mul(width) > COMBINATOR_MAX_CELLS {
+        return Err("DAX table combinator output exceeds row/cell limit".into());
+    }
+    let mut row = left.to_vec();
+    row.extend(right);
+    if row.len()!=width {return Err("Table combinator row width differs from schema".into());}
+    rows.push(row);
+    Ok(())
+}
+
+// Natural joins use strict typed equality, not the legacy rounded numeric
+// filter key: integers, decimals, currency, dates and text stay distinct.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum JoinKey { Blank, Bool(bool), Int(i64), Decimal(u64), Currency(i64), Date(u64), Text(String) }
+fn exact_join_key(value: &DaxValue) -> Result<JoinKey, String> {
+    let bits = |n: f64| if n.is_finite() { Ok(if n==0.0 {0} else {n.to_bits()}) } else {Err("Non-finite natural join key".to_string())};
+    Ok(match value {
+        DaxValue::Blank => JoinKey::Blank, DaxValue::Boolean(b) => JoinKey::Bool(*b),
+        DaxValue::Integer(n) => JoinKey::Int(*n), DaxValue::Decimal(n) => JoinKey::Decimal(bits(*n)?),
+        DaxValue::Currency(n) => JoinKey::Currency(*n), DaxValue::DateTime(n) => JoinKey::Date(bits(*n)?),
+        DaxValue::Text(s) => JoinKey::Text(s.to_lowercase()),
+    })
+}
+fn eval_table_combinator<'a>(
+    name: &str, args: &[Expr], model: &'a DaxModel, ctx: &FilterContext,
+    row_stack: &[RowContext<'_>], vars: &VarScope,
+) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
+    if args.len()!=2 { return Err(format!("{name} requires exactly two table arguments")); }
+    let (left, li, _) = eval_table_expr(&args[0],model,ctx,row_stack,vars)?;
+    let left = left.as_ref();
+    let mut columns = combinator_columns(model,left);
+    let mut types = left.col_types.clone();
+    let mut rows = Vec::new();
+    if matches!(name,"GENERATE"|"GENERATEALL") {
+        let mut right_schema: Option<(Vec<String>,Vec<ColumnType>)> = None;
+        for &idx in &li {
+            let mut stack = row_stack.to_vec();
+            stack.push(RowContext {table:left,row_idx:idx});
+            let (right, ri, _) = eval_table_expr(&args[1],model,ctx,&stack,vars)?;
+            let right = right.as_ref();
+            let schema = (combinator_columns(model,right),right.col_types.clone());
+            if let Some(previous)=&right_schema {
+                if previous != &schema { return Err(format!("{name} right schema varies by row")); }
+            } else {
+                columns.extend(schema.0.iter().cloned());
+                types.extend(schema.1.iter().copied());
+                combinator_schema(&columns)?;
+                right_schema=Some(schema);
+            }
+            if ri.is_empty() && name=="GENERATEALL" {
+                push_combined(&mut rows,&left.rows[idx],std::iter::repeat_n(DaxValue::Blank,right.columns.len()),columns.len())?;
+            }
+            for j in ri {
+                push_combined(&mut rows,&left.rows[idx],right.rows[j].iter().cloned(),columns.len())?;
+            }
+        }
+        if right_schema.is_none() {
+            let (right,_,_)=eval_table_expr(&args[1],model,ctx,row_stack,vars)?;
+            columns.extend(combinator_columns(model,right.as_ref()));
+            types.extend(right.as_ref().col_types.iter().copied());
+        }
+    } else {
+        let (right,ri,_)=eval_table_expr(&args[1],model,ctx,row_stack,vars)?;
+        let right=right.as_ref();
+        let bare = |n: &str| split_qualified_col(n).map(|(_,c)|c.to_lowercase()).unwrap_or_else(||n.to_lowercase());
+        let mut keys=Vec::new();
+        for (i,c) in left.columns.iter().enumerate() {
+            let matches:Vec<usize>=right.columns.iter().enumerate().filter_map(|(j,d)|(bare(c)==bare(d)).then_some(j)).collect();
+            if matches.len()>1 {return Err("Ambiguous natural join key".into());}
+            if let Some(&j)=matches.first() {
+                let ll=column_lineage(model,left,i).map(|(t,c)|(t.to_lowercase(),c.to_lowercase()));
+                let rl=column_lineage(model,right,j).map(|(t,c)|(t.to_lowercase(),c.to_lowercase()));
+                if ll!=rl || keys.iter().any(|&(_,r)|r==j) {return Err("Incompatible or ambiguous natural join lineage".into());}
+                // Synthetic projections may advertise Text metadata regardless of
+                // actual cells. Validate nonblank value kinds using native values.
+                let mut kinds=HashSet::new();
+                for v in li.iter().map(|&n|&left.rows[n][i]).chain(ri.iter().map(|&n|&right.rows[n][j])) {
+                    if !v.is_blank() {kinds.insert(std::mem::discriminant(v));}
+                }
+                if kinds.len()>1 {return Err("Natural join keys require identical value types".into());}
+                keys.push((i,j));
+            }
+        }
+        if keys.is_empty(){return Err("Natural join requires common column names".into());}
+        let keep:Vec<usize>=(0..right.columns.len()).filter(|j|!keys.iter().any(|&(_,r)|r==*j)).collect();
+        let rc=combinator_columns(model,right);
+        for &j in &keep {columns.push(rc[j].clone());types.push(right.col_types[j]);}
+        combinator_schema(&columns)?;
+        if ri.len().saturating_mul(keys.len())>COMBINATOR_MAX_CELLS {return Err("Natural join index exceeds cell limit".into());}
+        let mut index:HashMap<Vec<JoinKey>,Vec<usize>>=HashMap::new();
+        for j in ri {
+            let key=keys.iter().map(|&(_,r)|exact_join_key(&right.rows[j][r])).collect::<Result<Vec<_>,_>>()?;
+            index.entry(key).or_default().push(j);
+        }
+        for i in li {
+            let key=keys.iter().map(|&(l,_)|exact_join_key(&left.rows[i][l])).collect::<Result<Vec<_>,_>>()?;
+            if let Some(matches)=index.get(&key) {
+                for &j in matches {
+                    push_combined(&mut rows,&left.rows[i],keep.iter().map(|&k|right.rows[j][k].clone()),columns.len())?;
+                }
+            } else if name=="NATURALLEFTOUTERJOIN" {
+                push_combined(&mut rows,&left.rows[i],std::iter::repeat_n(DaxValue::Blank,keep.len()),columns.len())?;
+            }
+        }
+    }
+    combinator_schema(&columns)?;
+    let mut synthetic_name=format!("__{name}_result");
+    while model.get_table(&synthetic_name).is_some(){synthetic_name.push('_');}
+    let mut result=synth_table(synthetic_name,columns,rows);
+    result.col_types=types;
+    let n=result.rows.len();
+    Ok((TableEval::Owned(result),(0..n).collect(),ctx.clone()))
 }
 
 /// Builds an in-memory (synthetic) table, indexing column names case-insensitively.
@@ -335,7 +502,7 @@ pub(super) fn eval_summarize<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     let (base, base_indices, base_ctx) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
     let base_t = base.as_ref();
@@ -387,7 +554,7 @@ pub(super) fn eval_summarize<'a>(
             stack.push(rc);
             let mut vals = Vec::with_capacity(extensions.len());
             for (_, e) in &extensions {
-                vals.push(evaluate_ast(e, model, &group_ctx, &stack, vars)?);
+                vals.push(evaluate_scoped(e, model, &group_ctx, &stack, vars)?);
             }
             ext_values.push(vals);
         }
@@ -411,7 +578,7 @@ pub(super) fn eval_add_select_columns<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     let fname = if keep_base { "ADDCOLUMNS" } else { "SELECTCOLUMNS" };
     let (base, base_indices, base_ctx) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
@@ -431,7 +598,7 @@ pub(super) fn eval_add_select_columns<'a>(
         let mut stack = row_stack.to_vec();
         stack.push(RowContext { table: base_t, row_idx: r_idx });
         for (_, e) in &extensions {
-            row.push(evaluate_ast(e, model, &base_ctx, &stack, vars)?);
+            row.push(evaluate_scoped(e, model, &base_ctx, &stack, vars)?);
         }
         rows.push(row);
     }
@@ -450,7 +617,7 @@ pub(super) fn eval_base_table_expr<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     let model_table = |tname: &str| {
         model
@@ -522,7 +689,7 @@ pub(super) fn eval_base_table_expr<'a>(
                 restored
                     .tuple_filters
                     .extend(shadow.tuple_filters.iter().filter(|tf| tf.table == tl).cloned());
-                return Ok((TableEval::Borrowed(tbl), (0..tbl.rows.len()).collect(), restored));
+                return Ok((TableEval::Borrowed(tbl), security_visible_indices(model, tbl, ctx), restored));
             }
             let mut cleared_ctx = ctx.clone();
             cleared_ctx.clear_table(&tbl.name);
@@ -531,7 +698,7 @@ pub(super) fn eval_base_table_expr<'a>(
                     cleared_ctx.clear_table(&rel.to_table);
                 }
             }
-            Ok((TableEval::Borrowed(tbl), (0..tbl.rows.len()).collect(), cleared_ctx))
+            Ok((TableEval::Borrowed(tbl), security_visible_indices(model, tbl, ctx), cleared_ctx))
         }
         Expr::Call { name, args } if name.eq_ignore_ascii_case("VALUES") || name.eq_ignore_ascii_case("DISTINCT") => {
             let tname = extract_table_name(args.first())?;
@@ -566,7 +733,7 @@ pub(super) fn eval_base_table_expr<'a>(
             if args.len() < 2 {
                 return Err("TOPN requer (N, tabela, [ordem])".to_string());
             }
-            let top_n = evaluate_ast(&args[0], model, ctx, row_stack, vars)?
+            let top_n = evaluate_scoped(&args[0], model, ctx, row_stack, vars)?
                 .as_f64()
                 .unwrap_or(0.0)
                 .max(0.0) as usize;
@@ -582,7 +749,7 @@ pub(super) fn eval_base_table_expr<'a>(
             for r_idx in indices {
                 let mut next_stack = row_stack.to_vec();
                 next_stack.push(RowContext { table: tbl.as_ref(), row_idx: r_idx });
-                let val = evaluate_ast(ord_expr, model, &base_ctx, &next_stack, vars)?;
+                let val = evaluate_scoped(ord_expr, model, &base_ctx, &next_stack, vars)?;
                 scored.push((r_idx, val));
             }
             scored.sort_by(|a, b| {
@@ -613,7 +780,7 @@ pub(super) fn eval_base_table_expr<'a>(
             for r_idx in indices {
                 let mut next_stack = row_stack.to_vec();
                 next_stack.push(RowContext { table: tbl.as_ref(), row_idx: r_idx });
-                let cond = evaluate_ast(&args[1], model, &base_ctx, &next_stack, vars)?;
+                let cond = evaluate_scoped(&args[1], model, &base_ctx, &next_stack, vars)?;
                 if cond.as_bool() {
                     kept.push(r_idx);
                 }
@@ -679,7 +846,7 @@ fn eval_multicol_table_fn<'a>(
             for c in &cols {
                 cleared.clear_column(&tbl.name, c);
             }
-            ((0..tbl.rows.len()).collect(), cleared)
+            (security_visible_indices(model, tbl, ctx), cleared)
         };
 
     let mut seen = HashSet::new();
@@ -748,13 +915,13 @@ fn eval_calendar<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     if args.len() < 2 {
         return Err("CALENDAR requer (start_date, end_date)".to_string());
     }
-    let start_s = evaluate_ast(&args[0], model, ctx, row_stack, vars)?.as_date_serial();
-    let end_s = evaluate_ast(&args[1], model, ctx, row_stack, vars)?.as_date_serial();
+    let start_s = evaluate_scoped(&args[0], model, ctx, row_stack, vars)?.as_date_serial();
+    let end_s = evaluate_scoped(&args[1], model, ctx, row_stack, vars)?.as_date_serial();
     let range = match (start_s, end_s) {
         (Some(s), Some(e)) if s.is_finite() && e.is_finite() => {
             Some((s.floor() as i64, e.floor() as i64))
@@ -772,12 +939,12 @@ fn eval_calendarauto<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     let fm: u32 = match args.first() {
         None | Some(Expr::Blank) => 12,
         Some(e) => {
-            let v = evaluate_ast(e, model, ctx, row_stack, vars)?;
+            let v = evaluate_scoped(e, model, ctx, row_stack, vars)?;
             if v.is_blank() {
                 12
             } else {
@@ -849,7 +1016,7 @@ fn eval_summarizecolumns<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     let mut g_end = 0;
     let mut group_cols: Vec<(String, String)> = Vec::new();
@@ -887,7 +1054,7 @@ fn eval_summarizecolumns<'a>(
         }
         let mut vals = Vec::with_capacity(extensions.len());
         for (_, e) in &extensions {
-            vals.push(evaluate_ast(e, model, &eval_ctx, row_stack, vars)?);
+            vals.push(evaluate_scoped(e, model, &eval_ctx, row_stack, vars)?);
         }
         let rows = if vals.iter().all(DaxValue::is_blank) {
             Vec::new()
@@ -1010,7 +1177,7 @@ fn eval_summarizecolumns<'a>(
             stack.push(rc);
             let mut ext_vals = Vec::with_capacity(extensions.len());
             for (_, e) in &extensions {
-                ext_vals.push(evaluate_ast(e, model, &group_ctx, &stack, vars)?);
+                ext_vals.push(evaluate_scoped(e, model, &group_ctx, &stack, vars)?);
             }
             if ext_vals.iter().any(|v| !v.is_blank()) {
                 let mut full_row = groups.rows[g_idx].clone();
@@ -1036,4 +1203,195 @@ fn eval_summarizecolumns<'a>(
 
     let n = groups.rows.len();
     Ok((TableEval::Owned(groups), (0..n).collect(), eval_ctx))
+}
+
+// DATATABLE has no dependency on the current model or filter context.
+// Reuse the native typed values; no CSV/text-search interpretation.
+fn eval_datatable(args:&[Expr])->Result<DaxTableData,String>{
+    fn literal(expr:&Expr)->Result<DaxValue,String>{
+        match expr{
+            Expr::Blank=>Ok(DaxValue::Blank),
+            Expr::Number(n) if n.is_finite()=>Ok(DaxValue::number_smart(*n)),
+            Expr::Text(s)=>Ok(DaxValue::Text(s.clone())),
+            Expr::Boolean(b)=>Ok(DaxValue::Boolean(*b)),
+            Expr::Unary{op,expr}=>{
+                let Expr::Number(n)=expr.as_ref() else{return Err("DATATABLE unary operand must be numeric literal".into());};
+                let n=match op{UnaryOp::Neg=>-*n,UnaryOp::Pos=>*n,_=>return Err("Unsupported DATATABLE unary operator".into())};
+                if !n.is_finite(){return Err("Invalid DATATABLE number".into());}
+                Ok(DaxValue::number_smart(n))
+            }
+            Expr::Call{name,args} if name.eq_ignore_ascii_case("BLANK")&&args.is_empty()=>Ok(DaxValue::Blank),
+            Expr::Call{name,args} if name.eq_ignore_ascii_case("DATE")&&args.len()==3=>{
+                let mut values=Vec::new();
+                for a in args{
+                    let Expr::Number(n)=a else{return Err("DATATABLE DATE requires literal arguments".into());};
+                    if !n.is_finite()||n.fract()!=0.0||*n<0.0||*n>9999.0{return Err("Invalid DATATABLE DATE literal".into());}
+                    values.push(*n as i32);
+                }
+                let(y,m,d)=(values[0],values[1],values[2]);
+                let y=if y<100{y+1900}else{y};
+                if !(1..=12).contains(&m)||!(1..=31).contains(&d){return Err("Invalid DATATABLE date".into());}
+                let serial=functions::civil_to_serial(y,m as u32,d as u32);
+                if functions::serial_to_civil(serial)!=(y,m as u32,d as u32){return Err("Invalid DATATABLE calendar date".into());}
+                Ok(DaxValue::DateTime(serial))
+            }
+            _=>Err("DATATABLE values must be supported constants, not model expressions".into())
+        }
+    }
+    fn coerce(value:DaxValue,kind:ColumnType)->Result<DaxValue,String>{
+        if value.is_blank(){return Ok(value);}
+        let converted=match (kind,value){
+            (ColumnType::Text,DaxValue::Text(s))=>DaxValue::Text(s),
+            (ColumnType::Boolean,DaxValue::Boolean(b))=>DaxValue::Boolean(b),
+            (ColumnType::Integer,DaxValue::Integer(n))=>DaxValue::Integer(n),
+            (ColumnType::Decimal,DaxValue::Integer(n))=>DaxValue::Decimal(n as f64),
+            (ColumnType::Decimal,DaxValue::Decimal(n)) if n.is_finite()=>DaxValue::Decimal(n),
+            (ColumnType::Currency,v @ (DaxValue::Integer(_)|DaxValue::Decimal(_)))=>{
+                let scaled=v.as_f64().unwrap()*10_000.0;
+                // The inherited literal lexer stores f64. Refuse values
+                // beyond the exact integer envelope rather than round them.
+                if !scaled.is_finite()||scaled.abs()>9_007_199_254_740_991.0||(scaled-scaled.round()).abs()>1e-5{
+                    return Err("DATATABLE currency outside exact four-decimal range".into());
+                }
+                DaxValue::Currency(scaled.round() as i64)
+            }
+            (ColumnType::Date,DaxValue::DateTime(n))=>DaxValue::DateTime(n),
+            (ColumnType::Date,DaxValue::Text(s))=>DaxValue::DateTime(functions::parse_iso_to_serial(&s).ok_or("Invalid DATATABLE date literal")?),
+            _=>return Err("DATATABLE constant does not match declared column type".into()),
+        };
+        Ok(converted)
+    }
+    let Some((data,defs))=args.split_last() else{return Err("DATATABLE requires definitions and rows".into());};
+    if defs.is_empty()||defs.len()%2!=0||defs.len()>512{return Err("Invalid DATATABLE column definitions".into());}
+    let mut columns=Vec::new();let mut types=Vec::new();let mut col_index=HashMap::new();
+    for pair in defs.chunks_exact(2){
+        let(Expr::Text(name),Expr::Ident(kind))=(&pair[0],&pair[1]) else{return Err("DATATABLE requires literal column names and type keywords".into());};
+        if name.is_empty()||name.len()>512||col_index.insert(name.to_lowercase(),columns.len()).is_some(){return Err("Invalid or duplicate DATATABLE column".into());}
+        let kind=match kind.to_ascii_uppercase().as_str(){
+            "INTEGER"=>ColumnType::Integer,"DOUBLE"=>ColumnType::Decimal,"STRING"=>ColumnType::Text,
+            "BOOLEAN"=>ColumnType::Boolean,"CURRENCY"=>ColumnType::Currency,"DATETIME"=>ColumnType::Date,
+            _=>return Err("Unsupported DATATABLE type".into()),
+        };
+        columns.push(name.clone());types.push(kind);
+    }
+    let Expr::Call{name,args:rows}=data else{return Err("DATATABLE requires brace-delimited rows".into());};
+    if name!="__DATATABLE_LITERAL"||rows.len()>1_000_000||rows.len().saturating_mul(columns.len())>8_000_000{return Err("Invalid DATATABLE rows or budget exceeded".into());}
+    let mut out=Vec::with_capacity(rows.len());
+    for row in rows{
+        let Expr::Call{name,args:cells}=row else{return Err("DATATABLE requires a brace-delimited row".into());};
+        if name!="__DATATABLE_LITERAL"||cells.len()!=columns.len(){return Err("DATATABLE row width differs from schema".into());}
+        out.push(cells.iter().zip(&types).map(|(e,t)|coerce(literal(e)?,*t)).collect::<Result<Vec<_>,String>>()?);
+    }
+    Ok(DaxTableData{name:"__datatable".into(),columns,col_index,col_types:types,rows:out,sort_by_columns:HashMap::new(),is_calculated:false})
+}
+
+#[cfg(test)]
+mod datatable_regression{
+    use super::*;
+    #[test]
+    fn typed_datatable_materializes_values_without_model_access(){
+        let model=DaxModel::new();
+        let expression=r#"DATATABLE("Id", INTEGER, "Label", STRING, "Enabled", BOOLEAN, "Price", CURRENCY, "Day", DATETIME, {{1,"a,b",TRUE,12.3456,DATE(2025,6,9)},{-2,BLANK(),FALSE,-1.25,BLANK()}})"#;
+        let table=super::super::evaluate_table_ast("Typed",&parse_dax(expression).unwrap(),&model,&FilterContext::default()).unwrap();
+        assert_eq!(table.col_types,vec![ColumnType::Integer,ColumnType::Text,ColumnType::Boolean,ColumnType::Currency,ColumnType::Date]);
+        assert_eq!(table.rows[0],vec![DaxValue::Integer(1),DaxValue::Text("a,b".into()),DaxValue::Boolean(true),DaxValue::Currency(123456),DaxValue::DateTime(functions::civil_to_serial(2025,6,9))]);
+        assert_eq!(table.rows[1][1],DaxValue::Blank);
+        assert_eq!(table.rows[1][3],DaxValue::Currency(-12500));
+    }
+    #[test]
+    fn native_model_sync_and_table_variables_use_datatable(){
+        let mut model=DaxModel::new();
+        model.sync_from_payload(crate::dax::DaxModelSyncPayload{
+            tables:vec![crate::dax::DaxTableInput{name:"Lookup".into(),is_calculated:true,
+                expression:Some(r#"DATATABLE("Id",INTEGER,{{1},{2}})"#.into()),..Default::default()}],
+            relationships:vec![],measures:vec![],functions:vec![]
+        });
+        assert!(model.calculated_errors.is_empty(),"{:?}",model.calculated_errors);
+        assert_eq!(model.evaluate_dax("SUM(Lookup[Id])",&FilterContext::default()).unwrap().as_f64(),Some(3.0));
+        assert_eq!(model.evaluate_dax(r#"VAR T=DATATABLE("Id",INTEGER,{{1},{2}}) RETURN COUNTROWS(T)"#,&FilterContext::default()).unwrap().as_f64(),Some(2.0));
+    }
+    #[test]
+    fn rejects_bad_width_duplicate_names_and_nonconstant_expressions(){
+        let model=DaxModel::new();
+        for src in [r#"DATATABLE("A",INTEGER,{{1,2}})"#,r#"DATATABLE("A",INTEGER,"a",INTEGER,{{1,2}})"#,r#"DATATABLE("A",INTEGER,{{[Measure]}})"#,r#"DATATABLE("A",INTEGER,{{1.5}})"#]{
+            let expr=parse_dax(src).unwrap();
+            assert!(super::super::evaluate_table_ast("Bad",&expr,&model,&FilterContext::default()).is_err(),"{src}");
+        }
+    }
+}
+
+// Anonymous constructors evaluate scalar expressions in the original row
+// and filter context. They carry no model lineage.
+fn eval_constructor(args:&[Expr],model:&DaxModel,ctx:&FilterContext,row_stack:&[RowContext<'_>],vars:&VarScope)->Result<DaxTableData,String>{
+    let mut rows=Vec::with_capacity(args.len());
+    let mut width=None;
+    for arg in args{
+        let Expr::Call{name,args:cells}=arg else{return Err("Invalid table row".into());};
+        if name!="__TABLE_TUPLE"||cells.is_empty()||cells.len()>256||width.is_some_and(|w|w!=cells.len()){
+            return Err("Table constructor rows require equal width".into());
+        }
+        width=Some(cells.len());
+        if args.len().saturating_mul(cells.len())>8_000_000{return Err("Table constructor cell limit exceeded".into());}
+        rows.push(cells.iter().map(|cell|evaluate_scoped(cell,model,ctx,row_stack,vars)).collect::<Result<Vec<_>,String>>()?);
+    }
+    let width=width.unwrap_or(1);
+    let columns:Vec<String>=(0..width).map(|i|if width==1{"Value".into()}else{format!("Value{}",i+1)}).collect();
+    let mut types=Vec::with_capacity(width);
+    for i in 0..width{
+        let mut kind=None;
+        for row in &rows{
+            let next=match row[i]{
+                DaxValue::Blank=>continue,DaxValue::Integer(_)=>ColumnType::Integer,DaxValue::Decimal(_)=>ColumnType::Decimal,
+                DaxValue::Currency(_)=>ColumnType::Currency,DaxValue::Text(_)=>ColumnType::Text,DaxValue::Boolean(_)=>ColumnType::Boolean,
+                DaxValue::DateTime(_)=>ColumnType::Date,
+            };
+            kind=Some(match (kind,next){
+                (None,t)=>t,(Some(t),u) if t==u=>t,
+                (Some(ColumnType::Integer),ColumnType::Decimal)|(Some(ColumnType::Decimal),ColumnType::Integer)=>ColumnType::Decimal,
+                (Some(ColumnType::Currency),ColumnType::Integer)|(Some(ColumnType::Integer),ColumnType::Currency)=>ColumnType::Currency,
+                (Some(ColumnType::Decimal),ColumnType::Currency)|(Some(ColumnType::Currency),ColumnType::Decimal)=>ColumnType::Decimal,
+                _=>ColumnType::Text,
+            });
+        }
+        let kind=kind.unwrap_or(ColumnType::Text);
+        for row in &mut rows{
+            if row[i].is_blank(){continue;}
+            row[i]=match (kind,&row[i]){
+                (ColumnType::Text,v)=>DaxValue::Text(v.as_display_string()),
+                (ColumnType::Decimal,v)=>DaxValue::Decimal(v.as_f64().ok_or("Invalid constructor number")?),
+                (ColumnType::Currency,DaxValue::Integer(v))=>DaxValue::Currency(v.checked_mul(10_000).ok_or("Constructor currency overflow")?),
+                _=>row[i].clone(),
+            };
+        }
+        types.push(kind);
+    }
+    let col_index=columns.iter().enumerate().map(|(i,c)|(c.to_lowercase(),i)).collect();
+    Ok(DaxTableData{name:"__anonymous_constructor".into(),columns,col_index,col_types:types,rows,sort_by_columns:HashMap::new(),is_calculated:false})
+}
+
+#[cfg(test)]
+mod constructor_regression{
+    use super::*;
+    #[test]
+    fn constructor_rows_variables_and_tuple_membership(){
+        let model=DaxModel::new();let ctx=FilterContext::default();
+        for (src,want) in [
+            ("COUNTROWS({1,2,3})",3.0),
+            ("VAR T={ (1, 10), (2, 20) } RETURN SUMX(T,[Value2])",30.0),
+            ("IF((1,10) IN {(1,10),(2,20)},1,0)",1.0),
+            ("IF((1,20) IN {(1,10),(2,20)},1,0)",0.0),
+            ("IF(BLANK() IN {0},1,0)",0.0),
+            ("IF(0 IN {BLANK()},1,0)",0.0),
+        ]{assert_eq!(model.evaluate_dax(src,&ctx).unwrap().as_f64(),Some(want),"{src}");}
+        assert!(model.evaluate_dax("COUNTROWS({(1,2),3})",&ctx).is_err());
+        assert!(model.evaluate_dax("COUNTROWS(UNION({1},{(1,2)}))",&ctx).is_err());
+    }
+    #[test]
+    fn anonymous_constructor_uses_scalar_variable_and_typed_rows(){
+        let model=DaxModel::new();
+        let table=super::super::evaluate_table_ast("T",&parse_dax("VAR A=2 RETURN {(A,1.5),(A+1,2)}").unwrap(),&model,&FilterContext::default()).unwrap();
+        assert_eq!(table.columns,vec!["Value1","Value2"]);
+        assert_eq!(table.col_types,vec![ColumnType::Integer,ColumnType::Decimal]);
+        assert_eq!(table.rows[1],vec![DaxValue::Integer(3),DaxValue::Decimal(2.0)]);
+    }
 }

@@ -66,6 +66,19 @@ fn synthetic_converted_pbip_metadata() {
         assert!(native.loaded_tables.is_empty());
         assert_eq!(native.tables.iter().map(|t|t.name.clone()).collect::<BTreeSet<_>>(),expected_tables);
         assert_eq!(native.relationships.len(),8);
+        let mut actual_filters: Vec<_> = native.report_filters.iter()
+            .map(|f| (f.table.as_str(),f.column.as_str(),f.operator.as_str(),f.values.iter().map(String::as_str).collect::<Vec<_>>())).collect();
+        actual_filters.sort();
+        let mut expected_filters = match name {
+            "Acme Outfitters - Overview.Report" => vec![("Orders","Status","notIn",vec!["Cancelled"])],
+            "Acme Outfitters - Stores.Report" => vec![("Stores","Channel","in",vec!["Retail","Outlet"])],
+            "Acme Outfitters - Online.Report" => vec![("Stores","Channel","in",vec!["Online"]),("Web Sessions","Device","in",vec!["Mobile"])],
+            _=>panic!("Unexpected report"),
+        };
+        expected_filters.sort();
+        assert_eq!(actual_filters,expected_filters,"{name}: exact report filter predicates");
+        assert!(!native.warnings.iter().any(|w|w.starts_with("PBIR: report filter")),"{name}: unexpected filter omission");
+        println!("ACME report filters {name}: {:?}",actual_filters);
         let mut report_visuals = 0;
         let mut expected_omission_warnings = BTreeSet::new();
         for (page_id, page_name, count) in pages {

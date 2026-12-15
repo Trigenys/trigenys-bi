@@ -24,6 +24,7 @@ import {
 } from '../../bridge/tauriBridge';
 import { getSampleDatasets } from '../../data/sampleDatasets';
 import { hasEtlQuery } from '../helpers/etlQuery';
+import { etlRefreshBatch, etlCancelBatch } from '../../services/etl/etlClient';
 import { withTimeout, REFRESH_ALL_CEILING_MS } from '../helpers/async';
 import { rewriteTableRefsInDax } from '../helpers/daxRefs';
 import { mergeRefreshedColumns, nativePayloadToColumns, inferColumnsFromJsonRows } from '../helpers/tableData';
@@ -431,6 +432,9 @@ export const createModelSlice: StateCreator<BiState, [], [], ModelSlice> = (set,
   },
 
   refreshAllData: async () => {
+    if (get().isRefreshingData) return { refreshedTables: [], warnings: [], error: 'refresh-in-progress' };
+    if (get().activeRole) return { refreshedTables: [], warnings: [], error: 'refresh-disabled-in-role-view' };
+    let nativeBatchInFlight = false;
     // v0.12.1 (rede de segurança extra — ver `REFRESH_ALL_CEILING_MS`): a
     // função real roda numa closure `runRefreshAll`; o `Promise.race` com o
     // teto global garante que o botão "Atualizar" NUNCA fica preso além de
@@ -453,19 +457,47 @@ export const createModelSlice: StateCreator<BiState, [], [], ModelSlice> = (set,
       const pbipPath = get().sourcePbipPath;
       const pbipReport = get().sourcePbipReport;
 
-      // 1. Tabelas com consulta do Power Query: fonte bruta + etapas (ordem do
-      //    modelo; consultas que mesclam/acrescentam leem as já aplicadas).
-      const etlTableIds = new Set<string>();
-      for (const tbl of currentTables) {
-        if (!hasEtlQuery(get().appliedSteps[tbl.id])) continue;
-        etlTableIds.add(tbl.id);
-        currentStep.label = `consulta Power Query de "${tbl.name}"`;
-        try {
-          await get().refreshEtlTable(tbl.id, { skipSync: true });
-          refreshedTables.push(tbl.name);
-        } catch (err: any) {
-          warnings.push(`${tbl.name}: ${err?.message || String(err)}`);
+      // Persisted Power Query queries are one native transaction. Never
+      // fall back to per-table refresh after failure or a partial response.
+      const etlTables = currentTables.flatMap(tbl => {
+        const query = get().appliedSteps[tbl.id];
+        return hasEtlQuery(query) ? [{ tbl, query }] : [];
+      });
+      const etlTableIds = new Set(etlTables.map(x => x.tbl.id));
+      if(etlTables.length && currentTables.some(t=>!etlTableIds.has(t.id)&&t.sourceConfig&&(t.sourceConfig.type==='db'||t.sourceConfig.type==='rest'||!!t.sourceConfig.filePath))){
+        warnings.push('Atualização mista: apenas o lote Power Query usa transação global; outras fontes são independentes.');
+      }
+      if (etlTables.length) {
+        currentStep.label = 'Power Query (transação de todas as consultas)';
+        const roots = new Set(etlTables.map(({tbl}) => tbl.sourceConfig?.pbipRoot || pbipPath || undefined));
+        const normalized = (name:string) => name.toLowerCase();
+        if (roots.size > 1 || etlTables.some(({tbl,query}) => normalized(query.name) !== normalized(tbl.originalName || tbl.name))) {
+          throw new Error('Consultas com destinos ou projetos divergentes: atualização transacional recusada.');
         }
+        nativeBatchInFlight = true;
+        try {
+          const payloads = await etlRefreshBatch({ queries: etlTables.map(x=>x.query), pbipRoot: [...roots][0] });
+          const byName = new Map(payloads.map(p=>[normalized(p.tableName),p]));
+          if (payloads.length !== etlTables.length || byName.size !== etlTables.length ||
+              etlTables.some(({query})=>!byName.has(normalized(query.name)))) {
+            throw new Error('Resposta transacional inconsistente; reabra o projeto antes de atualizar novamente.');
+          }
+          // Publish all committed results together; preserve column IDs and
+          // metadata via the existing merge helper. One final native sync.
+          const updates = new Map(etlTables.map(({tbl,query})=>[tbl.id,{query,payload:byName.get(normalized(query.name))!}]));
+          set(state => ({
+            tables: state.tables.map(tbl=>{
+              const update=updates.get(tbl.id); if(!update)return tbl;
+              const p=update.payload;
+              return {...tbl,columns:mergeRefreshedColumns(nativePayloadToColumns(p as Parameters<typeof nativePayloadToColumns>[0],tbl.id),tbl.columns,tbl.id),
+                rows:p.rows,duckdbTable:p.tableName,rowsTruncated:!!p.truncated,totalRows:p.totalRows,
+                sourceConfig:tbl.sourceConfig?{...tbl.sourceConfig,lastRefreshedAt:new Date().toISOString()}:undefined};
+            }),
+            appliedQuerySnapshot:{...state.appliedQuerySnapshot,...Object.fromEntries(etlTables.map(({tbl,query})=>[tbl.id,query]))},
+            dataVersion:state.dataVersion+1,
+          }));
+          refreshedTables.push(...etlTables.map(({tbl})=>tbl.name));
+        } finally { nativeBatchInFlight=false; }
       }
 
       for (const tbl of currentTables) {
@@ -533,7 +565,7 @@ export const createModelSlice: StateCreator<BiState, [], [], ModelSlice> = (set,
       }
 
       // Refresh remaining PBIP tables if project came from a .pbip file
-      if (isTauriRuntime() && pbipPath) {
+      if (isTauriRuntime() && pbipPath && etlTableIds.size === 0) {
         currentStep.label = 'projeto .pbip (tabelas restantes)';
         try {
           const pbipRes = await withTimeout(refreshPbipTables(pbipPath, pbipReport || undefined), 'Projeto .pbip');
@@ -572,6 +604,10 @@ export const createModelSlice: StateCreator<BiState, [], [], ModelSlice> = (set,
         } catch (err: any) {
           warnings.push(`.pbip: ${err?.message || String(err)}`);
         }
+      }
+
+      if (pbipPath && etlTableIds.size && currentTables.some(t=>!etlTableIds.has(t.id)&&t.sourceConfig?.type==='pbip'&&!refreshedTables.includes(t.name))) {
+        warnings.push('Tabelas PBIP restantes não atualizadas: reimportação global bloqueada para preservar as consultas Power Query.');
       }
 
       // Always re-sync model schema & DuckDB and bump dataVersion so visuals recalculate cleanly
@@ -635,6 +671,11 @@ export const createModelSlice: StateCreator<BiState, [], [], ModelSlice> = (set,
     let ceilingTimer: ReturnType<typeof setTimeout> | undefined;
     const ceiling = new Promise<{ refreshedTables: string[]; warnings: string[]; error?: string }>(resolve => {
       ceilingTimer = setTimeout(() => {
+        if (nativeBatchInFlight) {
+          set({ refreshStatus: { type:'warning', message:'Tempo máximo atingido. Solicitando cancelamento seguro da transação.', timestamp:new Date().toLocaleTimeString('pt-BR') } });
+          void etlCancelBatch().catch(()=>false);
+          return;
+        }
         set({
           isRefreshingData: false,
           refreshStatus: {

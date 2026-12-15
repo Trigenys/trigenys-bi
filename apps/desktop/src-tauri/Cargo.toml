@@ -14,6 +14,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+mssql-rs = { git = "https://github.com/microsoft/mssql-rs", rev = "597d2932c8fdabd8bac153feadd012d6180d2bf9" }
+mssql-tds = { git = "https://github.com/microsoft/mssql-rs", rev = "597d2932c8fdabd8bac153feadd012d6180d2bf9" }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tempfile = "3"
+arrow-ipc = { version = "=60.2.0", default-features = false }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
@@ -35,7 +40,6 @@ clap = { version = "4", features = ["derive"] }
 # Frente C: `vetrobi export --format xlsx`. `calamine` (já no Cargo.toml) só
 # lê planilhas; escrever .xlsx exige uma crate própria.
 rust_xlsxwriter = "0.80"
-tempfile = "3"
 # Rodada 2, Frente D (docs/V013.md §D): PDF do relatório, montado no Rust a
 # partir de PNGs já renderizados no frontend (ECharts getDataURL / captura
 # HTML em 2x — ver `export/mod.rs` para a justificativa completa). MIT,

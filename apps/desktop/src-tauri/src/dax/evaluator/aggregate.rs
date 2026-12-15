@@ -13,7 +13,7 @@ pub(super) fn eval_rankx(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.len() < 2 {
         return Err("RANKX requer (tabela, expressão)".to_string());
@@ -26,13 +26,13 @@ pub(super) fn eval_rankx(
         Some(Expr::Blank) | None => &args[1],
         Some(e) => e,
     };
-    let target_val = evaluate_ast(value_expr, model, ctx, row_stack, vars)?;
+    let target_val = evaluate_scoped(value_expr, model, ctx, row_stack, vars)?;
     // BLANK compara como 0 (dax.guide/RANKX); RANKX nunca devolve BLANK sozinho.
     let target_num = if target_val.is_blank() { 0.0 } else { target_val.as_f64().unwrap_or(0.0) };
     let ascending = match args.get(3) {
         Some(Expr::Ident(s)) => s.eq_ignore_ascii_case("ASC"),
         Some(Expr::Blank) | None => false,
-        Some(ord_expr) => evaluate_ast(ord_expr, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0) == 1.0,
+        Some(ord_expr) => evaluate_scoped(ord_expr, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0) == 1.0,
     };
     let dense = match args.get(4) {
         Some(Expr::Ident(s)) => s.eq_ignore_ascii_case("DENSE"),
@@ -47,7 +47,7 @@ pub(super) fn eval_rankx(
         let row_ctx = RowContext { table: table_data, row_idx: r_idx };
         let mut next_stack = row_stack.to_vec();
         next_stack.push(row_ctx);
-        let v = evaluate_ast(&args[1], model, ctx, &next_stack, vars)?;
+        let v = evaluate_scoped(&args[1], model, ctx, &next_stack, vars)?;
         // BLANK is treated as 0 in RANKX comparisons (per dax.guide), not skipped.
         scores.push(if v.is_blank() { 0.0 } else { v.as_f64().unwrap_or(0.0) });
     }
@@ -92,7 +92,7 @@ pub(super) fn eval_percentile(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.len() < 2 {
         return Err(format!("{} requer (Tabela[Coluna], k)", fname));
@@ -100,7 +100,7 @@ pub(super) fn eval_percentile(
     let Some(Expr::TableColRef { table, column }) = args.first() else {
         return Err(format!("{} requer referência Tabela[Coluna]", fname));
     };
-    let k = evaluate_ast(&args[1], model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.5);
+    let k = evaluate_scoped(&args[1], model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.5);
     let tbl = model
         .get_table(table)
         .ok_or_else(|| format!("Tabela '{}' não encontrada", table))?;
@@ -126,7 +126,7 @@ pub(super) fn eval_countrows(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let Some(first) = args.first() else {
         return Err("COUNTROWS requer expressão de tabela".to_string());
@@ -148,7 +148,7 @@ pub(super) fn eval_isempty(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let Some(first) = args.first() else {
         return Ok(DaxValue::Boolean(true));
@@ -163,25 +163,21 @@ pub(super) fn eval_containsrow(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.len() < 2 {
         return Err("CONTAINSROW requer (tabela, valor1, ...)".to_string());
     }
     let (table_eval, row_indices, _) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
     let table_data = table_eval.as_ref();
-    let mut search_keys = Vec::with_capacity(args.len() - 1);
-    for a in &args[1..] {
-        search_keys.push(evaluate_ast(a, model, ctx, row_stack, vars)?.canonical_key());
+    if table_data.columns.len() != args.len() - 1 {
+        return Err("CONTAINSROW requires one search value per table column".into());
     }
-    let found = row_indices.iter().any(|&r_idx| {
-        let row = &table_data.rows[r_idx];
-        if search_keys.len() == 1 {
-            row.first().is_some_and(|cell| cell.canonical_key() == search_keys[0])
-        } else {
-            search_keys.len() <= row.len()
-                && search_keys.iter().enumerate().all(|(ci, k)| row[ci].canonical_key() == *k)
-        }
+    let mut search = Vec::with_capacity(args.len() - 1);
+    for a in &args[1..] {search.push(evaluate_scoped(a,model,ctx,row_stack,vars)?);}
+    let found=row_indices.iter().any(|&r_idx|{
+        let row=&table_data.rows[r_idx];
+        row.len()==search.len()&&row.iter().zip(&search).all(|(a,b)|a.strict_equals(b))
     });
     Ok(DaxValue::Boolean(found))
 }
@@ -194,7 +190,7 @@ pub(super) fn eval_x_aggregate(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.len() < 2 {
         return Err(format!("{} requer (tabela, expressão)", fname));
@@ -212,7 +208,7 @@ pub(super) fn eval_x_aggregate(
         for r_idx in row_indices {
             let mut next_stack = row_stack.to_vec();
             next_stack.push(RowContext { table: table_data, row_idx: r_idx });
-            let v = evaluate_ast(&args[1], model, iter_ctx, &next_stack, vars)?;
+            let v = evaluate_scoped(&args[1], model, iter_ctx, &next_stack, vars)?;
             if !v.is_blank() {
                 cnt += 1;
             }
@@ -224,7 +220,7 @@ pub(super) fn eval_x_aggregate(
     for r_idx in row_indices {
         let mut next_stack = row_stack.to_vec();
         next_stack.push(RowContext { table: table_data, row_idx: r_idx });
-        let v = evaluate_ast(&args[1], model, iter_ctx, &next_stack, vars)?;
+        let v = evaluate_scoped(&args[1], model, iter_ctx, &next_stack, vars)?;
         if !v.is_blank() {
             if !matches!(v, DaxValue::DateTime(_)) {
                 all_datetime = false;
@@ -266,7 +262,7 @@ pub(super) fn eval_percentilex(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.len() < 3 {
         return Err(format!("{} requer (tabela, expressão, k)", fname));
@@ -274,12 +270,12 @@ pub(super) fn eval_percentilex(
     let (table_eval, row_indices, _table_ctx) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
     let iter_ctx = ctx; // expressão roda no contexto externo (ver eval_x_aggregate)
     let table_data = table_eval.as_ref();
-    let k = evaluate_ast(&args[2], model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.5);
+    let k = evaluate_scoped(&args[2], model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.5);
     let mut vals = Vec::new();
     for r_idx in row_indices {
         let mut next_stack = row_stack.to_vec();
         next_stack.push(RowContext { table: table_data, row_idx: r_idx });
-        let v = evaluate_ast(&args[1], model, iter_ctx, &next_stack, vars)?;
+        let v = evaluate_scoped(&args[1], model, iter_ctx, &next_stack, vars)?;
         if !v.is_blank() {
             if let Some(n) = v.as_f64() {
                 vals.push(n);
@@ -297,7 +293,7 @@ pub(super) fn eval_concatenatex(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.len() < 2 {
         return Err("CONCATENATEX requer (tabela, expressão, [delimitador])".to_string());
@@ -306,7 +302,7 @@ pub(super) fn eval_concatenatex(
     let iter_ctx = ctx; // expressão roda no contexto externo (ver eval_x_aggregate)
     let table_data = table_eval.as_ref();
     let delim = if args.len() >= 3 {
-        evaluate_ast(&args[2], model, ctx, row_stack, vars)?.as_display_string()
+        evaluate_scoped(&args[2], model, ctx, row_stack, vars)?.as_display_string()
     } else {
         String::new()
     };
@@ -315,11 +311,11 @@ pub(super) fn eval_concatenatex(
     for r_idx in row_indices {
         let mut next_stack = row_stack.to_vec();
         next_stack.push(RowContext { table: table_data, row_idx: r_idx });
-        let v = evaluate_ast(&args[1], model, iter_ctx, &next_stack, vars)?;
+        let v = evaluate_scoped(&args[1], model, iter_ctx, &next_stack, vars)?;
         if !v.is_blank() {
             let text = v.as_display_string();
             let sort_k = if let Some(ord_e) = args.get(3) {
-                evaluate_ast(ord_e, model, iter_ctx, &next_stack, vars)?.as_display_string()
+                evaluate_scoped(ord_e, model, iter_ctx, &next_stack, vars)?.as_display_string()
             } else {
                 String::new()
             };
@@ -343,7 +339,7 @@ pub(super) fn eval_xnpv_xirr(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let min_args = if fname == "XNPV" { 4 } else { 3 };
     if args.len() < min_args {
@@ -358,14 +354,14 @@ pub(super) fn eval_xnpv_xirr(
         return Ok(DaxValue::Blank);
     }
     if fname == "XNPV" {
-        let rate = evaluate_ast(&args[3], model, ctx, row_stack, vars)?
+        let rate = evaluate_scoped(&args[3], model, ctx, row_stack, vars)?
             .as_f64()
             .ok_or("XNPV: taxa deve ser numérica")?;
         calc_xnpv(rate, &flows).map(DaxValue::number_smart)
     } else {
         let guess = match args.get(3) {
             None | Some(Expr::Blank) => 0.1,
-            Some(e) => evaluate_ast(e, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.1),
+            Some(e) => evaluate_scoped(e, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.1),
         };
         calc_xirr(&flows, guess).map(DaxValue::number_smart)
     }
@@ -379,7 +375,7 @@ pub(super) fn eval_dated_flows(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<Vec<DatedFlow>, String> {
     let (table_eval, row_indices, _table_ctx) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
     let iter_ctx = ctx; // expressão roda no contexto externo (ver eval_x_aggregate)
@@ -388,14 +384,14 @@ pub(super) fn eval_dated_flows(
     for r_idx in row_indices {
         let mut next_stack = row_stack.to_vec();
         next_stack.push(RowContext { table: table_data, row_idx: r_idx });
-        let value = evaluate_ast(&args[1], model, iter_ctx, &next_stack, vars)?;
+        let value = evaluate_scoped(&args[1], model, iter_ctx, &next_stack, vars)?;
         if value.is_blank() {
             continue;
         }
         let amount = value
             .as_f64()
             .ok_or_else(|| format!("{}: valor não numérico '{}'", fname, value.as_display_string()))?;
-        let date = evaluate_ast(&args[2], model, iter_ctx, &next_stack, vars)?;
+        let date = evaluate_scoped(&args[2], model, iter_ctx, &next_stack, vars)?;
         let day = match &date {
             DaxValue::Integer(_) | DaxValue::Decimal(_) | DaxValue::Currency(_) => {
                 date.as_f64().unwrap_or(0.0).floor() as i64

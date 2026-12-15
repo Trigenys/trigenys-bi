@@ -139,6 +139,7 @@ export interface PbiRelationshipMeta {
   toColumn: string;
   cardinality: string;
   crossFilterDirection: string;
+    securityFilterDirection?: 'single' | 'both' | 'none' | null;
   isActive: boolean;
 }
 
@@ -255,6 +256,7 @@ export interface PbiFunctionMeta {
 }
 
 export interface PbiProjectSummary {
+  reportFilters?: (PbiFilterMeta & { operator: 'in' | 'notIn' })[];
   sourceType: 'pbip' | 'pbix';
   projectName: string;
   rootPath: string;
@@ -277,6 +279,7 @@ export interface ExportPbipFilter {
 }
 
 export interface ExportPbipPayload {
+  reportFilters?: { table: string; column: string; operator: 'in' | 'notIn'; values: string[] }[];
   projectName: string;
   tables: {
     name: string;
@@ -307,6 +310,7 @@ export interface ExportPbipPayload {
      * "1:N"/"1:1"/"N:N" — ver `pbip_writer.rs::save_pbip_project`. */
     cardinality?: string;
     crossFilterDirection: string;
+    securityFilterDirection?: 'single' | 'both' | 'none' | null;
     isActive: boolean;
   }[];
   measures: {
@@ -471,6 +475,7 @@ export interface DaxModelSyncPayload {
      * `DaxModel::compute_relationship_cardinality_sides` no Rust. */
     cardinality?: string;
     crossFilterDirection: string;
+    securityFilterDirection?: 'single' | 'both' | 'none' | null;
     isActive: boolean;
   }[];
   measures: {
@@ -700,7 +705,10 @@ export async function savePbipProject(
 }
 
 export async function syncModelToRust(payload: DaxModelSyncPayload): Promise<number> {
-  return await invoke<number>('sync_model_to_rust', { payload });
+  const relationshipSecurity=payload.relationships.map(r=>({
+    fromTable:r.fromTable,fromColumn:r.fromColumn,toTable:r.toTable,toColumn:r.toColumn,direction:r.securityFilterDirection??'single'
+  }));
+  return await invoke<number>('sync_model_to_rust', { payload, relationshipSecurity });
 }
 
 /** v0.12 Frente A2 (RLS): role definitions (TMDL `definition/roles/*.tmdl`
@@ -1668,3 +1676,29 @@ export async function openNewAppWindow(): Promise<void> {
   });
 }
 
+
+/** SQL Server password is write-only. Profile is endpoint-bound metadata. */
+export interface SqlServerProfile {
+  id: string;
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+}
+export async function createSqlServerProfile(host:string,port:number,database:string,user:string,password:string):Promise<SqlServerProfile>{
+  const profile = await invoke<SqlServerProfile>('sqlserver_create_profile',{host,port,database,user,password});
+  return profile;
+}
+export async function forgetSqlServerProfile(profile:SqlServerProfile):Promise<void>{
+  return invoke<void>('sqlserver_forget_profile',{profile});
+}
+export async function listSqlServerTables(profile:SqlServerProfile):Promise<unknown>{
+  return invoke<unknown>('sqlserver_list_tables',{profile});
+}
+export async function previewSqlServerTable(profile:SqlServerProfile,schema:string,table:string,limit=500):Promise<TypedSqlResult>{
+  return validateTypedSqlResult(await invoke<unknown>('sqlserver_preview_table',{profile,schema,table,limit}));
+}
+
+export async function importSqlServerTable(profile:SqlServerProfile,schema:string,table:string):Promise<NativeImportedTable>{
+  return invoke<NativeImportedTable>('sqlserver_import_table',{profile,schema,table});
+}

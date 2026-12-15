@@ -8,13 +8,13 @@ pub(super) fn eval_calculate(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.is_empty() {
         return Err("CALCULATE requer ao menos 1 argumento".to_string());
     }
     let next_ctx = calculate_context_for_args(&args[1..], model, ctx, row_stack, vars)?;
-    evaluate_ast(&args[0], model, &next_ctx, &[], vars)
+    evaluate_scoped(&args[0], model, &next_ctx, &[], vars)
 }
 
 /// Scoped adaptation of MetricCraft's modifier-before-filter ordering and
@@ -25,7 +25,7 @@ pub(super) fn calculate_context_for_args(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<FilterContext, String> {
     let mut next_ctx = apply_context_transition(model, ctx, row_stack);
     let removes = |e: &Expr| matches!(e, Expr::Call { name, .. }
@@ -34,7 +34,18 @@ pub(super) fn calculate_context_for_args(
         apply_calculate_modifier(e, model, ctx, &mut next_ctx, row_stack, vars)?;
     }
     let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut seen_membership: HashSet<(String, Vec<String>)> = HashSet::new();
     for e in filters.iter().filter(|e| !removes(e)) {
+        let (candidate, keep) = match e {
+            Expr::Call { name, args } if name.eq_ignore_ascii_case("KEEPFILTERS") && args.len() == 1 => (&args[0], true),
+            _ => (e, false),
+        };
+        if let Expr::Call { name, args } = candidate {
+            if name.eq_ignore_ascii_case("CONTAINSROW") {
+                apply_membership_filter(args, model, ctx, &mut next_ctx, row_stack, vars, keep, &mut seen_membership)?;
+                continue;
+            }
+        }
         let key = match e {
             Expr::Binary { .. } | Expr::InList { .. } | Expr::Unary { .. } =>
                 find_primary_table_col(e).map(|(t, c)| (t.to_lowercase(), c.to_lowercase())),
@@ -64,13 +75,13 @@ pub(super) fn eval_selectedvalue(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let Some(Expr::TableColRef { table, column }) = args.first() else {
         return Err("SELECTEDVALUE requer Tabela[Coluna]".to_string());
     };
     let alt = if args.len() >= 2 {
-        evaluate_ast(&args[1], model, ctx, row_stack, vars)?
+        evaluate_scoped(&args[1], model, ctx, row_stack, vars)?
     } else {
         DaxValue::Blank
     };
@@ -166,7 +177,7 @@ pub(super) fn eval_first_last_nonblank(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.len() < 2 {
         return Err(format!("{} requer (Tabela[Coluna], expressão)", fname));
@@ -198,12 +209,70 @@ pub(super) fn eval_first_last_nonblank(
         let mut set = HashSet::new();
         set.insert(k);
         test_ctx.set_column_filter(&tbl.name, column, set);
-        let res = evaluate_ast(&args[1], model, &test_ctx, row_stack, vars)?;
+        let res = evaluate_scoped(&args[1], model, &test_ctx, row_stack, vars)?;
         if !res.is_blank() {
             return Ok(v);
         }
     }
     Ok(DaxValue::Blank)
+}
+
+// DashCraft's same-table predicate-to-tuple contract, adapted to the
+// existing native filter context. Evaluate the source once in the caller's
+// context and keep exact membership rather than independent column sets.
+fn apply_membership_filter(
+    args: &[Expr], model: &DaxModel, outer_ctx: &FilterContext,
+    next_ctx: &mut FilterContext, row_stack: &[RowContext<'_>], vars: &VarScope,
+    keep: bool, seen: &mut HashSet<(String, Vec<String>)>,
+) -> Result<(), String> {
+    let Some(Expr::TableColRef { table, .. }) = args.get(1) else {
+        return Err("CALCULATE membership requires direct model column references".into());
+    };
+    let target = model.get_table(table).ok_or("Unknown membership target table")?;
+    let mut positions = Vec::new();
+    for arg in &args[1..] {
+        let Expr::TableColRef { table: t, column } = arg else {
+            return Err("CALCULATE membership requires direct model column references".into());
+        };
+        if !t.eq_ignore_ascii_case(table) {
+            return Err("CALCULATE membership requires columns from one table".into());
+        }
+        let idx = target.get_col_idx(column).ok_or("Unknown membership target column")?;
+        if positions.contains(&idx) { return Err("Duplicate membership target column".into()); }
+        positions.push(idx);
+    }
+    let (source, indices, _) = eval_table_expr(&args[0], model, outer_ctx, row_stack, vars)?;
+    let source = source.as_ref();
+    if source.columns.len() != positions.len() {
+        return Err("CONTAINSROW requires one search value per table column".into());
+    }
+    // Normalize column order so equivalent reordered filters intersect.
+    let mut order: Vec<usize> = (0..positions.len()).collect();
+    order.sort_by_key(|&i| positions[i]);
+    let names: Vec<String> = order.iter().map(|&i| target.columns[positions[i]].to_lowercase()).collect();
+    let table_key = target.name.to_lowercase();
+    let repeated = !seen.insert((table_key.clone(), names.clone()));
+    let mut tuples: HashSet<Vec<ValueKey>> = HashSet::new();
+    for row in &target.rows {
+        if indices.iter().any(|&i| {
+            let other = &source.rows[i];
+            other.len() == positions.len() && positions.iter().zip(other).all(|(&p, v)| row[p].strict_equals(v))
+        }) {
+            tuples.insert(order.iter().map(|&i| row[positions[i]].value_key()).collect());
+        }
+    }
+    if keep || repeated {
+        if let Some(prior) = next_ctx.tuple_filters.iter().find(|tf| tf.table == table_key && tf.columns == names) {
+            tuples.retain(|v| prior.tuples.contains(v));
+        }
+    } else {
+        for name in &names {
+            next_ctx.clear_column(&table_key, name);
+            if let Some(ranges) = next_ctx.range_filters.get_mut(&table_key) { ranges.remove(name); }
+        }
+    }
+    next_ctx.set_tuple_filter(&table_key, &names, tuples);
+    Ok(())
 }
 
 pub(super) fn apply_calculate_modifier(
@@ -212,8 +281,11 @@ pub(super) fn apply_calculate_modifier(
     outer_ctx: &FilterContext,
     next_ctx: &mut FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(), String> {
+    if matches!(expr, Expr::Ident(id) if matches!(vars.get(&id.to_lowercase()), Some(VarValue::Table(_))) || model.get_table(id).is_some() && !vars.contains_key(&id.to_lowercase())) {
+        return apply_table_filter(expr, model, outer_ctx, next_ctx, row_stack, vars, false);
+    }
     if let Expr::Call { name, args } = expr {
         let upper = name.trim().to_uppercase();
         match upper.as_str() {
@@ -330,13 +402,16 @@ pub(super) fn apply_calculate_modifier(
                 }
                 "KEEPFILTERS" => {
                     if let Some(inner) = args.first() {
+                        if matches!(inner, Expr::Ident(id) if matches!(vars.get(&id.to_lowercase()), Some(VarValue::Table(_))) || model.get_table(id).is_some() && !vars.contains_key(&id.to_lowercase())) {
+                            return apply_table_filter(inner, model, outer_ctx, next_ctx, row_stack, vars, true);
+                        }
                         let is_table_filter = matches!(
                             inner,
                             Expr::Call { name, .. } if matches!(
                                 name.trim().to_uppercase().as_str(),
                                 "FILTER" | "VALUES" | "DISTINCT" | "SUMMARIZE" | "ADDCOLUMNS" | "SELECTCOLUMNS"
                                     | "UNION" | "INTERSECT" | "EXCEPT" | "CROSSJOIN" | "TOPN" | "CALCULATETABLE"
-                                    | "RELATEDTABLE" | "TREATAS"
+                                    | "RELATEDTABLE" | "TREATAS" | "GENERATE" | "GENERATEALL" | "NATURALINNERJOIN" | "NATURALLEFTOUTERJOIN"
                             )
                         );
                         if is_table_filter {
@@ -355,7 +430,7 @@ pub(super) fn apply_calculate_modifier(
                                     let mut allowed = HashSet::new();
                                     for r_idx in 0..tbl.rows.len() {
                                         let rc = RowContext { table: tbl, row_idx: r_idx };
-                                        let v = evaluate_ast(inner, model, outer_ctx, std::slice::from_ref(&rc), vars)?;
+                                        let v = evaluate_scoped(inner, model, outer_ctx, std::slice::from_ref(&rc), vars)?;
                                         if v.as_bool() {
                                             allowed.insert(tbl.rows[r_idx][cidx].value_key());
                                         }
@@ -381,7 +456,7 @@ pub(super) fn apply_calculate_modifier(
                 "DATEADD" => {
                     if args.len() >= 3 {
                         if let Expr::TableColRef { table, column } = &args[0] {
-                            let shift = evaluate_ast(&args[1], model, outer_ctx, row_stack, vars)?
+                            let shift = evaluate_scoped(&args[1], model, outer_ctx, row_stack, vars)?
                                 .as_f64()
                                 .unwrap_or(0.0) as i32;
                             let interval = match &args[2] {
@@ -450,7 +525,7 @@ pub(super) fn apply_calculate_modifier(
                 "PARALLELPERIOD" => {
                     if args.len() >= 3 {
                         if let Expr::TableColRef { table, column } = &args[0] {
-                            let shift = evaluate_ast(&args[1], model, outer_ctx, row_stack, vars)?
+                            let shift = evaluate_scoped(&args[1], model, outer_ctx, row_stack, vars)?
                                 .as_f64()
                                 .unwrap_or(0.0) as i32;
                             let interval = match &args[2] {
@@ -471,7 +546,7 @@ pub(super) fn apply_calculate_modifier(
                         };
                         let year_end = if upper == "DATESYTD" {
                             args.get(1)
-                                .map(|e| evaluate_ast(e, model, outer_ctx, row_stack, vars))
+                                .map(|e| evaluate_scoped(e, model, outer_ctx, row_stack, vars))
                                 .transpose()?
                                 .map(|v| parse_fiscal_year_end(&v.as_display_string()))
                                 .unwrap_or((12, 31))
@@ -485,8 +560,8 @@ pub(super) fn apply_calculate_modifier(
                 "DATESBETWEEN" => {
                     if args.len() >= 3 {
                         if let Expr::TableColRef { table, column } = &args[0] {
-                            let start_s = evaluate_ast(&args[1], model, outer_ctx, row_stack, vars)?.as_display_string();
-                            let end_s = evaluate_ast(&args[2], model, outer_ctx, row_stack, vars)?.as_display_string();
+                            let start_s = evaluate_scoped(&args[1], model, outer_ctx, row_stack, vars)?.as_display_string();
+                            let end_s = evaluate_scoped(&args[2], model, outer_ctx, row_stack, vars)?.as_display_string();
                             apply_dates_between(model, next_ctx, table, column, &start_s, &end_s);
                         }
                     }
@@ -495,8 +570,8 @@ pub(super) fn apply_calculate_modifier(
                 "DATESINPERIOD" => {
                     if args.len() >= 4 {
                         if let Expr::TableColRef { table, column } = &args[0] {
-                            let start_s = evaluate_ast(&args[1], model, outer_ctx, row_stack, vars)?.as_display_string();
-                            let count = evaluate_ast(&args[2], model, outer_ctx, row_stack, vars)?.as_f64().unwrap_or(0.0) as i32;
+                            let start_s = evaluate_scoped(&args[1], model, outer_ctx, row_stack, vars)?.as_display_string();
+                            let count = evaluate_scoped(&args[2], model, outer_ctx, row_stack, vars)?.as_f64().unwrap_or(0.0) as i32;
                             let interval = match &args[3] {
                                 Expr::Ident(s) => s.to_uppercase(),
                                 _ => "DAY".to_string(),
@@ -534,6 +609,7 @@ pub(super) fn apply_calculate_modifier(
                 // same table.
                 "VALUES" | "DISTINCT" | "SUMMARIZE" | "SUMMARIZECOLUMNS" | "ADDCOLUMNS"
                 | "SELECTCOLUMNS" | "UNION" | "INTERSECT" | "EXCEPT" | "CROSSJOIN"
+                | "GENERATE" | "GENERATEALL" | "NATURALINNERJOIN" | "NATURALLEFTOUTERJOIN"
                 | "GENERATESERIES" | "TOPN" | "CALCULATETABLE" | "RELATEDTABLE" | "CALENDAR"
                 | "CALENDARAUTO" | "OFFSET" | "INDEX" | "WINDOW" => {
                     apply_table_filter(expr, model, outer_ctx, next_ctx, row_stack, vars, false)?;
@@ -564,7 +640,7 @@ pub(super) fn apply_calculate_modifier(
                 let mut allowed = HashSet::new();
                 for r_idx in 0..tbl.rows.len() {
                     let rc = RowContext { table: tbl, row_idx: r_idx };
-                    let v = evaluate_ast(expr, model, outer_ctx, &[rc], vars)?;
+                    let v = evaluate_scoped(expr, model, outer_ctx, &[rc], vars)?;
                     if v.as_bool() {
                         allowed.insert(tbl.rows[r_idx][cidx].value_key());
                     }
@@ -588,21 +664,32 @@ pub(super) fn apply_treatas(
     outer_ctx: &FilterContext,
     next_ctx: &mut FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
     keep: bool,
 ) -> Result<(), String> {
     if args.len() < 2 {
-        return Ok(());
+        return Err("TREATAS requires a table and target columns".into());
     }
     let (src_tbl, src_indices, _) = eval_table_expr(&args[0], model, outer_ctx, row_stack, vars)?;
     let src_data = src_tbl.as_ref();
+    if src_data.columns.len() != args.len() - 1 {
+        return Err("TREATAS requires one target column per source column".into());
+    }
+    if src_indices.iter().any(|&i| src_data.rows[i].len() != src_data.columns.len()) {
+        return Err("TREATAS source contains an invalid row width".into());
+    }
     let mut by_table: HashMap<String, Vec<(usize, String)>> = HashMap::new();
+    let mut seen = HashSet::new();
     for (col_pos, col_expr) in args[1..].iter().enumerate() {
-        if let Expr::TableColRef { table, column } = col_expr {
-            if model.get_table(table).is_some() {
-                by_table.entry(table.clone()).or_default().push((col_pos, column.clone()));
-            }
+        let Expr::TableColRef { table, column } = col_expr else {
+            return Err("TREATAS targets must be model columns".into());
+        };
+        let target = model.get_table(table).ok_or("Unknown TREATAS target table")?;
+        let idx = target.get_col_idx(column).ok_or("Unknown TREATAS target column")?;
+        if !seen.insert((target.name.to_lowercase(), idx)) {
+            return Err("Duplicate TREATAS target column".into());
         }
+        by_table.entry(target.name.clone()).or_default().push((col_pos, target.columns[idx].clone()));
     }
     for (table, cols) in by_table {
         if cols.len() == 1 {
@@ -650,7 +737,7 @@ pub(super) fn apply_table_filter(
     outer_ctx: &FilterContext,
     next_ctx: &mut FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
     keep: bool,
 ) -> Result<(), String> {
     let (tbl_eval, kept_indices, _) = eval_table_expr(expr, model, outer_ctx, row_stack, vars)?;
@@ -661,7 +748,7 @@ pub(super) fn apply_table_filter(
             // combinations using the existing tuple-filter representation.
             tbl.columns.iter().enumerate().map(|(i, c)| (i, tbl.name.clone(), c.clone())).collect()
         }
-        TableEval::Owned(_) => {
+        TableEval::Owned(_) | TableEval::Shared(_) => {
             (0..tbl.columns.len()).filter_map(|i| column_lineage(model, tbl, i).map(|(t, c)| (i, t, c))).collect()
         }
     };
@@ -722,7 +809,7 @@ pub(super) fn eval_lookupvalue(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let Some(Expr::TableColRef { table: res_table, column: res_col }) = args.first() else {
         return Err("LOOKUPVALUE requer Tabela[ColunaResultado] no 1º argumento".to_string());
@@ -737,7 +824,7 @@ pub(super) fn eval_lookupvalue(
     let has_alternate = args.len() >= 4 && args.len().is_multiple_of(2);
     let pairs_end = if has_alternate { args.len() - 1 } else { args.len() };
     let alternate = if has_alternate {
-        evaluate_ast(&args[args.len() - 1], model, ctx, row_stack, vars)?
+        evaluate_scoped(&args[args.len() - 1], model, ctx, row_stack, vars)?
     } else {
         DaxValue::Blank
     };
@@ -751,7 +838,7 @@ pub(super) fn eval_lookupvalue(
         let scidx = tbl
             .get_col_idx(scol)
             .ok_or_else(|| format!("Coluna '{}[{}]' não encontrada", tbl.name, scol))?;
-        let target_val = evaluate_ast(&args[i + 1], model, ctx, row_stack, vars)?;
+        let target_val = evaluate_scoped(&args[i + 1], model, ctx, row_stack, vars)?;
         criteria.push((scidx, target_val));
         i += 2;
     }

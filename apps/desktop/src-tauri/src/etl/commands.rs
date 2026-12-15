@@ -6,7 +6,7 @@ use super::m_to::query_to_m;
 use super::model::{EtlQuery, EtlSource};
 use super::raw::{load_raw, visible_columns, EtlColumn, RawLoadResult};
 use super::sql::{clean_err, compile, quote_ident, Compiled, ROW_IDX};
-use crate::engine::duckdb_store::{build_table_payload_pub, execute_select_query, DuckDbStore, ImportedTablePayload};
+use crate::engine::duckdb_store::{build_table_payload_unversioned, bump_table_version, execute_select_query, DuckDbStore, ImportedTablePayload};
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as JsonValue};
@@ -200,7 +200,7 @@ fn etl_apply_with_policy(db: &DuckDbStore, query: &EtlQuery, target_table: &str,
             query.name, target_table
         ));
     }
-    let conn = lock(db)?;
+    let mut conn = lock(db)?;
     ensure_raw(&conn, query)?;
     let compiled = compile(&conn, query, None)?;
     if let Some((i, msg)) = &compiled.failed {
@@ -216,14 +216,209 @@ fn etl_apply_with_policy(db: &DuckDbStore, query: &EtlQuery, target_table: &str,
     let body = compiled
         .chain
         .select(&select_visible(&compiled), &format!("ORDER BY {}", quote_ident(ROW_IDX)));
-    conn.execute_batch(&format!("CREATE OR REPLACE TABLE {} AS {}", quote_ident(target_table), body))
-        .map_err(|e| format!("Erro ao aplicar a consulta '{}': {}", query.name, clean_err(&e.to_string())))?;
-    let mut payload = build_table_payload_pub(&conn, target_table, &query.name)?;
+    let mut payload = replace_target_atomically(&mut conn,target_table,&body, |tx| {
+        build_table_payload_unversioned(tx,target_table,&query.name)
+    }).map_err(|e|format!("Erro ao aplicar a consulta '{}': {}",query.name,e))?;
+    bump_table_version(target_table);
     payload.table_name = target_table.to_string();
     payload.original_name = query.name.clone();
     payload.source_path = query.source.path.clone();
     payload.sheet_name = query.source.sheet.clone();
     Ok(Some(payload))
+}
+
+/// Keep replacement and payload validation in one native transaction.
+/// DuckDB rolls back on drop, including on early error or unwinding.
+fn replace_target_atomically<T>(conn:&mut duckdb::Connection,target:&str,body:&str,
+    validate:impl FnOnce(&duckdb::Connection)->Result<T,String>) -> Result<T,String> {
+    let tx=conn.transaction().map_err(|e|clean_err(&e.to_string()))?;
+    tx.execute_batch(&format!("CREATE OR REPLACE TABLE {} AS {}",quote_ident(target),body))
+        .map_err(|e|clean_err(&e.to_string()))?;
+    let value=validate(&tx)?;
+    tx.commit().map_err(|e|clean_err(&e.to_string()))?;
+    Ok(value)
+}
+
+#[cfg(test)]
+mod atomic_target_tests {
+    use super::*;
+    #[test]
+    fn target_replacement_rolls_back_after_payload_failure() {
+        let db=DuckDbStore::new_in_memory().unwrap();
+        let mut conn=lock(&db).unwrap();
+        conn.execute_batch("CREATE TABLE model_fact AS SELECT 10 AS amount").unwrap();
+        let read=|c:&duckdb::Connection|c.query_row("SELECT amount FROM model_fact",[],|row|row.get::<_,i64>(0)).unwrap();
+        let result=replace_target_atomically(&mut conn,"model_fact","SELECT 999 AS amount",|tx|{
+            assert_eq!(read(tx),999);
+            Err::<(),String>("injected payload validation failure".into())
+        });
+        assert!(result.is_err());
+        assert_eq!(read(&conn),10);
+        let result=replace_target_atomically(&mut conn,"model_fact","SELECT 42 AS amount",|tx|Ok(read(tx))).unwrap();
+        assert_eq!(result,42);
+        assert_eq!(read(&conn),42);
+    }
+}
+
+/// Refresh a bounded group of native ETL queries, including raw staging and
+/// destination replacement. The caller must supply only explicitly approved
+/// local source queries. No partial cache version is published.
+pub fn etl_refresh_batch_impl(db:&DuckDbStore, queries:&[EtlQuery], pbip_root:Option<&Path>)->Result<Vec<ImportedTablePayload>,String>{
+    etl_refresh_batch_controlled(db,queries,pbip_root,None,None,None)
+}
+
+/// Import-only policy: dependencies outside the batch must have been
+/// materialized during this import; a zero-column measure host has no
+/// physical result and must never satisfy a dependent query.
+pub(crate) fn etl_import_batch_impl(db:&DuckDbStore,queries:&[EtlQuery],pbip_root:&Path,fresh:&std::collections::HashSet<String>)->Result<Vec<ImportedTablePayload>,String>{
+    etl_refresh_batch_controlled(db,queries,Some(pbip_root),None,None,Some(fresh))
+}
+
+// 0 idle, 1 running, 2 cancel requested, 3 commit has started.
+use std::sync::atomic::{AtomicU8,Ordering};
+struct BatchPhase<'a>(&'a AtomicU8);
+impl<'a> BatchPhase<'a>{
+    fn acquire(phase:&'a AtomicU8)->Result<Self,String>{
+        phase.compare_exchange(0,1,Ordering::SeqCst,Ordering::SeqCst).map_err(|_|"ETL transaction already running".to_string())?;
+        Ok(Self(phase))
+    }
+}
+impl Drop for BatchPhase<'_>{fn drop(&mut self){self.0.store(0,Ordering::SeqCst);}}
+fn check_cancel(phase:Option<&AtomicU8>)->Result<(),String>{
+    if phase.is_some_and(|p|p.load(Ordering::SeqCst)==2){Err("ETL transaction cancelled; previous data retained".into())}else{Ok(())}
+}
+fn begin_commit(phase:Option<&AtomicU8>)->Result<(),String>{
+    if let Some(p)=phase {p.compare_exchange(1,3,Ordering::SeqCst,Ordering::SeqCst).map_err(|_|"ETL transaction cancelled before commit".to_string())?;}
+    Ok(())
+}
+type InterruptSlot=std::sync::Mutex<Option<std::sync::Arc<duckdb::InterruptHandle>>>;
+struct RegisteredInterrupt<'a>(&'a InterruptSlot);
+impl<'a> RegisteredInterrupt<'a>{
+    fn register(slot:&'a InterruptSlot,handle:std::sync::Arc<duckdb::InterruptHandle>)->Result<Self,String>{
+        *slot.lock().map_err(|_|"ETL interrupt lock failed")?=Some(handle);
+        Ok(Self(slot))
+    }
+}
+impl Drop for RegisteredInterrupt<'_>{
+    fn drop(&mut self){if let Ok(mut slot)=self.0.lock(){*slot=None;}}
+}
+fn etl_refresh_batch_controlled(db:&DuckDbStore,queries:&[EtlQuery],pbip_root:Option<&Path>,phase:Option<&AtomicU8>,interrupt:Option<&InterruptSlot>,fresh:Option<&std::collections::HashSet<String>>)->Result<Vec<ImportedTablePayload>,String>{
+    use super::model::{SourceKind,StepKind};
+    use std::collections::{HashMap,HashSet};
+    if queries.is_empty() || queries.len()>256 { return Err("Invalid ETL batch size (1..256)".into()); }
+    let mut names=HashMap::new();
+    for (i,q) in queries.iter().enumerate(){
+        let key=q.name.to_ascii_lowercase();
+        super::sql::check_user_name(&key)?;
+        if key.starts_with("raw__") || key.starts_with("__etl_") || names.insert(key,i).is_some(){
+            return Err("Duplicate or reserved ETL batch target".into());
+        }
+        if matches!(q.source.kind,SourceKind::Db|SourceKind::OpaqueM) || q.steps.iter().any(|s|matches!(s.kind,StepKind::OpaqueM{..})){
+            return Err(format!("Unsupported transactional source or step in '{}'",q.name));
+        }
+    }
+    if let Some(fresh)=fresh {
+        for q in queries {
+            for dep in q.referenced_queries(){
+                let key=dep.to_ascii_lowercase();
+                if !names.contains_key(&key)&&!fresh.contains(&key){
+                    return Err(format!("Missing fresh import dependency '{dep}'"));
+                }
+            }
+        }
+    }
+    let mut ordered=Vec::with_capacity(queries.len());
+    let mut done=HashSet::new();
+    while ordered.len()<queries.len(){
+        let before=ordered.len();
+        for (i,q) in queries.iter().enumerate(){
+            if done.contains(&i){continue;}
+            if q.referenced_queries().iter().all(|d|names.get(&d.to_ascii_lowercase()).is_none_or(|j|done.contains(j))){
+                done.insert(i);ordered.push(i);
+            }
+        }
+        if before==ordered.len(){return Err("Cyclic ETL batch dependencies".into());}
+    }
+    let mut conn=lock(db)?;
+    check_cancel(phase)?;
+    let handle=conn.interrupt_handle();
+    let tx=conn.transaction().map_err(|e|clean_err(&e.to_string()))?;
+    // Registration is declared after the transaction, so it is cleared
+    // BEFORE rollback and before any unrelated command can acquire the DB.
+    let _registration=interrupt.map(|slot|RegisteredInterrupt::register(slot,handle)).transpose()?;
+    check_cancel(phase)?;
+    let mut payloads=Vec::with_capacity(queries.len());
+    let mut materialized=fresh.cloned().unwrap_or_default();
+    for i in ordered {
+        check_cancel(phase)?;
+        let q=&queries[i];
+        if fresh.is_some() && q.referenced_queries().iter().any(|d|!materialized.contains(&d.to_ascii_lowercase())){
+            return Err(format!("Query '{}' references a nonmaterialized dependency",q.name));
+        }
+        let raw=super::raw::load_raw_in_transaction(&tx,&q.name,&q.source,pbip_root)?;
+        check_cancel(phase)?;
+        let compiled=compile(&tx,q,None)?;
+        if let Some((step,error))=&compiled.failed { return Err(format!("Query '{}', step {}: {}",q.name,step+1,error)); }
+        if compiled.chain.visible().is_empty(){
+            if fresh.is_some(){continue;}
+            return Err(format!("Query '{}' produced no columns",q.name));
+        }
+        let body=compiled.chain.select(&select_visible(&compiled),&format!("ORDER BY {}",quote_ident(ROW_IDX)));
+        tx.execute_batch(&format!("CREATE OR REPLACE TABLE {} AS {}",quote_ident(&q.name),body)).map_err(|e|clean_err(&e.to_string()))?;
+        let mut payload=build_table_payload_unversioned(&tx,&q.name,&q.name)?;
+        payload.source_path=raw.source_path;payload.sheet_name=q.source.sheet.clone();
+        materialized.insert(q.name.to_ascii_lowercase());
+        payloads.push(payload);
+    }
+    begin_commit(phase)?;
+    tx.commit().map_err(|e|clean_err(&e.to_string()))?;
+    for payload in &payloads {bump_table_version(&payload.table_name);}
+    Ok(payloads)
+}
+
+#[cfg(test)]
+mod atomic_batch_tests {
+    use super::*;
+    use super::super::model::Scalar;
+    #[test]
+    fn cancel_and_commit_are_mutually_exclusive(){
+        let phase=AtomicU8::new(0);
+        let guard=BatchPhase::acquire(&phase).unwrap();
+        assert!(BatchPhase::acquire(&phase).is_err());
+        assert!(phase.compare_exchange(1,2,Ordering::SeqCst,Ordering::SeqCst).is_ok());
+        assert!(check_cancel(Some(&phase)).is_err());
+        assert!(begin_commit(Some(&phase)).is_err());
+        drop(guard);
+        let _guard=BatchPhase::acquire(&phase).unwrap();
+        begin_commit(Some(&phase)).unwrap();
+        assert!(phase.compare_exchange(1,2,Ordering::SeqCst,Ordering::SeqCst).is_err());
+    }
+    #[test]
+    fn interrupt_registration_is_scoped_to_batch_connection(){
+        let db=DuckDbStore::new_in_memory().unwrap();
+        let slot=InterruptSlot::new(None);
+        let conn=lock(&db).unwrap();
+        let registration=RegisteredInterrupt::register(&slot,conn.interrupt_handle()).unwrap();
+        assert!(slot.lock().unwrap().is_some());
+        drop(registration);
+        assert!(slot.lock().unwrap().is_none());
+        assert_eq!(conn.query_row("SELECT 42",[],|row|row.get::<_,i64>(0)).unwrap(),42);
+    }
+    #[test]
+    fn refresh_batch_rolls_back_raw_and_target_on_late_failure(){
+        let db=DuckDbStore::new_in_memory().unwrap();
+        let make=|name:&str,n:f64| EtlQuery{name:name.into(),source:EtlSource::inline(vec!["amount".into()],vec![vec![Scalar::Number(n)]]),steps:vec![]};
+        let first=make("first",10.0);let second=make("second",20.0);
+        etl_refresh_batch_impl(&db,&[first,second],None).unwrap();
+        let mut invalid=make("second",99.0);
+        invalid.source.rows=Some(vec![vec![]]);
+        assert!(etl_refresh_batch_impl(&db,&[make("first",999.0),invalid],None).is_err());
+        let conn=lock(&db).unwrap();
+        for (table,n) in [("first",10.0),("raw__first",10.0),("second",20.0)]{
+            let value:f64=conn.query_row(&format!("SELECT amount FROM {}",quote_ident(table)),[],|r|r.get(0)).unwrap();
+            assert_eq!(value,n);
+        }
+    }
 }
 
 pub fn etl_apply_impl(db: &DuckDbStore, query: &EtlQuery, target_table: &str) -> Result<ImportedTablePayload, String> {
@@ -256,6 +451,34 @@ pub fn etl_load_raw(
 ) -> Result<RawLoadResult, String> {
     let root = pbip_root.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
     etl_load_raw_impl(&state.db, &query, &source, root.as_deref())
+}
+
+#[tauri::command]
+pub async fn etl_refresh_batch(app:tauri::AppHandle,queries:Vec<EtlQuery>,pbip_root:Option<String>)->Result<Vec<ImportedTablePayload>,String>{
+    use tauri::Manager;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state=app.state::<AppState>();
+        run_batch_command(state.inner(),queries,pbip_root)
+    }).await.map_err(|_|"ETL worker failed".to_string())?
+}
+
+fn run_batch_command(state:&AppState,queries:Vec<EtlQuery>,pbip_root:Option<String>)->Result<Vec<ImportedTablePayload>,String>{
+    let _phase=BatchPhase::acquire(&state.etl_batch_phase)?;
+    // Same lock order as native query paths: model before DuckDB.
+    let model=state.dax_model.lock().map_err(|_|"Model lock failed")?;
+    crate::engine::sql_route::require_raw_preview(!model.active_roles.is_empty())?;
+    let root=pbip_root.filter(|s|!s.trim().is_empty()).map(PathBuf::from);
+    let result=etl_refresh_batch_controlled(&state.db,&queries,root.as_deref(),Some(&state.etl_batch_phase),Some(&state.etl_batch_interrupt),None)?;
+    state.sqlserver_epoch.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn etl_cancel_batch(state:State<'_,AppState>)->bool{
+    let Ok(slot)=state.etl_batch_interrupt.lock() else{return false;};
+    if state.etl_batch_phase.compare_exchange(1,2,Ordering::SeqCst,Ordering::SeqCst).is_err(){return false;}
+    if let Some(handle)=slot.as_ref(){handle.interrupt();}
+    true
 }
 
 #[tauri::command]

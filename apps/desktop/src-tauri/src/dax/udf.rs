@@ -47,7 +47,7 @@
 use std::collections::HashMap;
 
 use crate::dax::ast::Expr;
-use crate::dax::evaluator::{evaluate_ast, RowContext};
+use crate::dax::evaluator::{evaluate_scoped, scalar_scope, VarScope, RowContext};
 use crate::dax::parser::parse_dax;
 use crate::dax::{DaxModel, DaxValue, FilterContext};
 
@@ -603,6 +603,10 @@ pub fn call_udf(
     row_stack: &[RowContext<'_>],
     vars: &HashMap<String, DaxValue>,
 ) -> Result<DaxValue, String> {
+    call_udf_scoped(def,args,model,ctx,row_stack,&scalar_scope(vars))
+}
+
+pub(crate) fn call_udf_scoped(def:&UdfDef,args:&[Expr],model:&DaxModel,ctx:&FilterContext,row_stack:&[RowContext<'_>],vars:&VarScope)->Result<DaxValue,String>{
     let key = def.name.to_uppercase();
     if has_cycle(&key, &def.body, &model.udfs, &mut std::collections::HashSet::new()) {
         return Err(format!(
@@ -612,7 +616,7 @@ pub fn call_udf(
     }
 
     let body = expand_call(def, args)?;
-    evaluate_ast(&body, model, ctx, row_stack, vars)
+    evaluate_scoped(&body, model, ctx, row_stack, vars)
 }
 
 #[cfg(test)]

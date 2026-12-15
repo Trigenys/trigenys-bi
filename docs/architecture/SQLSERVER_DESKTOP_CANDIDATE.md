@@ -4,3 +4,8 @@ Stacked on #55 (typed preview and credential-bound profile). Reuses Microsoft pi
 
 
 Qualified exact head 92bf9ae4ccda539e87e47c2f0b57d4f52b5bf585: CI 49555578212 and native run 49555576990 success; live catalog/typed preview, keyring test, role denial, untrusted TLS rejection, SELECT-only identity passed. Retrieved artifact 16887503415 and parsed actual staged desktop lock: 718 packages, SHA256 a0752740d853ecad070a8eb2d5d849bb75d1d30edb27d610fcdbf8557277e222, both mssql-rs and mssql-tds 0.6.0 at reviewed immutable Git revision. Archive is time-limited, not committed production lock. Reconciled #57; combined qualification required. Production activation and CA-positive/Windows validation still open.
+
+
+Follow-up staged end-to-end candidate adds anonymous Arrow IPC staging and exact artifact lock verification; see SQLSERVER_ARROW_E2E.md.
+
+Canonical promotion candidate: see SQLSERVER_CANONICAL_PROMOTION.md.

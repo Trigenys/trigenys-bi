@@ -142,7 +142,11 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
 
     const mappedTables: Table[] = summary.tables.map((t, idx) => {
       const loaded = loadedMap.get(t.name.toLowerCase());
-      const rows = loaded?.rows || [];
+      // Calculation groups are metadata dimensions, not remote M data.
+      const rows = t.calculationGroup && t.columns.length ? t.calculationGroup.items.map(item => ({
+        [t.columns[0].name]: item.name,
+        ...Object.fromEntries(t.columns.slice(1).filter(c=>c.name.toLowerCase()==='ordinal').map(c=>[c.name,item.ordinal??0])),
+      })) : loaded?.rows || [];
       const colNamesFromLoaded = new Map(
         (loaded?.columns || []).map(lc => [lc.name.toLowerCase(), lc])
       );
@@ -207,7 +211,8 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
         name: t.name,
         originalName: t.name,
         sourceConfig,
-        isCalculated: t.isCalculated,
+        isCalculated: t.isCalculated && !t.calculationGroup,
+        expression: t.isCalculated && t.partitions.length===1 ? t.partitions.find(p=>p.sourceType.toLowerCase()==='calculated')?.expression : undefined,
         isHidden: t.isHidden,
         x: 80 + (idx % 3) * 280,
         y: 80 + Math.floor(idx / 3) * 240,
@@ -263,6 +268,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
       toColumn: r.toColumn,
       cardinality: (r.cardinality as Relationship['cardinality']) || 'N:1',
       crossFilterDirection: r.crossFilterDirection === 'both' ? 'both' : 'single',
+      securityFilterDirection: r.securityFilterDirection ?? 'single',
       isActive: r.isActive,
     }));
 
@@ -356,16 +362,23 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
             },
           ];
 
-    const importedFilters: Filter[] = summary.pages.flatMap((p, pIdx) =>
-      (p.filters || []).map((f, fIdx): Filter => ({
-        id: `pbi_flt_${pIdx}_${fIdx}`,
-        level: 'page',
-        tableId: f.table,
-        column: f.column,
-        operator: f.values.length > 1 ? 'in' : 'equals',
-        value: f.values.length > 1 ? f.values : f.values[0],
-      }))
-    );
+    const importedFilters: Filter[] = [
+      ...(summary.reportFilters || []).map((f, i): Filter => ({
+        id: `pbi_report_flt_${i}`, level: 'report', tableId: f.table,
+        column: f.column, operator: f.operator, value: f.values,
+      })),
+      ...summary.pages.flatMap((p,pIdx) => [
+        ...(p.filters || []).map((f,fIdx): Filter => ({
+          id: `pbi_flt_${pIdx}_${fIdx}`, level:'page', visualId:mappedPages[pIdx].id,
+          tableId:f.table,column:f.column,operator:'in',value:f.values,
+        })),
+        ...p.visuals.flatMap((v,vIdx) => (v.filters || []).map((f,fIdx): Filter => ({
+          id:`pbi_visual_flt_${pIdx}_${vIdx}_${fIdx}`,level:'visual',
+          visualId:mappedPages[pIdx].visuals[vIdx].id,tableId:f.table,column:f.column,
+          operator:'in',value:f.values,
+        }))),
+      ]),
+    ];
 
     loadStateFromProject({
       version: String(CURRENT_ENGINE_VERSION),
@@ -411,6 +424,9 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
       path: path || summary.rootPath || undefined,
       openedAt: new Date().toISOString(),
     });
+    if(summary.warnings.length){
+      useBiStore.setState({refreshStatus:{type:'warning',message:summary.warnings.join(' · '),timestamp:new Date().toLocaleTimeString('pt-BR')}});
+    }
     setShowWelcomeScreen(false);
     setActiveView('report');
     onLoaded?.();

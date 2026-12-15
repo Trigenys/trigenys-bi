@@ -8,7 +8,7 @@ pub(super) fn eval_isblank(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let v = eval_arg(args, 0, model, ctx, row_stack, vars)?;
     Ok(DaxValue::Boolean(v.is_blank()))
@@ -42,7 +42,7 @@ pub(super) fn eval_not(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let v = eval_arg(args, 0, model, ctx, row_stack, vars)?;
     Ok(DaxValue::Boolean(!v.as_bool()))
@@ -54,7 +54,7 @@ pub(super) fn eval_and(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let a = eval_arg(args, 0, model, ctx, row_stack, vars)?;
     let b = eval_arg(args, 1, model, ctx, row_stack, vars)?;
@@ -67,7 +67,7 @@ pub(super) fn eval_or(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let a = eval_arg(args, 0, model, ctx, row_stack, vars)?;
     let b = eval_arg(args, 1, model, ctx, row_stack, vars)?;
@@ -80,7 +80,7 @@ pub(super) fn eval_if(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let cond = eval_arg(args, 0, model, ctx, row_stack, vars)?;
     if cond.as_bool() {
@@ -98,22 +98,22 @@ pub(super) fn eval_switch(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.len() < 3 {
         return Ok(DaxValue::Blank);
     }
-    let target = evaluate_ast(&args[0], model, ctx, row_stack, vars)?;
+    let target = evaluate_scoped(&args[0], model, ctx, row_stack, vars)?;
     let mut idx = 1;
     while idx + 1 < args.len() {
-        let cand = evaluate_ast(&args[idx], model, ctx, row_stack, vars)?;
+        let cand = evaluate_scoped(&args[idx], model, ctx, row_stack, vars)?;
         if target.dax_equals(&cand) {
-            return evaluate_ast(&args[idx + 1], model, ctx, row_stack, vars);
+            return evaluate_scoped(&args[idx + 1], model, ctx, row_stack, vars);
         }
         idx += 2;
     }
     if idx < args.len() {
-        evaluate_ast(&args[idx], model, ctx, row_stack, vars)
+        evaluate_scoped(&args[idx], model, ctx, row_stack, vars)
     } else {
         Ok(DaxValue::Blank)
     }
@@ -125,7 +125,7 @@ pub(super) fn eval_divide(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let numerator = eval_arg(args, 0, model, ctx, row_stack, vars)?;
     let den = eval_arg(args, 1, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0);
@@ -152,10 +152,10 @@ pub(super) fn eval_coalesce(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     for a in args {
-        let v = evaluate_ast(a, model, ctx, row_stack, vars)?;
+        let v = evaluate_scoped(a, model, ctx, row_stack, vars)?;
         if !v.is_blank() {
             return Ok(v);
         }
@@ -169,7 +169,7 @@ pub(super) fn eval_iferror(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     match eval_arg(args, 0, model, ctx, row_stack, vars) {
     Ok(v) if v.as_f64().is_some_and(|n| !n.is_finite()) => {
@@ -186,9 +186,9 @@ pub(super) fn eval_iserror(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
-    match evaluate_ast(&args[0], model, ctx, row_stack, vars) {
+    match evaluate_scoped(&args[0], model, ctx, row_stack, vars) {
     Ok(v) if v.as_f64().is_some_and(|n| !n.is_finite()) => Ok(DaxValue::Boolean(true)),
     Ok(_) => Ok(DaxValue::Boolean(false)),
     Err(_) => Ok(DaxValue::Boolean(true)),
@@ -201,7 +201,7 @@ pub(super) fn eval_abs(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     Ok(DaxValue::number_smart(
     eval_arg(args, 0, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0).abs(),
@@ -214,7 +214,7 @@ pub(super) fn eval_round(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let n = eval_arg(args, 0, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0);
     let digits = eval_arg(args, 1, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0) as i32;
@@ -228,7 +228,7 @@ pub(super) fn eval_int(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let n = eval_arg(args, 0, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0);
     Ok(DaxValue::number_smart(n.floor()))
@@ -240,7 +240,7 @@ pub(super) fn eval_sqrt(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let n = eval_arg(args, 0, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0);
     if n < 0.0 {
@@ -256,7 +256,7 @@ pub(super) fn eval_power(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let base = eval_arg(args, 0, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0);
     let exp = eval_arg(args, 1, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0);
@@ -269,7 +269,7 @@ pub(super) fn eval_upper(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     Ok(DaxValue::Text(
     eval_arg(args, 0, model, ctx, row_stack, vars)?.as_display_string().to_uppercase(),
@@ -282,7 +282,7 @@ pub(super) fn eval_lower(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     Ok(DaxValue::Text(
     eval_arg(args, 0, model, ctx, row_stack, vars)?.as_display_string().to_lowercase(),
@@ -295,7 +295,7 @@ pub(super) fn eval_len(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     Ok(DaxValue::number_smart(
     eval_arg(args, 0, model, ctx, row_stack, vars)?.as_display_string().chars().count() as f64,
@@ -308,7 +308,7 @@ pub(super) fn eval_concatenate(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let a = eval_arg(args, 0, model, ctx, row_stack, vars)?.as_display_string();
     let b = eval_arg(args, 1, model, ctx, row_stack, vars)?.as_display_string();
@@ -321,7 +321,7 @@ pub(super) fn eval_left(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let s = eval_arg(args, 0, model, ctx, row_stack, vars)?.as_display_string();
     let n = eval_arg(args, 1, model, ctx, row_stack, vars)?.as_f64().unwrap_or(1.0).max(0.0) as usize;
@@ -334,7 +334,7 @@ pub(super) fn eval_right(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let s = eval_arg(args, 0, model, ctx, row_stack, vars)?.as_display_string();
     let n = eval_arg(args, 1, model, ctx, row_stack, vars)?.as_f64().unwrap_or(1.0).max(0.0) as usize;
@@ -350,7 +350,7 @@ pub(super) fn eval_date_part(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let v = eval_arg(args, 0, model, ctx, row_stack, vars)?;
     let serial = v.as_date_serial().or_else(|| match v {

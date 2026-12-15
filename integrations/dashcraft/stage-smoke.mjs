@@ -49,6 +49,17 @@ try {
     assert.equal(data.subarray(0,4).toString('ascii'), 'PAR1');
     assert.equal(data.subarray(-4).toString('ascii'), 'PAR1');
   }
+  // Stage all other M partitions, using only the pinned synthetic blob map.
+  const remaining = [['Customers','customers'],['Returns','returns'],['Targets','targets'],['Web Sessions','web_sessions'],['Last Refreshed','last_refreshed']];
+  for (const [table, slug] of remaining) {
+    const path = join(temp, slug + '.parquet');
+    run(['export', project, '--table', table, '--format', 'parquet',
+         '--out', path, '--source', 'm', '--blob-map', blobMap]);
+    const data = readFileSync(path);
+    assert.ok(data.length > 12 && data.length <= 64 * 1024 * 1024);
+    assert.equal(data.subarray(0,4).toString('ascii'), 'PAR1');
+    assert.equal(data.subarray(-4).toString('ascii'), 'PAR1');
+  }
   const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex');
   const manifest = {
     schemaVersion: 1, upstream: DASHCRAFT_REVISION,
@@ -60,6 +71,8 @@ try {
       Stores: {sha256:sha256(storesPath), expectedRows:expected.rowCounts.Stores},
       Products: {sha256:sha256(productsPath), expectedRows:expected.rowCounts.Products}
     },
+    otherTables: Object.fromEntries(remaining.map(([name,slug]) => [name,{file:slug+'.parquet',sha256:sha256(join(temp,slug+'.parquet')),expectedRows:expected.rowCounts[name]}])),
+    oracleSha256: sha256(join(root,'expected.json')),
     expected: { rows: expected.rowCounts.Orders, units: expected.measures.unfiltered['Units Sold'].value, sales: expected.measures.unfiltered['Total Sales'].value },
     status: 'staged-container-check-only',
     pending: ['independent Parquet decoding and row-count verification', 'semantic mapping', 'VetroBI project commit']
@@ -71,6 +84,8 @@ try {
     copyFileSync(dataPath, join(dest, 'orders.parquet'), constants.COPYFILE_EXCL);
     copyFileSync(storesPath, join(dest, 'stores.parquet'), constants.COPYFILE_EXCL);
     copyFileSync(productsPath, join(dest, 'products.parquet'), constants.COPYFILE_EXCL);
+    for (const [,slug] of remaining) copyFileSync(join(temp,slug+'.parquet'),join(dest,slug+'.parquet'),constants.COPYFILE_EXCL);
+    copyFileSync(join(root,'expected.json'),join(dest,'expected.json'),constants.COPYFILE_EXCL);
     writeFileSync(join(dest, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx' });
   }
   console.log(JSON.stringify(manifest, null, 2));

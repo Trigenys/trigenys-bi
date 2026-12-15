@@ -9,13 +9,13 @@ pub(super) fn eval_earlier(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let depth = if fname == "EARLIEST" {
         None
     } else {
         let n = match args.get(1) {
-            Some(e) => evaluate_ast(e, model, ctx, row_stack, vars)?.as_f64().unwrap_or(1.0),
+            Some(e) => evaluate_scoped(e, model, ctx, row_stack, vars)?.as_f64().unwrap_or(1.0),
             None => 1.0,
         };
         if n < 1.0 || n.fract() != 0.0 {

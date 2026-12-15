@@ -302,10 +302,14 @@ fn format_dax_value(val: &DaxValue, pattern: &str) -> String {
     let lower = p_trimmed.to_lowercase();
 
     // Try date formatting first if pattern looks like a date format
-    if matches!(val, DaxValue::Text(_))
+    if matches!(val, DaxValue::Text(_) | DaxValue::DateTime(_))
         && (lower.contains('y') || lower.contains('m') || lower.contains('d'))
     {
-        if let Some((y, m, d)) = parse_flexible_ymd(&val.as_display_string()) {
+        let civil = match val {
+            DaxValue::DateTime(serial) if serial.is_finite()=>Some(serial_to_civil(*serial)),
+            _=>parse_flexible_ymd(&val.as_display_string()),
+        };
+        if let Some((y, m, d)) = civil {
             const MONTHS_PT: [&str; 12] = [
                 "janeiro", "fevereiro", "março", "abril", "maio", "junho",
                 "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
@@ -1532,5 +1536,17 @@ mod tests {
         );
         let eff = try_eval_scalar_fn("EFFECT", &[DaxValue::number_smart(0.12), DaxValue::number_smart(12.0)]).unwrap().unwrap().as_f64().unwrap();
         assert!((eff - 0.126825).abs() < 1e-4);
+    }
+}
+
+#[cfg(test)]
+mod typed_date_format_regression {
+    use super::*;
+    #[test]
+    fn date_serial_formats_year_month_without_numeric_coercion(){
+        let date=DaxValue::DateTime(civil_to_serial(2025,6,9));
+        assert_eq!(format_dax_value(&date,"yyyy-mm"),"2025-06");
+        assert_eq!(format_dax_value(&date,"yyyy-mm-dd"),"2025-06-09");
+        assert_eq!(format_dax_value(&date,"mmm"),"Jun");
     }
 }

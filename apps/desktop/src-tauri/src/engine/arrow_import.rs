@@ -45,6 +45,12 @@ impl DuckDbStore{
     /// reader or a bounded producer on another thread, never the same DB.
     pub fn import_arrow_batches<I>(&self,target:&str,schema:SchemaRef,expected_rows:usize,batches:I,budget:ArrowImportBudget)->Result<TypedImportReceipt,String>
     where I:IntoIterator<Item=Result<RecordBatch,String>>{
+        self.import_arrow_batches_with(target,schema,expected_rows,batches,budget,|_,receipt|Ok(receipt))
+    }
+
+    /// The caller can validate the result payload before the transaction commits.
+    pub(crate) fn import_arrow_batches_with<I,T,F>(&self,target:&str,schema:SchemaRef,expected_rows:usize,batches:I,budget:ArrowImportBudget,finish:F)->Result<T,String>
+    where I:IntoIterator<Item=Result<RecordBatch,String>>,F:FnOnce(&duckdb::Connection,TypedImportReceipt)->Result<T,String>{
         let defaults=ArrowImportBudget::default();
         if !valid_name(target)||schema.fields().is_empty()||schema.fields().len()>256||
             expected_rows>budget.max_rows||budget.max_rows>defaults.max_rows||
@@ -91,9 +97,10 @@ impl DuckDbStore{
         let stored:usize=tx.query_row(&format!("SELECT count(*) FROM {table}"),[],|r|r.get(0))
             .map_err(|_|"Could not verify imported row count")?;
         if stored!=rows{return Err("Stored Arrow row count mismatch".into());}
+        let result=finish(&tx,TypedImportReceipt{table_name:target.into(),row_count:rows,column_count:schema.fields().len()})?;
         tx.commit().map_err(|_|"Could not commit Arrow import")?;
         bump_table_version(target);
-        Ok(TypedImportReceipt{table_name:target.into(),row_count:rows,column_count:schema.fields().len()})
+        Ok(result)
     }
 }
 #[cfg(test)]
@@ -138,6 +145,19 @@ mod tests{
         assert!(db.import_arrow_batches(target,s.clone(),2,vec![Ok(b.clone())],ArrowImportBudget{max_batch_rows:1,..Default::default()}).is_err());
         assert!(db.import_arrow_batches(target,s.clone(),2,vec![Ok(b.clone())],ArrowImportBudget::default()).is_ok());
         assert!(db.import_arrow_batches(target,s,2,vec![Ok(b)],ArrowImportBudget::default()).is_err());
+    }
+    #[test]
+    fn payload_validation_is_inside_arrow_transaction(){
+        let db=DuckDbStore::new_in_memory().unwrap();let(s,b)=fixture();
+        let target="arrow_payload_rollback";
+        let result=db.import_arrow_batches_with(target,s.clone(),2,[Ok(b.clone())],ArrowImportBudget::default(),|_,_|Err::<(),String>("injected payload failure".into()));
+        assert!(result.is_err());
+        assert!(db.preview_table_typed(target,1).is_err());
+        let payload=db.import_arrow_batches_with(target,s,2,[Ok(b)],ArrowImportBudget::default(),|conn,receipt|{
+            assert_eq!(receipt.row_count,2);
+            crate::engine::duckdb_store::build_table_payload_unversioned(conn,target,"fixture")
+        }).unwrap();
+        assert_eq!(payload.total_rows,2);
     }
     #[test]
     fn multiple_native_vectors_and_batches(){

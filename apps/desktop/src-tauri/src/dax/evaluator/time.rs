@@ -12,7 +12,7 @@ pub(super) fn eval_total_to_date(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.len() < 2 {
         return Err(format!("{} requer (expressão, Tabela[Data])", fname));
@@ -28,7 +28,7 @@ pub(super) fn eval_total_to_date(
     };
     let year_end = if fname == "TOTALYTD" {
         args.get(2)
-            .map(|e| evaluate_ast(e, model, ctx, row_stack, vars))
+            .map(|e| evaluate_scoped(e, model, ctx, row_stack, vars))
             .transpose()?
             .map(|v| parse_fiscal_year_end(&v.as_display_string()))
             .unwrap_or((12, 31))
@@ -39,7 +39,7 @@ pub(super) fn eval_total_to_date(
     for filter_expr in &args[2..] {
         apply_calculate_modifier(filter_expr, model, ctx, &mut next_ctx, row_stack, vars)?;
     }
-    evaluate_ast(&args[0], model, &next_ctx, &[], vars)
+    evaluate_scoped(&args[0], model, &next_ctx, &[], vars)
 }
 
 /// DAX `OPENINGBALANCEMONTH`, `CLOSINGBALANCEMONTH`, `OPENINGBALANCEQUARTER`,
@@ -50,7 +50,7 @@ pub(super) fn eval_opening_closing_balance(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     if args.len() < 2 {
         return Err(format!("{} requer (expressão, Tabela[Data])", fname));
@@ -71,7 +71,7 @@ pub(super) fn eval_opening_closing_balance(
     for filter_expr in &args[2..] {
         apply_calculate_modifier(filter_expr, model, ctx, &mut next_ctx, row_stack, vars)?;
     }
-    evaluate_ast(&args[0], model, &next_ctx, &[], vars)
+    evaluate_scoped(&args[0], model, &next_ctx, &[], vars)
 }
 
 /// DAX `FIRSTDATE`, `LASTDATE`, `STARTOFMONTH`, `ENDOFMONTH`, `STARTOFQUARTER`, `ENDOFQUARTER`,

@@ -25,6 +25,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useBiStore, hasEtlQuery } from '../../store/useBiStore';
 import { mockDbAdapter, restApiAdapter } from '../../adapters/dataSourceAdapter';
 import { NativeDbConnectorPanel } from './DatabaseConnectorModal';
+import { SqlServerConnectionPanel } from './SqlServerConnectionPanel';
 import { Table, Column, DataType, TableSourceConfig } from '../../types/bi';
 import { DataImportService } from '../../services/dataImportService';
 import {
@@ -82,7 +83,7 @@ export const DataSourceModal: React.FC = () => {
     appliedSteps: s.appliedSteps,
     changeTableSource: s.changeTableSource,
   })));
-  const [activeTab, setActiveTab] = useState<'files' | 'postgres' | 'api' | 'db' | 'samples'>('files');
+  const [activeTab, setActiveTab] = useState<'files' | 'postgres' | 'api' | 'db' | 'sqlserver' | 'samples'>('files');
   const [nativeImporting, setNativeImporting] = useState(false);
 
   // File import state with multi-sheet support
@@ -554,6 +555,9 @@ export const DataSourceModal: React.FC = () => {
           >
             API REST / Web
           </button>
+          <button onClick={()=>setActiveTab('sqlserver')} className={`px-3 py-1.5 rounded-lg font-bold ${activeTab==='sqlserver'?'bg-amber-500 text-slate-950':'bg-slate-100 dark:bg-slate-800'}`}>
+            SQL Server (nativo)
+          </button>
           <button
             onClick={() => setActiveTab('db')}
             className={`px-3 py-1.5 rounded-lg font-bold transition-all cursor-pointer ${
@@ -578,6 +582,7 @@ export const DataSourceModal: React.FC = () => {
           {activeTab === 'postgres' && (
             <NativeDbConnectorPanel onImported={closeModal} />
           )}
+          {activeTab === 'sqlserver' && <SqlServerConnectionPanel/>}
           {/* TAB 1: LOCAL FILES */}
           {activeTab === 'files' && (
             <div className="space-y-4">

@@ -5,9 +5,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 // original (descartando as etapas). Aqui o backend é simulado.
 const loadRaw = vi.fn();
 const apply = vi.fn();
+const batch = vi.fn();
 vi.mock('../../services/etl/etlClient', async importOriginal => {
   const actual = await importOriginal<typeof import('../../services/etl/etlClient')>();
-  return { ...actual, etlLoadRaw: (...a: unknown[]) => loadRaw(...a), etlApply: (...a: unknown[]) => apply(...a) };
+  return { ...actual, etlLoadRaw: (...a: unknown[]) => loadRaw(...a), etlApply: (...a: unknown[]) => apply(...a), etlRefreshBatch: (...a: unknown[]) => batch(...a) };
 });
 const refreshNative = vi.fn();
 const refreshPbip = vi.fn();
@@ -59,7 +60,7 @@ function setup() {
 
 describe('refresh with Power Query queries', () => {
   beforeEach(() => {
-    [loadRaw, apply, refreshNative, refreshPbip, syncModel].forEach(f => f.mockReset());
+    [loadRaw, apply, batch, refreshNative, refreshPbip, syncModel].forEach(f => f.mockReset());
     loadRaw.mockResolvedValue({ rawTable: 'raw__dCalendario', columns: [], rowCount: 2 });
     apply.mockResolvedValue({
       tableName: 'dCalendario',
@@ -68,6 +69,7 @@ describe('refresh with Power Query queries', () => {
       totalRows: 7000,
       truncated: true,
     });
+    batch.mockImplementation(async ()=>[await apply()]);
     refreshNative.mockResolvedValue({ tableName: 'dCategorias', originalName: 'dCategorias', columns: [{ name: 'Categoria', originalName: 'Categoria', dataType: 'text' }], rows: [{ Categoria: 'B' }], totalRows: 1 });
     // O .pbip devolve a dCalendario ORIGINAL (todas as colunas): não pode sobrescrever a consulta editada.
     refreshPbip.mockResolvedValue({
@@ -80,12 +82,9 @@ describe('refresh with Power Query queries', () => {
 
   it('refreshAllData re-runs ETL queries (raw + steps) and never reloads them from the original M', async () => {
     const res = await useBiStore.getState().refreshAllData();
-    expect(loadRaw).toHaveBeenCalledWith({
-      query: 'dCalendario',
-      source: { kind: 'listDates', start: '2026-04-01', count: 2, stepDays: 1 },
-      pbipRoot: '/proj',
-    });
-    expect(apply).toHaveBeenCalledTimes(1);
+    expect(batch).toHaveBeenCalledWith({queries:[expect.objectContaining({name:'dCalendario',source:{kind:'listDates',start:'2026-04-01',count:2,stepDays:1}})],pbipRoot:'/proj'});
+    expect(loadRaw).not.toHaveBeenCalled();
+    expect(refreshPbip).not.toHaveBeenCalled();
     // A tabela sem consulta segue pelo caminho antigo; a com consulta, não.
     expect(refreshNative).toHaveBeenCalledTimes(1);
     expect(refreshNative.mock.calls[0][0]).toMatchObject({ tableName: 'dCategorias' });
@@ -96,6 +95,17 @@ describe('refresh with Power Query queries', () => {
     expect(cal).toMatchObject({ duckdbTable: 'dCalendario', rowsTruncated: true, totalRows: 7000 });
     expect(res.refreshedTables).toEqual(expect.arrayContaining(['dCalendario', 'dCategorias']));
     expect(useBiStore.getState().isRefreshingData).toBe(false);
+  });
+
+  it('keeps the previous model and never calls legacy import on transactional failure',async()=>{
+    const before=useBiStore.getState().tables;
+    batch.mockRejectedValue(new Error('rollback'));
+    const res=await useBiStore.getState().refreshAllData();
+    expect(res.error).toBe('rollback');
+    expect(useBiStore.getState().tables).toEqual(before);
+    expect(refreshNative).not.toHaveBeenCalled();
+    expect(refreshPbip).not.toHaveBeenCalled();
+    expect(syncModel).not.toHaveBeenCalled();
   });
 
   it('a backend call that never answers ends with a warning instead of "Atualizando..." forever', async () => {

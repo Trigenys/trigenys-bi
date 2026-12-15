@@ -1,12 +1,18 @@
 name: DashCraft compatibility qualification
 on:
-  pull_request:
+  push:
     branches: [main]
+    paths:
+      - .github/workflows/dashcraft-qualification.yml
+  pull_request:
+    branches: [main, integration/semantic-sql-etl-qualification, work/bi-parallel-wave-70, work/bi-pbip-runtime-integrity, work/bi-native-datatable, work/bi-dax-membership-filters, work/bi-dax-table-combinators]
     paths:
       - integrations/dashcraft/inspect.mjs
       - integrations/dashcraft/inspect.test.mjs
       - integrations/dashcraft/smoke.mjs
       - integrations/dashcraft/stage-smoke.mjs
+      - integrations/dashcraft/semantic-oracle.mjs
+      - integrations/dashcraft/semantic-oracle.test.mjs
       - integrations/dashcraft/convert-isolated.sh
       - apps/desktop/src-tauri/tests/dashcraft_conversion.rs
       - apps/desktop/src-tauri/tests/dashcraft_exchange.rs
@@ -59,7 +65,13 @@ jobs:
           workspaces: .upstream/dashcraft -> target
           shared-key: dashcraft-31343b2-ubuntu24
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/cache/restore@v4
+        id: dashcraft-cli
+        with:
+          path: .upstream/dashcraft/target/debug/dashcraft
+          key: dashcraft-cli-v1-31343b2f366d665f43a0658191df960ab87eee75-rust1.99.1-ubuntu24-${{ runner.arch }}-debug
       - name: Build existing DashCraft CLI
+        if: steps.dashcraft-cli.outputs.cache-hit != 'true'
         working-directory: .upstream/dashcraft
         run: cargo build --locked -p dashcraft-cli
       - uses: actions/setup-node@v4
@@ -69,10 +81,17 @@ jobs:
         run: node integrations/dashcraft/smoke.mjs .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters/AcmeOutfitters.pbip
       - name: Stage synthetic model metadata and Parquet
         run: node integrations/dashcraft/stage-smoke.mjs .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters "$RUNNER_TEMP/trigenys-dashcraft-stage"
+      - name: Compare upstream semantic engine with independent Acme oracle
+        run: node integrations/dashcraft/semantic-oracle.mjs .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters "$RUNNER_TEMP/trigenys-dashcraft-stage/upstream-semantic-evidence.json"
       - name: Save actual synthetic DashCraft inspection schema
         run: .upstream/dashcraft/target/debug/dashcraft inspect .upstream/dashcraft/reference/examples/acme-outfitters/AcmeOutfitters.pbip --json --no-expressions > "$RUNNER_TEMP/trigenys-dashcraft-stage/inspection.json"
       - name: Convert synthetic PBIP in isolated Linux runtime
         run: bash integrations/dashcraft/convert-isolated.sh .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters "$RUNNER_TEMP/trigenys-dashcraft-stage"
+      - uses: actions/cache/save@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.dashcraft-cli.outputs.cache-hit != 'true'
+        with:
+          path: .upstream/dashcraft/target/debug/dashcraft
+          key: ${{ steps.dashcraft-cli.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-dashcraft-stage
@@ -106,3 +125,7 @@ jobs:
         env:
           TRIGENYS_DASHCRAFT_STAGE: ${{ runner.temp }}/trigenys-dashcraft-stage
         run: cargo test --locked --test dashcraft_exchange --test dashcraft_conversion -- --ignored --nocapture
+      - name: Enforce independent upstream semantic parity
+        if: always()
+        run: |
+          node -e 'const fs=require("node:fs"); const e=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/trigenys-dashcraft-stage/upstream-semantic-evidence.json")); console.log(JSON.stringify(e,null,2)); if(e.schemaVersion!==1 || e.expected!==132 || e.passed!==132 || e.failures.length!==0) process.exit(1)'

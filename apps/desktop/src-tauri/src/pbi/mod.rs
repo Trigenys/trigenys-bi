@@ -121,7 +121,35 @@ pub struct PbiRelationshipMeta {
     pub to_column: String,
     pub cardinality: String,
     pub cross_filter_direction: String,
+    #[serde(default)]
+    pub security_filter_direction: Option<String>,
     pub is_active: bool,
+}
+
+/// Separate security policy from ordinary visual filter direction.
+pub(crate) fn normalize_security_direction(value:&str)->String{
+    match value.trim().to_ascii_lowercase().as_str(){
+        "bothdirections"|"both"=>"both",
+        "none"=>"none",
+        _=>"single",
+    }.into()
+}
+pub fn relationship_security_inputs(rels:&[PbiRelationshipMeta])->Vec<crate::dax::RelationshipSecurityInput>{
+    rels.iter().map(|r|crate::dax::RelationshipSecurityInput{
+        from_table:r.from_table.clone(),from_column:r.from_column.clone(),
+        to_table:r.to_table.clone(),to_column:r.to_column.clone(),
+        direction:r.security_filter_direction.clone().unwrap_or_else(||"single".into()),
+    }).collect()
+}
+
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PbiReportFilterMeta {
+    pub table: String,
+    pub column: String,
+    pub values: Vec<String>,
+    pub operator: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -296,6 +324,8 @@ pub struct PbiPowerQueryScript {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PbiProjectSummary {
+    #[serde(default)]
+    pub report_filters: Vec<PbiReportFilterMeta>,
     pub source_type: String,
     pub project_name: String,
     pub root_path: String,
@@ -528,8 +558,12 @@ pub fn parse_tmsl_model_json(
                 from_column,
                 to_table,
                 to_column,
-                cardinality: "N:1".to_string(),
+                cardinality: match (r.get("fromCardinality").and_then(|v|v.as_str()).unwrap_or("many").to_ascii_lowercase().as_str(),
+                    r.get("toCardinality").and_then(|v|v.as_str()).unwrap_or("one").to_ascii_lowercase().as_str()){
+                    ("one","one")=>"1:1",("one","many")=>"1:N",("many","many")=>"N:N",_=>"N:1",
+                }.to_string(),
                 cross_filter_direction: cross,
+                security_filter_direction:r.get("securityFilteringBehavior").and_then(|v|v.as_str()).map(normalize_security_direction),
                 is_active,
             });
         }

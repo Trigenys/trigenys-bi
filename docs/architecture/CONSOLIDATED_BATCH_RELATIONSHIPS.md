@@ -1,0 +1,5 @@
+# Consolidation: native batch refresh and limited relationships
+
+Refs #5 #30 #41 #69. Adopt DuckDB RAII transaction: bounded batch of supported local EtlQuery objects, case-insensitive unique targets, dependency ordering, cycle rejection, raw staging and all target replacements inside one transaction, post-commit cache publication. Existing raw loader is adapted to caller-owned transaction without nested BEGIN for inline/Excel. Reject opaque/DB source in batch. Regression injects late failure and checks previous target and raw rows. This is native core only: no menu/IPC activation, no mixed SQL Server/DB/network or arbitrary project refresh claim.
+
+Adapt DashCraft pbi-engine's limited N:N relation rule (pinned 31343b2 relationships.rs): no virtual blank member from unmatched keys; no filtering of unmatched rows unless a filter travels over relationship. Reuse typed keys and existing traversal. Regression covers duplicate keys, unmatched keys and filtered/unfiltered sums. Full propagation trees, securityFilteringBehavior metadata, RLS graph and ambiguity policies still need qualification and integration. No code copied, no new dependency.

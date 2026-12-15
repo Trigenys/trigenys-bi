@@ -301,3 +301,33 @@ use serde_json::Value as JsonValue;
         let rows = model.get_visible_row_indices("dCalendario", &ctx_rev);
         assert_eq!(rows.len(), 1, "esperava só a linha 2026-11-01 do calendário, obteve {} linhas", rows.len());
     }
+
+    #[test]
+    fn many_to_many_does_not_invent_blank_member_for_unmatched_keys(){
+        let mut model=DaxModel::new();
+        let table=|name:&str,data:&[&[JsonValue]]|DaxTableInput{name:name.into(),columns:vec!["Key".into(),"Value".into()],rows:rows(&["Key","Value"],data),..Default::default()};
+        model.sync_from_payload(DaxModelSyncPayload{functions:vec![],measures:vec![],tables:vec![
+            table("Targets",&[&[json!(1),json!(10)],&[json!(1),json!(20)],&[json!(3),json!(999)]]),
+            table("Stores",&[&[json!(1),json!(11)],&[json!(1),json!(12)],&[json!(2),json!(22)]])
+        ],relationships:vec![DaxRelationshipInput{from_table:"Targets".into(),from_column:"Key".into(),to_table:"Stores".into(),to_column:"Key".into(),cross_filter_direction:"single".into(),is_active:true,cardinality:"N:N".into()}]});
+        assert!(!model.has_orphan_member("Stores"));
+        let ctx=build_filter_context(&[],&model);
+        assert_eq!(model.evaluate_dax("SUM(Targets[Value])",&ctx).unwrap().as_f64(),Some(1029.0));
+        let ctx=build_filter_context(&[NativeFilterInput{table_id:"Stores".into(),column:"Key".into(),values:vec![json!(1),json!(null)],..Default::default()}],&model);
+        assert_eq!(model.evaluate_dax("SUM(Targets[Value])",&ctx).unwrap().as_f64(),Some(30.0));
+    }
+
+    #[test]
+    fn target_rooted_relationships_do_not_bounce_sparse_returns_into_orders(){
+        let mut model=DaxModel::new();
+        let table=|name:&str,cols:&[&str],data:&[&[JsonValue]]|DaxTableInput{name:name.into(),columns:cols.iter().map(|x|x.to_string()).collect(),rows:rows(cols,data),..Default::default()};
+        let rel=|from:&str,fc:&str,to:&str,tc:&str,card:&str,dir:&str|DaxRelationshipInput{from_table:from.into(),from_column:fc.into(),to_table:to.into(),to_column:tc.into(),cross_filter_direction:dir.into(),is_active:true,cardinality:card.into()};
+        model.sync_from_payload(DaxModelSyncPayload{functions:vec![],measures:vec![],tables:vec![
+          table("Stores",&["ID"],&[&[json!(1)],&[json!(2)]]),
+          table("Orders",&["ID","Store","Amount"],&[&[json!(10),json!(1),json!(100)],&[json!(11),json!(1),json!(200)],&[json!(12),json!(2),json!(900)]]),
+          table("Returns",&["ID"],&[&[json!(10)]]),
+        ],relationships:vec![rel("Orders","Store","Stores","ID","N:1","single"),rel("Returns","ID","Orders","ID","1:1","both")]});
+        let c=build_filter_context(&[NativeFilterInput{table_id:"Stores".into(),column:"ID".into(),values:vec![json!(1)],..Default::default()}],&model);
+        assert_eq!(model.evaluate_dax("SUM(Orders[Amount])",&c).unwrap().as_f64(),Some(300.0));
+        assert_eq!(model.get_visible_row_indices("Returns",&c).len(),1);
+    }

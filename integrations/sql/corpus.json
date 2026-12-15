@@ -387,6 +387,441 @@
           "rn": 2
         }
       ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "inner-join",
+      "sql": "SELECT o.id,c.id AS customer FROM orders o JOIN customers c ON o.customer_id=c.id ORDER BY o.id",
+      "expected": [
+        {
+          "id": 1,
+          "customer": 1
+        },
+        {
+          "id": 2,
+          "customer": 1
+        },
+        {
+          "id": 3,
+          "customer": 2
+        },
+        {
+          "id": 4,
+          "customer": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "full-outer-join",
+      "sql": "SELECT c.id, COUNT(o.id) AS n FROM customers c FULL OUTER JOIN orders o ON c.id=o.customer_id GROUP BY c.id ORDER BY c.id",
+      "expected": [
+        {
+          "id": 1,
+          "n": 2
+        },
+        {
+          "id": 2,
+          "n": 1
+        },
+        {
+          "id": 3,
+          "n": 1
+        },
+        {
+          "id": 4,
+          "n": 0
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "semi-join",
+      "sql": "SELECT c.id FROM customers c SEMI JOIN orders o ON c.id=o.customer_id ORDER BY c.id",
+      "expected": [
+        {
+          "id": 1
+        },
+        {
+          "id": 2
+        },
+        {
+          "id": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "anti-join",
+      "sql": "SELECT c.id FROM customers c ANTI JOIN orders o ON c.id=o.customer_id ORDER BY c.id",
+      "expected": [
+        {
+          "id": 4
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "cross-join",
+      "sql": "SELECT COUNT(*) AS n FROM customers CROSS JOIN orders",
+      "expected": [
+        {
+          "n": 16
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "not-exists",
+      "sql": "SELECT c.id FROM customers c WHERE NOT EXISTS (SELECT 1 FROM orders o WHERE o.customer_id=c.id) ORDER BY c.id",
+      "expected": [
+        {
+          "id": 4
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "scalar-subquery",
+      "sql": "SELECT id FROM orders WHERE amount>(SELECT AVG(amount) FROM orders) ORDER BY id",
+      "expected": [
+        {
+          "id": 2
+        },
+        {
+          "id": 4
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "in-subquery",
+      "sql": "SELECT id FROM customers WHERE id IN (SELECT customer_id FROM orders WHERE amount>=20) ORDER BY id",
+      "expected": [
+        {
+          "id": 1
+        },
+        {
+          "id": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "union-all",
+      "sql": "SELECT id FROM customers WHERE id=1 UNION ALL SELECT id FROM customers WHERE id=1",
+      "expected": [
+        {
+          "id": 1
+        },
+        {
+          "id": 1
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "intersect-all",
+      "sql": "SELECT customer_id AS id FROM orders INTERSECT ALL SELECT id FROM customers ORDER BY id",
+      "expected": [
+        {
+          "id": 1
+        },
+        {
+          "id": 2
+        },
+        {
+          "id": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "except-all",
+      "sql": "SELECT customer_id AS id FROM orders EXCEPT ALL SELECT id FROM customers ORDER BY id",
+      "expected": [
+        {
+          "id": 1
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "limit-offset",
+      "sql": "SELECT id FROM orders ORDER BY id LIMIT 2 OFFSET 1",
+      "expected": [
+        {
+          "id": 2
+        },
+        {
+          "id": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "between-like",
+      "sql": "SELECT id FROM orders WHERE amount BETWEEN 5 AND 20 AND status LIKE '%ed' ORDER BY id",
+      "expected": [
+        {
+          "id": 1
+        },
+        {
+          "id": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "aggregate-filter",
+      "sql": "SELECT CAST(SUM(amount) FILTER (WHERE status='completed') AS INTEGER) AS n FROM orders",
+      "expected": [
+        {
+          "n": 50
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "grouping-sets",
+      "sql": "SELECT customer_id,CAST(SUM(amount) AS INTEGER) AS total FROM orders GROUP BY GROUPING SETS ((customer_id),()) ORDER BY customer_id NULLS LAST",
+      "expected": [
+        {
+          "customer_id": 1,
+          "total": 30
+        },
+        {
+          "customer_id": 2,
+          "total": 5
+        },
+        {
+          "customer_id": 3,
+          "total": 40
+        },
+        {
+          "customer_id": null,
+          "total": 75
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "rollup",
+      "sql": "SELECT customer_id,CAST(SUM(amount) AS INTEGER) AS total FROM orders GROUP BY ROLLUP(customer_id) ORDER BY customer_id NULLS LAST",
+      "expected": [
+        {
+          "customer_id": 1,
+          "total": 30
+        },
+        {
+          "customer_id": 2,
+          "total": 5
+        },
+        {
+          "customer_id": 3,
+          "total": 40
+        },
+        {
+          "customer_id": null,
+          "total": 75
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "running-sum",
+      "sql": "SELECT id,CAST(SUM(amount) OVER (ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS INTEGER) AS n FROM orders ORDER BY id",
+      "expected": [
+        {
+          "id": 1,
+          "n": 10
+        },
+        {
+          "id": 2,
+          "n": 30
+        },
+        {
+          "id": 3,
+          "n": 35
+        },
+        {
+          "id": 4,
+          "n": 75
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "lag-lead",
+      "sql": "SELECT id,LAG(amount) OVER (ORDER BY id) AS prev,LEAD(amount) OVER (ORDER BY id) AS next_value FROM orders ORDER BY id",
+      "expected": [
+        {
+          "id": 1,
+          "prev": null,
+          "next_value": 20
+        },
+        {
+          "id": 2,
+          "prev": 10,
+          "next_value": 5
+        },
+        {
+          "id": 3,
+          "prev": 20,
+          "next_value": 40
+        },
+        {
+          "id": 4,
+          "prev": 5,
+          "next_value": null
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "rank",
+      "sql": "SELECT id,DENSE_RANK() OVER (ORDER BY amount DESC) AS r FROM orders ORDER BY id",
+      "expected": [
+        {
+          "id": 1,
+          "r": 3
+        },
+        {
+          "id": 2,
+          "r": 2
+        },
+        {
+          "id": 3,
+          "r": 4
+        },
+        {
+          "id": 4,
+          "r": 1
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "qualify",
+      "sql": "SELECT id,ROW_NUMBER() OVER (ORDER BY amount DESC) AS rn FROM orders QUALIFY rn<=2 ORDER BY rn",
+      "expected": [
+        {
+          "id": 4,
+          "rn": 1
+        },
+        {
+          "id": 2,
+          "rn": 2
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "null-safe",
+      "sql": "SELECT id FROM orders WHERE note IS NOT DISTINCT FROM NULL ORDER BY id",
+      "expected": [
+        {
+          "id": 1
+        },
+        {
+          "id": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "nullif-coalesce",
+      "sql": "SELECT COALESCE(NULLIF(10,10),42) AS n",
+      "expected": [
+        {
+          "n": 42
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "date-arithmetic",
+      "sql": "SELECT CAST(date_diff('day',DATE '2024-02-28',DATE '2024-03-01') AS INTEGER) AS n",
+      "expected": [
+        {
+          "n": 2
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "string-functions",
+      "sql": "SELECT upper(substr('trigenys',1,3)) AS label",
+      "expected": [
+        {
+          "label": "TRI"
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "lateral-join",
+      "sql": "SELECT c.id,x.n FROM customers c CROSS JOIN LATERAL (SELECT COUNT(*) AS n FROM orders o WHERE o.customer_id=c.id) x ORDER BY c.id",
+      "expected": [
+        {
+          "id": 1,
+          "n": 2
+        },
+        {
+          "id": 2,
+          "n": 1
+        },
+        {
+          "id": 3,
+          "n": 1
+        },
+        {
+          "id": 4,
+          "n": 0
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "values",
+      "sql": "SELECT n FROM (VALUES (3),(1),(2)) AS t(n) ORDER BY n",
+      "expected": [
+        {
+          "n": 1
+        },
+        {
+          "n": 2
+        },
+        {
+          "n": 3
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "try-cast",
+      "sql": "SELECT TRY_CAST('bad' AS INTEGER) AS n",
+      "expected": [
+        {
+          "n": null
+        }
+      ]
+    },
+    {
+      "dialect": "duckdb",
+      "id": "unnest",
+      "sql": "SELECT n FROM unnest([3,1,2]) AS t(n) ORDER BY n",
+      "expected": [
+        {
+          "n": 1
+        },
+        {
+          "n": 2
+        },
+        {
+          "n": 3
+        }
+      ]
     }
   ]
 }

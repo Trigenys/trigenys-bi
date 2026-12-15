@@ -116,11 +116,13 @@ fn insert_rows(
     table: &str,
     ncols: usize,
     rows: impl Iterator<Item = Vec<duckdb::types::Value>>,
+    caller_transaction: bool,
 ) -> Result<(), String> {
     let placeholders = vec!["?"; ncols].join(", ");
     let sql = format!("INSERT INTO {} VALUES ({})", quote_ident(table), placeholders);
-    conn.execute_batch("BEGIN TRANSACTION")
-        .map_err(|e| format!("Erro ao iniciar transação: {}", e))?;
+    if !caller_transaction {
+        conn.execute_batch("BEGIN TRANSACTION").map_err(|e|format!("Erro ao iniciar transação: {}",e))?;
+    }
     let res: Result<(), String> = (|| {
         let mut stmt = conn.prepare(&sql).map_err(|e| format!("Erro ao preparar INSERT: {}", e))?;
         for row in rows {
@@ -130,6 +132,7 @@ fn insert_rows(
         }
         Ok(())
     })();
+    if caller_transaction { return res; }
     match res {
         Ok(()) => conn
             .execute_batch("COMMIT")
@@ -141,7 +144,7 @@ fn insert_rows(
     }
 }
 
-fn load_excel(conn: &Connection, raw: &str, path: &Path, sheet: Option<&str>) -> Result<(), String> {
+fn load_excel(conn: &Connection, raw: &str, path: &Path, sheet: Option<&str>, caller_transaction:bool) -> Result<(), String> {
     let mut wb = open_workbook_auto(path).map_err(|e| format!("Falha ao abrir '{}': {}", path.display(), e))?;
     let names = wb.sheet_names();
     let chosen = match sheet.filter(|s| !s.trim().is_empty()) {
@@ -203,7 +206,7 @@ fn load_excel(conn: &Connection, raw: &str, path: &Path, sheet: Option<&str>) ->
         vals.extend(errs);
         vals
     });
-    insert_rows(conn, raw, ncols, rows)
+    insert_rows(conn, raw, ncols, rows, caller_transaction)
 }
 
 /// `CREATE OR REPLACE TABLE raw AS SELECT rowid AS __row_idx, <cols> FROM tmp`.
@@ -261,7 +264,7 @@ fn infer_inline_type(rows: &[Vec<Scalar>], col: usize) -> &'static str {
     }
 }
 
-fn load_inline(conn: &Connection, raw: &str, columns: &[String], rows: &[Vec<Scalar>]) -> Result<(), String> {
+fn load_inline(conn: &Connection, raw: &str, columns: &[String], rows: &[Vec<Scalar>], caller_transaction:bool) -> Result<(), String> {
     let types: Vec<&str> = (0..columns.len()).map(|i| infer_inline_type(rows, i)).collect();
     let mut defs = vec![format!("{} BIGINT", quote_ident(ROW_IDX))];
     for (c, t) in columns.iter().zip(&types) {
@@ -286,7 +289,7 @@ fn load_inline(conn: &Connection, raw: &str, columns: &[String], rows: &[Vec<Sca
         }
         vals
     });
-    insert_rows(conn, raw, ncols, iter)
+    insert_rows(conn, raw, ncols, iter, caller_transaction)
 }
 
 fn parse_iso_date(s: &str) -> Result<(i64, i64, i64), String> {
@@ -306,6 +309,14 @@ fn parse_iso_date(s: &str) -> Result<(i64, i64, i64), String> {
 
 /// (Re)creates `raw__<query>` from `source`. `conn` must not be locked by the caller twice.
 pub fn load_raw(conn: &Connection, query: &str, source: &EtlSource, pbip_root: Option<&Path>) -> Result<RawLoadResult, String> {
+    load_raw_with_policy(conn,query,source,pbip_root,false)
+}
+
+pub(crate) fn load_raw_in_transaction(tx:&duckdb::Transaction<'_>, query:&str,source:&EtlSource,pbip_root:Option<&Path>)->Result<RawLoadResult,String>{
+    load_raw_with_policy(tx,query,source,pbip_root,true)
+}
+
+fn load_raw_with_policy(conn:&Connection,query:&str,source:&EtlSource,pbip_root:Option<&Path>,caller_transaction:bool)->Result<RawLoadResult,String>{
     let raw = raw_table_name(query);
     let mut source_path = None;
     let need_path = || -> Result<PathBuf, String> {
@@ -319,7 +330,7 @@ pub fn load_raw(conn: &Connection, query: &str, source: &EtlSource, pbip_root: O
     match source.kind {
         SourceKind::Excel => {
             let p = need_path()?;
-            load_excel(conn, &raw, &p, source.sheet.as_deref())?;
+            load_excel(conn, &raw, &p, source.sheet.as_deref(), caller_transaction)?;
             source_path = Some(p.to_string_lossy().to_string());
         }
         SourceKind::Csv => {
@@ -362,7 +373,7 @@ pub fn load_raw(conn: &Connection, query: &str, source: &EtlSource, pbip_root: O
             if rows.iter().any(|r| r.len() != cols.len()) {
                 return Err("fonte 'inline': linhas com número de células diferente das colunas".into());
             }
-            load_inline(conn, &raw, &cols, &rows)?;
+            load_inline(conn, &raw, &cols, &rows, caller_transaction)?;
         }
         SourceKind::ListDates => {
             let (y, m, d) = parse_iso_date(source.start.as_deref().ok_or("fonte 'listDates' sem 'start'")?)?;

@@ -1,0 +1,2 @@
+# Analytical SQL family expansion
+Refs #42. Existing actual DuckDbStore adapter and original 14-case synthetic oracle retained. Add 28 independent hand-calculated cases for joins, subqueries, duplicate-preserving set operations, GROUPING SETS, ROLLUP, window frames, LAG/LEAD, QUALIFY, NULL, date arithmetic, strings, lateral joins, VALUES, TRY_CAST and UNNEST. Existing nine dialect translation cases unchanged, including known PostgreSQL integer-division discrepancy. No dependency or new runtime engine. Exact CI required.

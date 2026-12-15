@@ -127,6 +127,7 @@ export interface Relationship {
   toColumn: string;
   cardinality: '1:N' | 'N:1' | '1:1' | 'N:N';
   crossFilterDirection: 'single' | 'both';
+  securityFilterDirection?: 'single' | 'both' | 'none';
   isActive: boolean;
 }
 

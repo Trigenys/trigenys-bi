@@ -801,6 +801,18 @@ fn build_table_payload(
     safe_name: &str,
     original_name: &str,
 ) -> Result<ImportedTablePayload, String> {
+    let payload = build_table_payload_unversioned(conn,safe_name,original_name)?;
+    bump_table_version(safe_name);
+    Ok(payload)
+}
+
+/// Build and validate the payload inside a caller-owned transaction.
+/// Caller publishes the version only after commit succeeds.
+pub(crate) fn build_table_payload_unversioned(
+    conn: &Connection,
+    safe_name: &str,
+    original_name: &str,
+) -> Result<ImportedTablePayload, String> {
     let columns = read_table_schema(conn, safe_name)?;
     let count_sql = format!("SELECT COUNT(*) FROM {}", quote_ident(safe_name));
     let total_rows: i64 = conn
@@ -814,8 +826,6 @@ fn build_table_payload(
     );
     let preview = execute_select_query(conn, &preview_sql)?;
     let total = total_rows.max(0) as usize;
-    bump_table_version(safe_name);
-
     Ok(ImportedTablePayload {
         table_name: safe_name.to_string(),
         original_name: original_name.to_string(),

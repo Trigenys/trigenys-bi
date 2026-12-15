@@ -24,15 +24,20 @@ pub trait CredentialStore: Send + Sync {
 /// Implementação real: chaveiro nativo do SO via a crate `keyring`
 /// (Secret Service no Linux, Credential Manager no Windows, Keychain no
 /// macOS — selecionado em tempo de build).
-pub struct NativeKeyringStore;
+pub struct NativeKeyringStore { service: &'static str }
 
 impl NativeKeyringStore {
     pub fn new() -> Self {
-        Self
+        Self { service: KEYRING_SERVICE }
+    }
+
+    /// SQL Server secrets cannot be read or redirected through legacy generic IPC.
+    pub(crate) fn for_sqlserver() -> Self {
+        Self { service: "com.trigenys.bi.sqlserver" }
     }
 
     fn entry(&self, key: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(KEYRING_SERVICE, key)
+        keyring::Entry::new(self.service, key)
             .map_err(|e| format!("Falha ao acessar o chaveiro do sistema: {}", e))
     }
 
@@ -76,6 +81,10 @@ pub struct InMemoryCredentialStore {
 }
 
 impl InMemoryCredentialStore {
+    pub(crate) fn clear(&self)->Result<(),String>{
+        self.data.lock().map_err(|_|"Credential session lock failed".to_string())?.clear();
+        Ok(())
+    }
     pub fn new() -> Self {
         Self {
             data: Mutex::new(HashMap::new()),
@@ -113,6 +122,12 @@ impl CredentialStore for InMemoryCredentialStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_sqlserver_service_is_isolated_from_generic_credentials() {
+        assert_eq!(NativeKeyringStore::new().service, KEYRING_SERVICE);
+        assert_ne!(NativeKeyringStore::for_sqlserver().service, KEYRING_SERVICE);
+    }
 
     #[test]
     fn in_memory_store_set_get_exists_delete_roundtrip() {

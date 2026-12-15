@@ -1,5 +1,6 @@
 pub mod cli;
 pub mod connectors;
+mod sqlserver_ipc;
 pub mod dax;
 pub mod engine;
 pub mod etl;
@@ -47,6 +48,12 @@ pub struct AppState {
     /// Credenciais (senhas de conexão + chave de IA), nunca enviadas ao
     /// frontend; ver `connectors::keyring_store`.
     pub credentials: Box<dyn CredentialStore>,
+    // Preview-only single session; no orphan persistent OS credentials.
+    sqlserver_credentials: connectors::InMemoryCredentialStore,
+    etl_batch_phase: std::sync::atomic::AtomicU8,
+    etl_batch_interrupt: Mutex<Option<std::sync::Arc<duckdb::InterruptHandle>>>,
+    sqlserver_epoch: std::sync::atomic::AtomicU64,
+    sqlserver_busy: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -131,7 +138,10 @@ fn refresh_pbip_tables(
     path: String,
     selected_report: Option<String>,
 ) -> Result<RefreshPbipResult, String> {
+    let guard=state.dax_model.lock().map_err(|_|"Model lock failed")?;
+    engine::sql_route::require_raw_preview(!guard.active_roles.is_empty())?;
     let summary = pbi::pbip::open_pbip_report(&PathBuf::from(path), Some(&state.db), selected_report.as_deref())?;
+    state.sqlserver_epoch.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
     Ok(RefreshPbipResult {
         loaded_tables: summary.loaded_tables,
         warnings: summary.warnings,
@@ -212,95 +222,82 @@ fn open_pbip_project(
     path: String,
     selected_report: Option<String>,
 ) -> Result<PbiProjectSummary, String> {
-    let summary = pbi::pbip::open_pbip_report(&PathBuf::from(path), Some(&state.db), selected_report.as_deref())?;
-    // Sync loaded tables, relationships, and measures into native Rust DaxModel
-    if !summary.loaded_tables.is_empty() {
-        let sync_payload = DaxModelSyncPayload {
-            tables: summary
-                .loaded_tables
-                .iter()
-                .map(|t| {
-                    let sort_by_columns = summary
-                        .tables
-                        .iter()
-                        .find(|tm| tm.name.eq_ignore_ascii_case(&t.table_name))
-                        .map(|tm| {
-                            tm.columns
-                                .iter()
-                                .filter_map(|c| c.sort_by_column.as_ref().map(|sb| (c.name.clone(), sb.clone())))
-                                .collect::<HashMap<String, String>>()
-                        })
-                        .unwrap_or_default();
-                    // v0.11 Rodada 2 Frente F: carry the TMDL formatString
-                    // per column so the DAX Query View's integer/year
-                    // columns don't get a grouping thousand separator that
-                    // isn't in the model's own format (see
-                    // `dax::query_view::qexec::DaxQueryColumn::format_string`).
-                    let column_format_strings = summary
-                        .tables
-                        .iter()
-                        .find(|tm| tm.name.eq_ignore_ascii_case(&t.table_name))
-                        .map(|tm| {
-                            tm.columns
-                                .iter()
-                                .filter_map(|c| c.format_string.as_ref().map(|fs| (c.name.clone(), fs.clone())))
-                                .collect::<HashMap<String, String>>()
-                        })
-                        .unwrap_or_default();
-                    dax::DaxTableInput { calculation_group: None, 
-                        name: t.table_name.clone(),
-                        columns: t.columns.iter().map(|c| c.name.clone()).collect(),
-                        rows: t.rows.clone(),
-                        column_types: vec![],
-                        duckdb_table: Some(t.table_name.clone()),
-                        sort_by_columns, is_calculated: false, expression: None, calculated_columns: ::std::collections::HashMap::new(),
-                        column_format_strings,
-                    }
-                })
-                .collect(),
-            relationships: summary
-                .relationships
-                .iter()
-                .map(|r| dax::DaxRelationshipInput {
-                    from_table: r.from_table.clone(),
-                    from_column: r.from_column.clone(),
-                    to_table: r.to_table.clone(),
-                    to_column: r.to_column.clone(),
-                    cross_filter_direction: r.cross_filter_direction.clone(),
-                    is_active: r.is_active, cardinality: "N:1".into(), })
-                .collect(),
-            measures: summary
-                .tables
-                .iter()
-                .flat_map(|t| t.measures.iter())
-                .map(|m| dax::DaxMeasureInput {
-                    name: m.name.clone(),
-                    table_name: m.table_name.clone(),
-                    formula: m.expression.clone(),
-                    // v0.11 Rodada 2 Frente F (bugfix): carry the TMDL
-                    // formatString here too, same as `column_format_strings`
-                    // above, so a DEFINE MEASURE referencing this measure in
-                    // the DAX Query View can inherit its format.
-                    format_string: m.format_string.clone(),
-                })
-                .collect(),
-            // v0.13 Frente B: UDF library, read from `functions.tmdl` by
-            // `pbi::pbip::open_pbip_project` into `summary.functions`.
-            functions: summary
-                .functions
-                .iter()
-                .map(|f| dax::DaxUdfInput {
-                    name: f.name.clone(),
-                    params: f.params.clone(),
-                    body: f.body.clone(),
-                })
-                .collect(),
-        };
-        if let Ok(mut guard) = state.dax_model.lock() {
-            guard.sync_from_payload(sync_payload);
+    let mut guard=state.dax_model.lock().map_err(|_|"Model lock failed")?;
+    engine::sql_route::require_raw_preview(!guard.active_roles.is_empty())?;
+    let mut summary=pbi::pbip::open_pbip_report(&PathBuf::from(path),Some(&state.db),selected_report.as_deref())?;
+    let mut next=DaxModel::new();
+    let mut payload=pbip_model_payload(&summary);
+    let mut full=HashMap::new();
+    {
+        let conn=state.db.connection().lock().map_err(|_|"DuckDB lock failed")?;
+        for t in &mut payload.tables{
+            let Some(name)=t.duckdb_table.clone() else{continue;};
+            match dax::duckdb_load::load_table_from_duckdb(&conn,&name,&t.column_types){
+                Ok(data)=>{full.insert(name.to_lowercase(),(engine::duckdb_store::get_table_version(&name),data));}
+                Err(e)=>{
+                    // A preview is not a full native model. Do not report
+                    // a successful calculation from capped rows.
+                    summary.warnings.push(format!("Tabela '{}' indisponível no modelo nativo: {e}",t.name));
+                    t.duckdb_table=None;t.rows.clear();
+                }
+            }
         }
     }
+    next.sync_from_payload_with_duckdb(payload,full);
+    next.set_relationship_security(pbi::relationship_security_inputs(&summary.relationships));
+    next.roles=summary.roles.iter().map(|r|dax::DaxRoleInput{
+        name:r.name.clone(),model_permission:r.model_permission.clone(),
+        table_permissions:r.table_permissions.iter().map(|p|dax::DaxRoleTablePermission{table:p.table.clone(),filter_expression:p.filter_expression.clone()}).collect(),
+    }).collect();
+    for (name,error) in &next.calculated_errors{
+        summary.warnings.push(format!("DAX '{}': {}",name,error));
+    }
+    *guard=next;
+    state.sqlserver_credentials.clear()?;
+    state.sqlserver_epoch.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
     Ok(summary)
+}
+
+/// The same native semantic input shape is used for physical and metadata
+/// dimensions. No preview row cap is used as the semantic data source.
+fn pbip_model_payload(summary:&PbiProjectSummary)->DaxModelSyncPayload{
+    DaxModelSyncPayload{
+        tables:summary.tables.iter().map(|t|{
+            let loaded=summary.loaded_tables.iter().find(|p|p.table_name.eq_ignore_ascii_case(&t.name));
+            let columns:Vec<String>=if let Some(p)=loaded{p.columns.iter().map(|c|c.name.clone()).collect()}else{t.columns.iter().map(|c|c.name.clone()).collect()};
+            let column_types=columns.iter().map(|name|t.columns.iter().find(|c|c.name.eq_ignore_ascii_case(name)).map(|c|c.data_type.clone())).collect();
+            let calculation_group=t.calculation_group.as_ref().map(|cg|dax::DaxCalcGroupInput{
+                precedence:cg.precedence,items:cg.items.iter().map(|i|dax::DaxCalcItemInput{name:i.name.clone(),expression:i.expression.clone(),ordinal:i.ordinal,format_string_expression:i.format_string_expression.clone()}).collect(),
+            });
+            let rows=if let Some(cg)=&t.calculation_group{
+                cg.items.iter().map(|i|{
+                    let mut row=serde_json::Map::new();
+                    if let Some(name)=columns.first(){row.insert(name.clone(),serde_json::json!(i.name));}
+                    for name in columns.iter().skip(1).filter(|n|n.eq_ignore_ascii_case("ordinal")){
+                        row.insert(name.clone(),serde_json::json!(i.ordinal));
+                    }
+                    row
+                }).collect()
+            }else{Vec::new()};
+            dax::DaxTableInput{
+                name:t.name.clone(),columns,column_types,rows,duckdb_table:loaded.map(|p|p.table_name.clone()),
+                sort_by_columns:t.columns.iter().filter_map(|c|c.sort_by_column.as_ref().map(|v|(c.name.clone(),v.clone()))).collect(),
+                column_format_strings:t.columns.iter().filter_map(|c|c.format_string.as_ref().map(|v|(c.name.clone(),v.clone()))).collect(),
+                is_calculated:t.is_calculated&&loaded.is_none()&&t.calculation_group.is_none(),
+                expression:if t.partitions.len()==1{t.partitions.first().filter(|p|p.source_type.eq_ignore_ascii_case("calculated")).map(|p|p.expression.clone())}else{None},
+                calculated_columns:t.columns.iter().filter(|c|c.is_calculated).filter_map(|c|c.expression.as_ref().map(|e|(c.name.clone(),e.clone()))).collect(),
+                calculation_group,
+            }
+        }).collect(),
+        relationships:summary.relationships.iter().map(|r|dax::DaxRelationshipInput{
+            from_table:r.from_table.clone(),from_column:r.from_column.clone(),to_table:r.to_table.clone(),to_column:r.to_column.clone(),
+            cardinality:r.cardinality.clone(),cross_filter_direction:r.cross_filter_direction.clone(),is_active:r.is_active,
+        }).collect(),
+        measures:summary.tables.iter().flat_map(|t|t.measures.iter()).map(|m|dax::DaxMeasureInput{
+            name:m.name.clone(),table_name:m.table_name.clone(),formula:m.expression.clone(),format_string:m.format_string.clone(),
+        }).collect(),
+        functions:summary.functions.iter().map(|f|dax::DaxUdfInput{name:f.name.clone(),params:f.params.clone(),body:f.body.clone()}).collect(),
+    }
 }
 
 #[tauri::command]
@@ -336,6 +333,7 @@ fn save_text_file(path: String, content: String) -> Result<String, String> {
 fn sync_model_to_rust(
     state: State<'_, AppState>,
     payload: DaxModelSyncPayload,
+    relationship_security: Option<Vec<dax::RelationshipSecurityInput>>,
 ) -> Result<usize, String> {
     let count = payload.tables.len();
 
@@ -360,6 +358,8 @@ fn sync_model_to_rust(
         .lock()
         .map_err(|_| "Lock DaxModel corrompido".to_string())?;
     guard.sync_from_payload_with_duckdb(payload, freshly_loaded);
+    guard.set_relationship_security(relationship_security.unwrap_or_default());
+        state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(count)
 }
 
@@ -371,11 +371,9 @@ fn sync_model_to_rust(
 fn set_rls_roles(state: State<'_, AppState>, roles: Vec<dax::DaxRoleInput>) -> Result<(), String> {
     let mut guard = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
     guard.roles = roles;
-    // Dropping active roles no longer defined avoids a stale "visualizar
-    // como papel" silently keeping an old filter active.
-    let known: std::collections::HashSet<String> =
-        guard.roles.iter().map(|r| r.name.to_lowercase()).collect();
-    guard.active_roles.retain(|r| known.contains(&r.to_lowercase()));
+    // A deleted/unknown active role remains denied until an explicit
+    // role-selection command changes it. Never silently become admin.
+        state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }
 
@@ -386,6 +384,8 @@ fn set_rls_roles(state: State<'_, AppState>, roles: Vec<dax::DaxRoleInput>) -> R
 fn set_active_roles(state: State<'_, AppState>, roles: Vec<String>) -> Result<(), String> {
     let mut guard = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
     guard.active_roles = roles;
+    state.sqlserver_credentials.clear()?;
+        state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }
 
@@ -395,6 +395,7 @@ fn set_active_roles(state: State<'_, AppState>, roles: Vec<String>) -> Result<()
 fn set_simulated_user(state: State<'_, AppState>, user: String) -> Result<(), String> {
     let mut guard = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
     guard.simulated_user = user;
+        state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }
 
@@ -754,6 +755,11 @@ pub fn run() {
             dax_model: Mutex::new(DaxModel::new()),
             connections: ConnectionManager::new(),
             credentials: Box::new(NativeKeyringStore::new()),
+            sqlserver_credentials: connectors::InMemoryCredentialStore::new(),
+            etl_batch_phase: std::sync::atomic::AtomicU8::new(0),
+            etl_batch_interrupt: Mutex::new(None),
+            sqlserver_epoch: std::sync::atomic::AtomicU64::new(0),
+            sqlserver_busy: std::sync::atomic::AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
             get_engine_info,
@@ -787,6 +793,11 @@ pub fn run() {
             dax_validate,
             query_table_native,
             query_scatter_native,
+            sqlserver_ipc::sqlserver_create_profile,
+            sqlserver_ipc::sqlserver_forget_profile,
+            sqlserver_ipc::sqlserver_list_tables,
+            sqlserver_ipc::sqlserver_preview_table,
+            sqlserver_ipc::sqlserver_import_table,
             db_connect,
             db_list_schemas,
             db_list_tables,
@@ -802,6 +813,8 @@ pub fn run() {
             etl::commands::etl_load_raw,
             etl::commands::etl_preview,
             etl::commands::etl_apply,
+            etl::commands::etl_refresh_batch,
+            etl::commands::etl_cancel_batch,
             etl::commands::etl_to_m,
             etl::commands::etl_from_m,
             etl::commands::etl_step_m,

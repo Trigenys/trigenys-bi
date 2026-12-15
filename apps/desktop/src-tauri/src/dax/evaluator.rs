@@ -155,7 +155,7 @@ fn eval_calc_item(
     });
     let _guard = CalcItemGuard(group.table.clone());
     let parsed = parse_dax(&item.expression)?;
-    evaluate_ast(&parsed, model, ctx, &[], &HashMap::new())
+    evaluate_scoped(&parsed, model, ctx, &[], &HashMap::new())
 }
 
 /// `SELECTEDMEASURE()`: inside a calculation item's expression, resolves to
@@ -168,7 +168,7 @@ fn eval_calc_item(
 fn eval_selectedmeasure(model: &DaxModel, ctx: &FilterContext) -> Result<DaxValue, String> {
     let name = SELECTED_MEASURE_STACK.with(|s| s.borrow().last().map(|(n, _)| n.clone()));
     match name {
-        Some(n) => evaluate_ast(&Expr::BracketRef(n), model, ctx, &[], &HashMap::new()),
+        Some(n) => evaluate_scoped(&Expr::BracketRef(n), model, ctx, &[], &HashMap::new()),
         None => Ok(DaxValue::Blank),
     }
 }
@@ -200,12 +200,68 @@ pub fn evaluate_table_ast(
     })
 }
 
-pub fn evaluate_ast(
+/// Scalar-facing compatibility API: table values remain internal, not model cells.
+pub fn evaluate_ast(expr: &Expr, model: &DaxModel, ctx: &FilterContext, row_stack: &[RowContext<'_>], vars: &HashMap<String,DaxValue>) -> Result<DaxValue,String> {
+    evaluate_scoped(expr,model,ctx,row_stack,&scalar_scope(vars))
+}
+
+#[derive(Clone)]
+pub(crate) enum VarValue {
+    Scalar(DaxValue),
+    Table(std::sync::Arc<DaxTableData>),
+}
+pub(crate) type VarScope = HashMap<String,VarValue>;
+pub(crate) fn scalar_scope(vars:&HashMap<String,DaxValue>)->VarScope {
+    vars.iter().map(|(k,v)|(k.to_lowercase(),VarValue::Scalar(v.clone()))).collect()
+}
+
+fn bind_vars(bindings:&[(String,Expr)],model:&DaxModel,ctx:&FilterContext,row_stack:&[RowContext<'_>],vars:&VarScope)->Result<VarScope,String>{
+    let mut local=vars.clone();
+    for (name,expr) in bindings {
+        let value=eval_binding(expr,model,ctx,row_stack,&local)?;
+        local.insert(name.to_lowercase(),value);
+    }
+    Ok(local)
+}
+
+fn eval_binding(expr:&Expr,model:&DaxModel,ctx:&FilterContext,row_stack:&[RowContext<'_>],vars:&VarScope)->Result<VarValue,String>{
+    if let Expr::VarBlock{bindings,body}=expr {
+        let local=bind_vars(bindings,model,ctx,row_stack,vars)?;
+        return eval_binding(body,model,ctx,row_stack,&local);
+    }
+    if let Expr::Ident(id)=expr {
+        if let Some(value)=vars.get(&id.to_lowercase()){return Ok(value.clone());}
+    }
+    // Explicit classification; never retry a failed table expression as a scalar.
+    let is_table=match expr {
+        Expr::Ident(id)=>model.get_table(id).is_some(),
+        Expr::Call{name,..}=>matches!(name.to_ascii_uppercase().as_str(),
+            "ALL"|"ALLSELECTED"|"VALUES"|"DISTINCT"|"FILTER"|"CALCULATETABLE"|
+            "RELATEDTABLE"|"TOPN"|"SUMMARIZE"|"SUMMARIZECOLUMNS"|"ADDCOLUMNS"|
+            "SELECTCOLUMNS"|"UNION"|"INTERSECT"|"EXCEPT"|"CROSSJOIN"|"CALENDAR"|
+            "GENERATE"|"GENERATEALL"|"NATURALINNERJOIN"|"NATURALLEFTOUTERJOIN"|"CALENDARAUTO"|"GENERATESERIES"|"DATATABLE"|"__TABLE_CONSTRUCTOR"|"OFFSET"|"INDEX"|"WINDOW"),
+        _=>false,
+    };
+    if !is_table {return evaluate_scoped(expr,model,ctx,row_stack,vars).map(VarValue::Scalar);}
+    let (table,indices,_)=eval_table_expr(expr,model,ctx,row_stack,vars)?;
+    let t=table.as_ref();
+    if indices.len()>1_000_000 || indices.len().saturating_mul(t.columns.len())>8_000_000 {
+        return Err("DAX table variable exceeds row/cell limit".into());
+    }
+    let snapshot=DaxTableData {
+        name:t.name.clone(),columns:t.columns.clone(),col_index:t.col_index.clone(),
+        col_types:t.col_types.clone(),rows:indices.into_iter().map(|i|t.rows[i].clone()).collect(),
+        sort_by_columns:t.sort_by_columns.clone(),is_calculated:false,
+    };
+    Ok(VarValue::Table(std::sync::Arc::new(snapshot)))
+}
+
+pub(crate) fn evaluate_scoped(
     expr: &Expr,
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     match expr {
         Expr::Blank => Ok(DaxValue::Blank),
@@ -214,7 +270,7 @@ pub fn evaluate_ast(
         Expr::Boolean(b) => Ok(DaxValue::Boolean(*b)),
         Expr::Ident(id) => {
             if let Some(v) = vars.get(&id.to_lowercase()) {
-                return Ok(v.clone());
+                return match v { VarValue::Scalar(value)=>Ok(value.clone()), VarValue::Table(_)=>Err(format!("Table variable '{}' used as scalar",id)) };
             }
             if id.eq_ignore_ascii_case("BLANK") {
                 return Ok(DaxValue::Blank);
@@ -238,7 +294,7 @@ pub fn evaluate_ast(
                     return eval_calc_item(model, &effective_ctx, name, group, item);
                 }
                 let parsed = parse_dax(&measure.formula)?;
-                return evaluate_ast(&parsed, model, &effective_ctx, &[], &HashMap::new());
+                return evaluate_scoped(&parsed, model, &effective_ctx, &[], &HashMap::new());
             }
             // 3. Fallback search across row stack
             for rc in row_stack.iter().rev() {
@@ -264,7 +320,7 @@ pub fn evaluate_ast(
             eval_selected_value(model, ctx, table, column, DaxValue::Blank)
         }
         Expr::Unary { op, expr } => {
-            let v = evaluate_ast(expr, model, ctx, row_stack, vars)?;
+            let v = evaluate_scoped(expr, model, ctx, row_stack, vars)?;
             match op {
                 UnaryOp::Neg => Ok(v.dax_neg()),
                 UnaryOp::Pos => Ok(DaxValue::number_smart(v.as_f64().unwrap_or(0.0))),
@@ -273,43 +329,39 @@ pub fn evaluate_ast(
         }
         Expr::Binary { op, left, right } => {
             if matches!(op, BinaryOp::And) {
-                let l = evaluate_ast(left, model, ctx, row_stack, vars)?;
+                let l = evaluate_scoped(left, model, ctx, row_stack, vars)?;
                 if !l.as_bool() {
                     return Ok(DaxValue::Boolean(false));
                 }
-                let r = evaluate_ast(right, model, ctx, row_stack, vars)?;
+                let r = evaluate_scoped(right, model, ctx, row_stack, vars)?;
                 return Ok(DaxValue::Boolean(r.as_bool()));
             }
             if matches!(op, BinaryOp::Or) {
-                let l = evaluate_ast(left, model, ctx, row_stack, vars)?;
+                let l = evaluate_scoped(left, model, ctx, row_stack, vars)?;
                 if l.as_bool() {
                     return Ok(DaxValue::Boolean(true));
                 }
-                let r = evaluate_ast(right, model, ctx, row_stack, vars)?;
+                let r = evaluate_scoped(right, model, ctx, row_stack, vars)?;
                 return Ok(DaxValue::Boolean(r.as_bool()));
             }
 
-            let l = evaluate_ast(left, model, ctx, row_stack, vars)?;
-            let r = evaluate_ast(right, model, ctx, row_stack, vars)?;
+            let l = evaluate_scoped(left, model, ctx, row_stack, vars)?;
+            let r = evaluate_scoped(right, model, ctx, row_stack, vars)?;
             eval_binary(op, &l, &r)
         }
         Expr::InList { expr, list } => {
-            let lhs = evaluate_ast(expr, model, ctx, row_stack, vars)?;
+            let lhs = evaluate_scoped(expr, model, ctx, row_stack, vars)?;
             for item in list {
-                let rhs = evaluate_ast(item, model, ctx, row_stack, vars)?;
-                if lhs.dax_equals(&rhs) {
+                let rhs = evaluate_scoped(item, model, ctx, row_stack, vars)?;
+                if lhs.strict_equals(&rhs) {
                     return Ok(DaxValue::Boolean(true));
                 }
             }
             Ok(DaxValue::Boolean(false))
         }
         Expr::VarBlock { bindings, body } => {
-            let mut local_vars = vars.clone();
-            for (vname, vexpr) in bindings {
-                let val = evaluate_ast(vexpr, model, ctx, row_stack, &local_vars)?;
-                local_vars.insert(vname.to_lowercase(), val);
-            }
-            evaluate_ast(body, model, ctx, row_stack, &local_vars)
+            let local_vars=bind_vars(bindings,model,ctx,row_stack,vars)?;
+            evaluate_scoped(body,model,ctx,row_stack,&local_vars)
         }
         Expr::Call { name, args } => eval_call(name, args, model, ctx, row_stack, vars),
     }
@@ -421,7 +473,7 @@ fn eval_call(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let fname = name.trim().to_uppercase();
     // v0.13 Frente B: user-defined functions (`udf::call_udf`) are checked
@@ -430,7 +482,7 @@ fn eval_call(
     // (`udf::is_native_function_name`), so `model.udfs` never shadows a
     // real native function here.
     if let Some(def) = model.udfs.get(&fname) {
-        return crate::dax::udf::call_udf(def, args, model, ctx, row_stack, vars);
+        return crate::dax::udf::call_udf_scoped(def, args, model, ctx, row_stack, vars);
     }
     match fname.as_str() {
         "BLANK" => Ok(DaxValue::Blank),
@@ -510,7 +562,7 @@ fn eval_call(
                 let candidate = match a {
                     Expr::BracketRef(n) => Some(n.clone()),
                     Expr::Ident(n) => Some(n.clone()),
-                    _ => evaluate_ast(a, model, ctx, row_stack, vars).ok().map(|v| v.as_display_string()),
+                    _ => evaluate_scoped(a, model, ctx, row_stack, vars).ok().map(|v| v.as_display_string()),
                 };
                 if candidate.is_some_and(|c| c.eq_ignore_ascii_case(&current)) {
                     return Ok(DaxValue::Boolean(true));
@@ -543,7 +595,7 @@ fn eval_call(
         _ => {
             let mut eval_args = Vec::with_capacity(args.len());
             for a in args {
-                eval_args.push(evaluate_ast(a, model, ctx, row_stack, vars)?);
+                eval_args.push(evaluate_scoped(a, model, ctx, row_stack, vars)?);
             }
             if let Some(value) = try_eval_scalar_fn(&fname, &eval_args)? {
                 Ok(value)
@@ -560,12 +612,12 @@ fn eval_arg(
     model: &DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<DaxValue, String> {
     let Some(e) = args.get(idx) else {
         return Ok(DaxValue::Blank);
     };
-    evaluate_ast(e, model, ctx, row_stack, vars)
+    evaluate_scoped(e, model, ctx, row_stack, vars)
 }
 
 #[cfg(test)]
