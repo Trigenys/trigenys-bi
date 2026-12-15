@@ -50,3 +50,17 @@ fn relationship_override_cannot_remove_precomputed_role_restrictions(){
     let ctx=build_filter_context(&[],&m);
     assert_eq!(m.evaluate_dax("CALCULATE(SUM(Sales[Amount]), CROSSFILTER(Sales[RegionID], Region[ID], NONE))",&ctx).unwrap().as_f64(),Some(1009.0));
 }
+
+#[test]
+fn explicit_security_direction_is_independent_of_visual_direction(){
+    let mut m=fixture();
+    m.roles=vec![DaxRoleInput{name:"Allowed".into(),model_permission:"read".into(),table_permissions:vec![DaxRoleTablePermission{table:"Sales".into(),filter_expression:"Sales[Amount] = 10".into()}]}];
+    m.active_roles=vec!["Allowed".into()];
+    let policy=|direction:&str|crate::dax::RelationshipSecurityInput{from_table:"Sales".into(),from_column:"RegionID".into(),to_table:"Region".into(),to_column:"ID".into(),direction:direction.into()};
+    m.set_relationship_security(vec![policy("single")]);
+    assert_eq!(m.evaluate_dax("COUNTROWS(Region)",&build_filter_context(&[],&m)).unwrap().as_f64(),Some(2.0));
+    m.set_relationship_security(vec![policy("both")]);
+    assert_eq!(m.evaluate_dax("COUNTROWS(Region)",&build_filter_context(&[],&m)).unwrap().as_f64(),Some(1.0));
+    m.set_relationship_security(vec![policy("none")]);
+    assert_eq!(m.evaluate_dax("COUNTROWS(Region)",&build_filter_context(&[],&m)).unwrap().as_f64(),Some(2.0));
+}

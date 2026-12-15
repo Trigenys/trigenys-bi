@@ -84,6 +84,8 @@ pub struct ExportRelationshipPayload {
     pub to_table: String,
     pub to_column: String,
     pub cross_filter_direction: String,
+    #[serde(default)]
+    pub security_filter_direction: Option<String>,
     pub is_active: bool,
     /// Bug #2 (v0.12-D): a cardinalidade ("1:N", "N:1", "1:1", "N:N") não
     /// era enviada pelo frontend nem gravada no TMDL — o escritor sempre
@@ -649,6 +651,12 @@ pub fn save_pbip_project(target_dir: &Path, payload: &ExportPbipPayload) -> Resu
             }
             if rel.cross_filter_direction.eq_ignore_ascii_case("both") {
                 rel_tmdl.push_str("\tcrossFilteringBehavior: bothDirections\n");
+            }
+            match rel.security_filter_direction.as_deref(){
+                Some("both")=>rel_tmdl.push_str("\tsecurityFilteringBehavior: bothDirections\n"),
+                Some("none")=>rel_tmdl.push_str("\tsecurityFilteringBehavior: none\n"),
+                Some("single")=>rel_tmdl.push_str("\tsecurityFilteringBehavior: oneDirection\n"),
+                _=>{}
             }
             if !rel.is_active {
                 rel_tmdl.push_str("\tisActive: false\n");
@@ -2276,6 +2284,7 @@ mod tests {
                 to_table: "f_Vendas".into(),
                 to_column: "ID_Cliente".into(),
                 cross_filter_direction: "single".into(),
+                security_filter_direction: Some("both".into()),
                 is_active: true,
                 cardinality: Some("1:N".into()),
             }],

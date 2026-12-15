@@ -413,6 +413,7 @@ pub fn parse_relationships_tmdl(content: &str) -> Vec<PbiRelationshipMeta> {
             let mut to_table = String::new();
             let mut to_column = String::new();
             let mut cross = "single".to_string();
+            let mut security=None;
             let mut is_active = true;
             let mut from_card = "many";
             let mut to_card = "one";
@@ -440,6 +441,8 @@ pub fn parse_relationships_tmdl(content: &str) -> Vec<PbiRelationshipMeta> {
                     if v.trim().eq_ignore_ascii_case("bothDirections") {
                         cross = "both".to_string();
                     }
+                } else if let Some(v)=sub_trim.strip_prefix("securityFilteringBehavior:") {
+                    security=Some(super::normalize_security_direction(v));
                 } else if let Some(v) = sub_trim.strip_prefix("isActive:") {
                     is_active = !v.trim().eq_ignore_ascii_case("false");
                 } else if let Some(v) = sub_trim.strip_prefix("fromCardinality:") {
@@ -466,6 +469,7 @@ pub fn parse_relationships_tmdl(content: &str) -> Vec<PbiRelationshipMeta> {
                     to_column,
                     cardinality,
                     cross_filter_direction: cross,
+                    security_filter_direction:security,
                     is_active,
                 });
             }
@@ -799,6 +803,7 @@ mod tests {
 	fromColumn: 'f_Vendas Real'.ClienteId
 	toColumn: d_Clientes.'ID Cliente'
 	crossFilteringBehavior: bothDirections
+	securityFilteringBehavior: none
 	isActive: true
 "#;
         let rels = parse_relationships_tmdl(sample);
@@ -808,6 +813,7 @@ mod tests {
         assert_eq!(rels[0].to_table, "d_Clientes");
         assert_eq!(rels[0].to_column, "ID Cliente");
         assert_eq!(rels[0].cross_filter_direction, "both");
+        assert_eq!(rels[0].security_filter_direction.as_deref(),Some("none"));
         assert!(rels[0].is_active);
     }
 }

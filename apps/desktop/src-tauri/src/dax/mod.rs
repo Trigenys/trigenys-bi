@@ -36,6 +36,17 @@ pub use model_inputs::{
     DaxRoleInput, DaxRoleTablePermission, DaxTableInput, DaxUdfInput,
 };
 
+#[derive(Debug,Clone,serde::Deserialize)]
+#[serde(rename_all="camelCase")]
+pub struct RelationshipSecurityInput {
+    pub from_table:String,pub from_column:String,pub to_table:String,pub to_column:String,
+    pub direction:String,
+}
+type RelationshipIdentity=(String,String,String,String);
+fn relationship_identity(from_table:&str,from_column:&str,to_table:&str,to_column:&str)->RelationshipIdentity{
+    (from_table.to_lowercase(),from_column.to_lowercase(),to_table.to_lowercase(),to_column.to_lowercase())
+}
+
 #[derive(Debug, Clone)]
 pub struct DaxModel {
     pub tables: HashMap<String, DaxTableData>,
@@ -92,6 +103,7 @@ pub struct DaxModel {
     /// Calculado uma vez em `sync_from_payload` (não a cada avaliação — uma
     /// contagem de distintos custa caro em tabelas grandes).
     relationship_from_is_one: Vec<bool>,
+    relationship_security: HashMap<RelationshipIdentity,String>,
     /// v0.13 Frente B: UDF library, parsed from the sync payload's
     /// `functions` field (or from TMDL `functions.tmdl` on project open).
     /// Keyed by uppercase name for case-insensitive lookup, matching every
@@ -129,6 +141,7 @@ impl DaxModel {
             active_roles: Vec::new(),
             simulated_user: String::new(),
             relationship_from_is_one: Vec::new(),
+            relationship_security:HashMap::new(),
             udfs: HashMap::new(),
             udf_errors: HashMap::new(),
         }
@@ -266,6 +279,7 @@ impl DaxModel {
         self.column_format_strings = new_format_strings;
         self.calc_groups = new_calc_groups;
         self.relationships = payload.relationships;
+        self.relationship_security.clear();
         // Calculated partitions must never see the relationship orientation of a previous model.
         self.relationship_from_is_one = self.compute_relationship_cardinality_sides();
         self.measures.clear();
@@ -343,6 +357,20 @@ impl DaxModel {
             .iter()
             .map(|rel| rel.cardinality.eq_ignore_ascii_case("1:N"))
             .collect()
+    }
+
+    /// Replace the policy atomically with the model sync. Old projects omit
+    /// it and default to oneDirection, never visual bidirectionality.
+    pub fn set_relationship_security(&mut self,policies:Vec<RelationshipSecurityInput>){
+        self.relationship_security.clear();
+        for p in policies {
+            let key=relationship_identity(&p.from_table,&p.from_column,&p.to_table,&p.to_column);
+            if self.relationships.iter().any(|r|relationship_identity(&r.from_table,&r.from_column,&r.to_table,&r.to_column)==key){
+                let direction=match p.direction.as_str(){"both"=>"both","none"=>"none",_=>"single"};
+                // Duplicate conflicting metadata is narrowed to none, not broadened.
+                self.relationship_security.entry(key).and_modify(|prior|{if prior.as_str()!=direction{*prior="none".into();}}).or_insert_with(||direction.into());
+            }
+        }
     }
 
     pub fn get_table(&self, name: &str) -> Option<&DaxTableData> {
@@ -620,16 +648,16 @@ impl DaxModel {
             if from==to{continue;}
             let (Some(f),Some(t))=(self.tables.get(&from),self.tables.get(&to)) else {continue;};
             if f.get_col_idx(&rel.from_column).is_none()||t.get_col_idx(&rel.to_column).is_none(){continue;}
+            let policy=self.relationship_security.get(&relationship_identity(&rel.from_table,&rel.from_column,&rel.to_table,&rel.to_column)).map(String::as_str).unwrap_or("single");
+            if security_only&&policy=="none"{continue;}
             let swapped=self.relationship_from_is_one.get(rel_idx).copied().unwrap_or(false);
             let limited=rel.cardinality.eq_ignore_ascii_case("N:N");
             let (one,many,one_col,many_col)=if swapped {
                 (from,to,rel.from_column,rel.to_column)
             }else{(to,from,rel.to_column,rel.from_column)};
             edges.push(Edge{src:one.clone(),dst:many.clone(),src_col:one_col.clone(),dst_col:many_col.clone(),reverse:false,limited});
-            // Security graph does not inherit ordinary bidirectional
-            // visual relationships. Explicit securityFilteringBehavior
-            // metadata is not yet carried end-to-end.
-            if rel.cardinality.eq_ignore_ascii_case("1:1")||(!security_only&&rel.cross_filter_direction.eq_ignore_ascii_case("both")){
+            // DashCraft security graph: independent one/both/none policy.
+            if (security_only&&policy=="both")||(!security_only&&(rel.cardinality.eq_ignore_ascii_case("1:1")||rel.cross_filter_direction.eq_ignore_ascii_case("both"))){
                 edges.push(Edge{src:many,dst:one,src_col:many_col,dst_col:one_col,reverse:true,limited});
             }
         }

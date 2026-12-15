@@ -274,7 +274,7 @@ fn open_pbip_project(
                     to_table: r.to_table.clone(),
                     to_column: r.to_column.clone(),
                     cross_filter_direction: r.cross_filter_direction.clone(),
-                    is_active: r.is_active, cardinality: "N:1".into(), })
+                    is_active: r.is_active, cardinality: r.cardinality.clone(), })
                 .collect(),
             measures: summary
                 .tables
@@ -305,6 +305,7 @@ fn open_pbip_project(
         };
         if let Ok(mut guard) = state.dax_model.lock() {
             guard.sync_from_payload(sync_payload);
+            guard.set_relationship_security(pbi::relationship_security_inputs(&summary.relationships));
         state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
     }
@@ -344,6 +345,7 @@ fn save_text_file(path: String, content: String) -> Result<String, String> {
 fn sync_model_to_rust(
     state: State<'_, AppState>,
     payload: DaxModelSyncPayload,
+    relationship_security: Option<Vec<dax::RelationshipSecurityInput>>,
 ) -> Result<usize, String> {
     let count = payload.tables.len();
 
@@ -368,6 +370,7 @@ fn sync_model_to_rust(
         .lock()
         .map_err(|_| "Lock DaxModel corrompido".to_string())?;
     guard.sync_from_payload_with_duckdb(payload, freshly_loaded);
+    guard.set_relationship_security(relationship_security.unwrap_or_default());
         state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(count)
 }

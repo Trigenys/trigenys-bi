@@ -263,6 +263,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
       toColumn: r.toColumn,
       cardinality: (r.cardinality as Relationship['cardinality']) || 'N:1',
       crossFilterDirection: r.crossFilterDirection === 'both' ? 'both' : 'single',
+      securityFilterDirection: r.securityFilterDirection ?? 'single',
       isActive: r.isActive,
     }));
 

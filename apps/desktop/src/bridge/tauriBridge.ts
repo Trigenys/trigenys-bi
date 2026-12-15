@@ -139,6 +139,7 @@ export interface PbiRelationshipMeta {
   toColumn: string;
   cardinality: string;
   crossFilterDirection: string;
+    securityFilterDirection?: 'single' | 'both' | 'none' | null;
   isActive: boolean;
 }
 
@@ -309,6 +310,7 @@ export interface ExportPbipPayload {
      * "1:N"/"1:1"/"N:N" — ver `pbip_writer.rs::save_pbip_project`. */
     cardinality?: string;
     crossFilterDirection: string;
+    securityFilterDirection?: 'single' | 'both' | 'none' | null;
     isActive: boolean;
   }[];
   measures: {
@@ -473,6 +475,7 @@ export interface DaxModelSyncPayload {
      * `DaxModel::compute_relationship_cardinality_sides` no Rust. */
     cardinality?: string;
     crossFilterDirection: string;
+    securityFilterDirection?: 'single' | 'both' | 'none' | null;
     isActive: boolean;
   }[];
   measures: {
@@ -702,7 +705,10 @@ export async function savePbipProject(
 }
 
 export async function syncModelToRust(payload: DaxModelSyncPayload): Promise<number> {
-  return await invoke<number>('sync_model_to_rust', { payload });
+  const relationshipSecurity=payload.relationships.map(r=>({
+    fromTable:r.fromTable,fromColumn:r.fromColumn,toTable:r.toTable,toColumn:r.toColumn,direction:r.securityFilterDirection??'single'
+  }));
+  return await invoke<number>('sync_model_to_rust', { payload, relationshipSecurity });
 }
 
 /** v0.12 Frente A2 (RLS): role definitions (TMDL `definition/roles/*.tmdl`

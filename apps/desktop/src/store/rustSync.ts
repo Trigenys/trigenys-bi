@@ -64,6 +64,7 @@ export async function pushModelToRustAsync(
         toColumn: r.toColumn,
         cardinality: r.cardinality,
         crossFilterDirection: r.crossFilterDirection,
+        securityFilterDirection:r.securityFilterDirection,
         isActive: r.isActive,
       })),
       measures: measures.map(m => ({

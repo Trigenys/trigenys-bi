@@ -256,6 +256,7 @@ fn acme_full_native_model_parity() {
     let functions=summary.functions.iter().map(|f|DaxUdfInput{name:f.name.clone(),params:f.params.clone(),body:f.body.clone()}).collect();
     let mut model=DaxModel::new();
     model.sync_from_payload_with_duckdb(DaxModelSyncPayload{tables,relationships,measures,functions},loaded);
+    model.set_relationship_security(vetrobi_lib::pbi::relationship_security_inputs(&summary.relationships));
     model.roles=summary.roles.iter().map(|r|DaxRoleInput{name:r.name.clone(),model_permission:r.model_permission.clone(),table_permissions:r.table_permissions.iter().map(|p|DaxRoleTablePermission{table:p.table.clone(),filter_expression:p.filter_expression.clone()}).collect()}).collect();
     let mut failures=Vec::new();
     for (name,count) in oracle["rowCounts"].as_object().unwrap(){

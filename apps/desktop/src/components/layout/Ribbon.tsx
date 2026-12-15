@@ -371,6 +371,7 @@ export const Ribbon: React.FC<{
           toColumn: r.toColumn,
           cardinality: r.cardinality,
           crossFilterDirection: r.crossFilterDirection,
+          securityFilterDirection: r.securityFilterDirection,
           isActive: r.isActive,
         })),
         measures: state.measures.map(m => ({
