@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { render, screen, cleanup } from '@testing-library/react';
 
 import { useBiStore } from '../../../store/useBiStore';
 import { DataView } from '../DataView';
@@ -24,6 +24,7 @@ const wideTable: Table = {
   rows: [Object.fromEntries(manyColumns.map(c => [c.name, `valor-${c.name}`]))],
 } as Table;
 
+afterEach(() => {cleanup();useBiStore.setState({activeRole:null});});
 function seed() {
   const st = useBiStore.getState();
   st.newProject('DataView Overflow Test');
@@ -54,3 +55,5 @@ describe('<DataView /> grid horizontal overflow with many columns', () => {
     });
   });
 });
+
+ describe('raw DataView role guard',()=>{it('does not render cached table rows while viewing as a role',()=>{seed();useBiStore.setState({activeRole:'test-role'});render(<DataView/>);expect(screen.getByRole('status')).toBeTruthy();expect(screen.queryByRole('table')).toBeNull();});});
