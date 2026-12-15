@@ -134,40 +134,18 @@ impl Parser {
                 }
                 TokenKind::In => {
                     self.advance();
-                    if matches!(self.peek(), TokenKind::LBrace) {
-                        let list = self.parse_braced_list()?;
-                        left = Expr::InList { expr: Box::new(left), list };
-                    } else {
-                        // Reuse the existing table membership evaluator for a table expression.
-                        let table = self.parse_concat()?;
-                        left = Expr::Call { name: "CONTAINSROW".into(), args: vec![table, left] };
+                    let table = self.parse_concat()?;
+                    let mut args=vec![table];
+                    match left {
+                        Expr::Call{name,args:cells} if name=="__TABLE_TUPLE"=>args.extend(cells),
+                        value=>args.push(value),
                     }
+                    left=Expr::Call{name:"CONTAINSROW".into(),args};
                 }
                 _ => break,
             }
         }
         Ok(left)
-    }
-
-    fn parse_braced_list(&mut self) -> Result<Vec<Expr>, String> {
-        if !matches!(self.advance(), TokenKind::LBrace) {
-            return Err("Esperado '{' após operador IN".to_string());
-        }
-        let mut items = Vec::new();
-        if !matches!(self.peek(), TokenKind::RBrace) {
-            loop {
-                items.push(self.parse_expr()?);
-                if matches!(self.peek(), TokenKind::Comma | TokenKind::Semicolon) {
-                    self.advance();
-                } else {
-                    break;
-                }
-            }
-        }
-        if !matches!(self.advance(), TokenKind::RBrace) {
-            return Err("Esperado '}' ao final da lista IN".to_string());
-        }
-        Ok(items)
     }
 
     fn parse_concat(&mut self) -> Result<Expr, String> {
@@ -273,8 +251,26 @@ impl Parser {
         Ok(Expr::Call{name:"__DATATABLE_LITERAL".into(),args:items})
     }
 
+    fn parse_table_constructor(&mut self)->Result<Expr,String>{
+        let mut rows=Vec::new();
+        if !matches!(self.peek(),TokenKind::RBrace){
+            loop{
+                let item=self.parse_expr()?;
+                rows.push(match item{
+                    Expr::Call{name,args} if name=="__TABLE_TUPLE"=>Expr::Call{name:"__TABLE_TUPLE".into(),args},
+                    cell=>Expr::Call{name:"__TABLE_TUPLE".into(),args:vec![cell]},
+                });
+                if rows.len()>1_000_000{return Err("Table constructor row limit exceeded".into());}
+                if matches!(self.peek(),TokenKind::Comma|TokenKind::Semicolon){self.advance();}else{break;}
+            }
+        }
+        if !matches!(self.advance(),TokenKind::RBrace){return Err("Expected closing table brace".into());}
+        Ok(Expr::Call{name:"__TABLE_CONSTRUCTOR".into(),args:rows})
+    }
+
     fn parse_primary(&mut self) -> Result<Expr, String> {
         match self.advance() {
+            TokenKind::LBrace=>self.parse_table_constructor(),
             TokenKind::Number(n) => Ok(Expr::Number(n)),
             TokenKind::String(s) => Ok(Expr::Text(s)),
             TokenKind::True => {
@@ -288,6 +284,14 @@ impl Parser {
             TokenKind::Bracket(b) => Ok(Expr::BracketRef(b)),
             TokenKind::LParen => {
                 let e = self.parse_expr()?;
+                let e=if matches!(self.peek(),TokenKind::Comma|TokenKind::Semicolon){
+                    let mut cells=vec![e];
+                    while matches!(self.peek(),TokenKind::Comma|TokenKind::Semicolon){
+                        self.advance();cells.push(self.parse_expr()?);
+                        if cells.len()>256{return Err("Table tuple width exceeds limit".into());}
+                    }
+                    Expr::Call{name:"__TABLE_TUPLE".into(),args:cells}
+                }else{e};
                 if !matches!(self.advance(), TokenKind::RParen) {
                     return Err("Parêntese ')' esperado".to_string());
                 }

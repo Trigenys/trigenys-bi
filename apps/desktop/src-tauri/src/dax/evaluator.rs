@@ -239,7 +239,7 @@ fn eval_binding(expr:&Expr,model:&DaxModel,ctx:&FilterContext,row_stack:&[RowCon
             "ALL"|"ALLSELECTED"|"VALUES"|"DISTINCT"|"FILTER"|"CALCULATETABLE"|
             "RELATEDTABLE"|"TOPN"|"SUMMARIZE"|"SUMMARIZECOLUMNS"|"ADDCOLUMNS"|
             "SELECTCOLUMNS"|"UNION"|"INTERSECT"|"EXCEPT"|"CROSSJOIN"|"CALENDAR"|
-            "CALENDARAUTO"|"GENERATESERIES"|"DATATABLE"|"OFFSET"|"INDEX"|"WINDOW"),
+            "CALENDARAUTO"|"GENERATESERIES"|"DATATABLE"|"__TABLE_CONSTRUCTOR"|"OFFSET"|"INDEX"|"WINDOW"),
         _=>false,
     };
     if !is_table {return evaluate_scoped(expr,model,ctx,row_stack,vars).map(VarValue::Scalar);}

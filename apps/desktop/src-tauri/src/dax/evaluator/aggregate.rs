@@ -173,18 +173,11 @@ pub(super) fn eval_containsrow(
     if table_data.columns.len() != args.len() - 1 {
         return Err("CONTAINSROW requires one search value per table column".into());
     }
-    let mut search_keys = Vec::with_capacity(args.len() - 1);
-    for a in &args[1..] {
-        search_keys.push(evaluate_scoped(a, model, ctx, row_stack, vars)?.canonical_key());
-    }
-    let found = row_indices.iter().any(|&r_idx| {
-        let row = &table_data.rows[r_idx];
-        if search_keys.len() == 1 {
-            row.first().is_some_and(|cell| cell.canonical_key() == search_keys[0])
-        } else {
-            search_keys.len() <= row.len()
-                && search_keys.iter().enumerate().all(|(ci, k)| row[ci].canonical_key() == *k)
-        }
+    let mut search = Vec::with_capacity(args.len() - 1);
+    for a in &args[1..] {search.push(evaluate_scoped(a,model,ctx,row_stack,vars)?);}
+    let found=row_indices.iter().any(|&r_idx|{
+        let row=&table_data.rows[r_idx];
+        row.len()==search.len()&&row.iter().zip(&search).all(|(a,b)|a.strict_equals(b))
     });
     Ok(DaxValue::Boolean(found))
 }

@@ -53,6 +53,11 @@ pub(super) fn eval_table_expr<'a>(
     }
     if let Expr::Call { name, args } = expr {
         let upper = name.to_uppercase();
+        if upper=="__TABLE_CONSTRUCTOR"{
+            let table=eval_constructor(args,model,ctx,row_stack,vars)?;
+            let n=table.rows.len();
+            return Ok((TableEval::Owned(table),(0..n).collect(),ctx.clone()));
+        }
         if upper=="DATATABLE"{
             let table=eval_datatable(args)?;
             let n=table.rows.len();
@@ -138,8 +143,9 @@ pub(super) fn eval_table_expr<'a>(
             let (t2, i2, _) = eval_table_expr(&args[1], model, ctx, row_stack, vars)?;
             let t1 = t1.as_ref();
             let t2 = t2.as_ref();
-            let row_key = |t: &DaxTableData, idx: usize| -> String {
-                t.rows[idx].iter().map(|v| v.canonical_key()).collect::<Vec<_>>().join("\u{1}")
+            if t1.columns.len()!=t2.columns.len(){return Err(format!("{upper} requires equal table widths"));}
+            let row_key = |t: &DaxTableData, idx: usize| -> Vec<String> {
+                t.rows[idx].iter().map(|v| v.canonical_key()).collect()
             };
             let rows: Vec<Vec<DaxValue>> = match upper.as_str() {
                 "UNION" => i1
@@ -148,7 +154,7 @@ pub(super) fn eval_table_expr<'a>(
                     .chain(i2.iter().map(|&i| t2.rows[i].clone()))
                     .collect(),
                 "INTERSECT" => {
-                    let keys2: HashSet<String> = i2.iter().map(|&i| row_key(t2, i)).collect();
+                    let keys2: HashSet<Vec<String>> = i2.iter().map(|&i| row_key(t2, i)).collect();
                     i1.iter()
                         .filter(|&&i| keys2.contains(&row_key(t1, i)))
                         .map(|&i| t1.rows[i].clone())
@@ -156,7 +162,7 @@ pub(super) fn eval_table_expr<'a>(
                 }
                 _ => {
                     // EXCEPT
-                    let keys2: HashSet<String> = i2.iter().map(|&i| row_key(t2, i)).collect();
+                    let keys2: HashSet<Vec<String>> = i2.iter().map(|&i| row_key(t2, i)).collect();
                     i1.iter()
                         .filter(|&&i| !keys2.contains(&row_key(t1, i)))
                         .map(|&i| t1.rows[i].clone())
@@ -1176,5 +1182,81 @@ mod datatable_regression{
             let expr=parse_dax(src).unwrap();
             assert!(super::super::evaluate_table_ast("Bad",&expr,&model,&FilterContext::default()).is_err(),"{src}");
         }
+    }
+}
+
+// Anonymous constructors evaluate scalar expressions in the original row
+// and filter context. They carry no model lineage.
+fn eval_constructor(args:&[Expr],model:&DaxModel,ctx:&FilterContext,row_stack:&[RowContext<'_>],vars:&VarScope)->Result<DaxTableData,String>{
+    let mut rows=Vec::with_capacity(args.len());
+    let mut width=None;
+    for arg in args{
+        let Expr::Call{name,args:cells}=arg else{return Err("Invalid table row".into());};
+        if name!="__TABLE_TUPLE"||cells.is_empty()||cells.len()>256||width.is_some_and(|w|w!=cells.len()){
+            return Err("Table constructor rows require equal width".into());
+        }
+        width=Some(cells.len());
+        if args.len().saturating_mul(cells.len())>8_000_000{return Err("Table constructor cell limit exceeded".into());}
+        rows.push(cells.iter().map(|cell|evaluate_scoped(cell,model,ctx,row_stack,vars)).collect::<Result<Vec<_>,String>>()?);
+    }
+    let width=width.unwrap_or(1);
+    let columns:Vec<String>=(0..width).map(|i|if width==1{"Value".into()}else{format!("Value{}",i+1)}).collect();
+    let mut types=Vec::with_capacity(width);
+    for i in 0..width{
+        let mut kind=None;
+        for row in &rows{
+            let next=match row[i]{
+                DaxValue::Blank=>continue,DaxValue::Integer(_)=>ColumnType::Integer,DaxValue::Decimal(_)=>ColumnType::Decimal,
+                DaxValue::Currency(_)=>ColumnType::Currency,DaxValue::Text(_)=>ColumnType::Text,DaxValue::Boolean(_)=>ColumnType::Boolean,
+                DaxValue::DateTime(_)=>ColumnType::Date,
+            };
+            kind=Some(match (kind,next){
+                (None,t)=>t,(Some(t),u) if t==u=>t,
+                (Some(ColumnType::Integer),ColumnType::Decimal)|(Some(ColumnType::Decimal),ColumnType::Integer)=>ColumnType::Decimal,
+                (Some(ColumnType::Currency),ColumnType::Integer)|(Some(ColumnType::Integer),ColumnType::Currency)=>ColumnType::Currency,
+                (Some(ColumnType::Decimal),ColumnType::Currency)|(Some(ColumnType::Currency),ColumnType::Decimal)=>ColumnType::Decimal,
+                _=>ColumnType::Text,
+            });
+        }
+        let kind=kind.unwrap_or(ColumnType::Text);
+        for row in &mut rows{
+            if row[i].is_blank(){continue;}
+            row[i]=match (kind,&row[i]){
+                (ColumnType::Text,v)=>DaxValue::Text(v.as_display_string()),
+                (ColumnType::Decimal,v)=>DaxValue::Decimal(v.as_f64().ok_or("Invalid constructor number")?),
+                (ColumnType::Currency,DaxValue::Integer(v))=>DaxValue::Currency(v.checked_mul(10_000).ok_or("Constructor currency overflow")?),
+                _=>row[i].clone(),
+            };
+        }
+        types.push(kind);
+    }
+    let col_index=columns.iter().enumerate().map(|(i,c)|(c.to_lowercase(),i)).collect();
+    Ok(DaxTableData{name:"__anonymous_constructor".into(),columns,col_index,col_types:types,rows,sort_by_columns:HashMap::new(),is_calculated:false})
+}
+
+#[cfg(test)]
+mod constructor_regression{
+    use super::*;
+    #[test]
+    fn constructor_rows_variables_and_tuple_membership(){
+        let model=DaxModel::new();let ctx=FilterContext::default();
+        for (src,want) in [
+            ("COUNTROWS({1,2,3})",3.0),
+            ("VAR T={ (1, 10), (2, 20) } RETURN SUMX(T,[Value2])",30.0),
+            ("IF((1,10) IN {(1,10),(2,20)},1,0)",1.0),
+            ("IF((1,20) IN {(1,10),(2,20)},1,0)",0.0),
+            ("IF(BLANK() IN {0},1,0)",0.0),
+            ("IF(0 IN {BLANK()},1,0)",0.0),
+        ]{assert_eq!(model.evaluate_dax(src,&ctx).unwrap().as_f64(),Some(want),"{src}");}
+        assert!(model.evaluate_dax("COUNTROWS({(1,2),3})",&ctx).is_err());
+        assert!(model.evaluate_dax("COUNTROWS(UNION({1},{(1,2)}))",&ctx).is_err());
+    }
+    #[test]
+    fn anonymous_constructor_uses_scalar_variable_and_typed_rows(){
+        let model=DaxModel::new();
+        let table=super::super::evaluate_table_ast("T",&parse_dax("VAR A=2 RETURN {(A,1.5),(A+1,2)}").unwrap(),&model,&FilterContext::default()).unwrap();
+        assert_eq!(table.columns,vec!["Value1","Value2"]);
+        assert_eq!(table.col_types,vec![ColumnType::Integer,ColumnType::Decimal]);
+        assert_eq!(table.rows[1],vec![DaxValue::Integer(3),DaxValue::Decimal(2.0)]);
     }
 }
