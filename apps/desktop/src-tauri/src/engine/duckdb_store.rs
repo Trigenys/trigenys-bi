@@ -1,4 +1,5 @@
 use calamine::{open_workbook_auto, Data, Reader};
+use duckdb::arrow::datatypes::DataType;
 use duckdb::types::ValueRef;
 use duckdb::{params_from_iter, Connection, ToSql};
 use serde::{Deserialize, Serialize};
@@ -333,6 +334,13 @@ impl DuckDbStore {
     pub fn query_sql(&self, sql: &str) -> Result<SqlQueryResult, String> {
         let conn = self.conn.lock().map_err(|_| "Lock DuckDB corrompido".to_string())?;
         execute_select_query(&conn, sql)
+    }
+
+    /// Native Arrow result schema from the same execution as the application rows.
+    /// This does not change the existing serialized SqlQueryResult contract.
+    pub fn query_sql_with_types(&self, sql: &str) -> Result<(SqlQueryResult, Vec<DataType>), String> {
+        let conn = self.conn.lock().map_err(|_| "Lock DuckDB corrompido".to_string())?;
+        execute_select_query_with_types(&conn, sql)
     }
 
     pub fn list_tables(&self) -> Result<Vec<TableSummary>, String> {
@@ -822,6 +830,13 @@ fn map_duckdb_type_to_bi(duckdb_type: &str) -> &'static str {
 }
 
 pub fn execute_select_query(conn: &Connection, sql: &str) -> Result<SqlQueryResult, String> {
+    execute_select_query_with_types(conn, sql).map(|(result, _)| result)
+}
+
+fn execute_select_query_with_types(
+    conn: &Connection,
+    sql: &str,
+) -> Result<(SqlQueryResult, Vec<DataType>), String> {
     let mut stmt = conn
         .prepare(sql)
         .map_err(|e| format!("Erro DuckDB ao preparar SQL: {}", e))?;
@@ -832,6 +847,7 @@ pub fn execute_select_query(conn: &Connection, sql: &str) -> Result<SqlQueryResu
 
     let col_count = rows_cursor.as_ref().map(|s| s.column_count()).unwrap_or(0);
     let mut columns = Vec::with_capacity(col_count);
+    let mut types = Vec::with_capacity(col_count);
     if let Some(s) = rows_cursor.as_ref() {
         for idx in 0..col_count {
             let name = s
@@ -839,6 +855,7 @@ pub fn execute_select_query(conn: &Connection, sql: &str) -> Result<SqlQueryResu
                 .map(|v| v.to_string())
                 .unwrap_or_else(|_| format!("col_{}", idx));
             columns.push(name);
+            types.push(s.column_type(idx));
         }
     }
 
@@ -859,11 +876,11 @@ pub fn execute_select_query(conn: &Connection, sql: &str) -> Result<SqlQueryResu
     }
 
     let row_count = rows.len();
-    Ok(SqlQueryResult {
+    Ok((SqlQueryResult {
         columns,
         rows,
         row_count,
-    })
+    }, types))
 }
 
 fn value_ref_to_json(vref: ValueRef<'_>) -> JsonValue {
@@ -1343,5 +1360,29 @@ mod tests {
         assert_eq!(sheets[0].table_name, "Dados");
         assert_eq!(sheets[0].rows.len(), 1);
         assert_eq!(sheets[0].rows[0].get("Item").and_then(|v| v.as_str()), Some("Teclado"));
+    }
+}
+
+#[cfg(test)]
+mod native_result_schema_tests {
+    use super::*;
+
+    #[test]
+    fn native_schema_survives_null_and_empty_results() {
+        let db = DuckDbStore::new_in_memory().unwrap();
+        let projection = "SELECT CAST(NULL AS INTEGER) AS i, CAST(NULL AS VARCHAR) AS t, CAST(NULL AS DOUBLE) AS r, CAST(NULL AS DECIMAL(18,4)) AS d, CAST(NULL AS TIMESTAMP) AS ts";
+        let (nulls, types) = db.query_sql_with_types(projection).unwrap();
+        assert_eq!(nulls.row_count, 1);
+        assert!(nulls.rows[0].values().all(JsonValue::is_null));
+        assert_eq!(types.len(), 5);
+        assert_eq!(types[0], DataType::Int32);
+        assert!(matches!(&types[1], DataType::Utf8 | DataType::LargeUtf8 | DataType::Utf8View));
+        assert_eq!(types[2], DataType::Float64);
+        assert_eq!(types[3], DataType::Decimal128(18, 4));
+        assert!(matches!(&types[4], DataType::Timestamp(_, _)));
+        let (empty, empty_types) = db.query_sql_with_types(&format!("{projection} WHERE FALSE")).unwrap();
+        assert_eq!(empty.row_count, 0);
+        assert_eq!(empty.columns, nulls.columns);
+        assert_eq!(empty_types, types);
     }
 }
