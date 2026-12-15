@@ -1,4 +1,4 @@
-use vetrobi_lib::dax::{build_filter_context,DaxModel,DaxModelSyncPayload,DaxTableInput,DaxRelationshipInput,DaxRoleInput,DaxRoleTablePermission,DaxValue};
+use crate::dax::{build_filter_context,DaxModel,DaxModelSyncPayload,DaxTableInput,DaxRelationshipInput,DaxRoleInput,DaxRoleTablePermission,DaxValue};
 use serde_json::json;
 
 fn fixture() -> DaxModel {

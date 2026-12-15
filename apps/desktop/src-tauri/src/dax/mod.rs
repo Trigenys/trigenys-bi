@@ -762,3 +762,7 @@ mod propagation_tests;
 #[cfg(test)]
 #[path = "tests_bench.rs"]
 mod bench_tests;
+
+#[cfg(test)]
+#[path = "tests_membership_security.rs"]
+mod membership_security_tests;
