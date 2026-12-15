@@ -8,3 +8,6 @@ The same runner now covers the 99 untouched query/answer pairs under extension/t
 
 
 CI trigger correction: the new standalone workflow did not produce observable runs. The analytical matrix is now part of the already registered SQL upstream corpus qualification workflow; the existing translation job is retained. The standalone duplicate is removed. Main synchronized to adopt the merged AppFactory FinOps policy. The two benchmark jobs must actually appear and pass before merge.
+
+
+Second trigger correction: no specialized run appeared even after moving jobs into the SQL upstream workflow. The analytical job now lives in the proven CI workflow and uses the existing AppFactory Impact plus shared terminal verifier. Both suites share one Rust build and one runner, but have separate fixture databases and logs; the job fails if either suite fails. New gate sql-analytical covers typed/native engine changes, benchmark inputs and conservative packaging/control/full fallback. All existing gates remain. CI verdict explicitly requires its success when selected. The standalone and alternate analytical workflow changes are removed. Actual 121-comparison qualification is still pending.

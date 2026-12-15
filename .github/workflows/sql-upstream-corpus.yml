@@ -5,10 +5,6 @@ on:
     paths:
       - integrations/sql/upstream-corpora.json
       - .github/workflows/sql-upstream-corpus.yml
-      - integrations/sql/qualify-tpch.py
-      - apps/desktop/src-tauri/examples/sql_tpch_bridge.rs
-      - apps/desktop/src-tauri/src/engine/**
-      - apps/desktop/src-tauri/Cargo.lock
   workflow_dispatch:
 permissions:
   contents: read
@@ -68,59 +64,5 @@ jobs:
           path: |
             ${{ runner.temp }}/sql-upstream-inventory.json
             ${{ runner.temp }}/sql-upstream-tests.log
-          if-no-files-found: warn
-          retention-days: 7
-
-  analytical:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - benchmark: tpch
-            source: extension/tpch/dbgen
-          - benchmark: tpcds
-            source: extension/tpcds/dsdgen
-    runs-on: ubuntu-22.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: duckdb/duckdb
-          ref: 8d78114e90a53823803660bf821f6073ac87da8c
-          path: .upstream/duckdb
-          persist-credentials: false
-          sparse-checkout: |
-            ${{ matrix.source }}
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: apps/desktop/src-tauri -> target
-          shared-key: linux
-          save-if: false
-      - name: Install existing Tauri prerequisites
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-      - name: Build typed application adapter
-        working-directory: apps/desktop/src-tauri
-        run: cargo build --locked --example sql_tpch_bridge
-      - name: Install version-matched fixture generator
-        run: python -m pip install --only-binary=:all: duckdb==2.0.1
-      - name: Execute original upstream queries and compare original answers
-        run: |
-          set -o pipefail
-          test "$(git -C .upstream/duckdb rev-parse HEAD)" = 8d78114e90a53823803660bf821f6073ac87da8c
-          python integrations/sql/qualify-tpch.py --benchmark "${{ matrix.benchmark }}" --root ".upstream/duckdb/${{ matrix.source }}" --bridge apps/desktop/src-tauri/target/debug/examples/sql_tpch_bridge --database "$RUNNER_TEMP/${{ matrix.benchmark }}.duckdb" 2>&1 | tee "$RUNNER_TEMP/${{ matrix.benchmark }}-evidence.log"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ${{ matrix.benchmark }}-typed-evidence
-          path: ${{ runner.temp }}/${{ matrix.benchmark }}-evidence.log
           if-no-files-found: warn
           retention-days: 7
