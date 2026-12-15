@@ -27,7 +27,7 @@ fn native_sql_query_families() {
     let db=fixture();
     let data=corpus();
     let cases:Vec<_>=data["cases"].as_array().unwrap().iter().filter(|c|c["dialect"]=="duckdb").collect();
-    assert_eq!(cases.len(),14);
+    assert_eq!(cases.len(),42);
     let failures:Vec<_>=cases.iter().filter(|c|!check(&db,c,c["sql"].as_str().unwrap())).map(|c|c["id"].clone()).collect();
     assert!(failures.is_empty(),"Native SQL discrepancies: {failures:?}");
 }
