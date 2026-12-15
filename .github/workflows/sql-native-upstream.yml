@@ -37,6 +37,7 @@ jobs:
             test/sql/setops
             test/sql/window
             test/sql/pivot
+            test/sql/cte/test_bug_922.test
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify pinned repositories and stage existing runner adapter
         run: |
