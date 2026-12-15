@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, RefreshCw, Search } from 'lucide-react';
-import type { TypedSqlResult } from '../../bridge/tauriBridge';
+import { ChevronLeft, ChevronRight, RefreshCw, Search, Download } from 'lucide-react';
+import { exportNativeTable } from '../../bridge/tauriBridge';
+import type { TypedSqlResult, NativeTableExportFormat } from '../../bridge/tauriBridge';
 
 const LIMIT = 5000;
 const PAGE_SIZE = 50;
@@ -63,6 +64,18 @@ export function TypedSqlGrid({ result, totalRows }: { result: TypedSqlResult; to
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; result: TypedSqlResult };
 export function NativeTypedTablePreview({ tableName, totalRows, load }: { tableName: string; totalRows?: number; load: Load }) {
   const [attempt, setAttempt] = useState(0);
+  const [format, setFormat] = useState<NativeTableExportFormat>('parquet');
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState('');
+  async function handleExport() {
+    setExporting(true); setExportMessage('');
+    try {
+      const count = await exportNativeTable(tableName, format);
+      if (count !== null) setExportMessage(`${count} linhas exportadas.`);
+    } catch (e) {
+      setExportMessage(`Falha na exportação: ${e instanceof Error ? e.message : String(e)}`);
+    } finally { setExporting(false); }
+  }
   const [state, setState] = useState<State>({status: 'loading'});
   useEffect(() => {
     let current = true;
@@ -74,6 +87,20 @@ export function NativeTypedTablePreview({ tableName, totalRows, load }: { tableN
     return () => { current = false; };
   }, [tableName, load, attempt]);
   return <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+    {state.status === 'ready' && <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
+      <select aria-label="Formato de exportação" value={format} disabled={exporting}
+        onChange={e=>setFormat(e.target.value as NativeTableExportFormat)} className="border rounded px-2 py-1 bg-transparent">
+        <option value="parquet">Parquet (tipos nativos)</option><option value="csv">CSV</option>
+        <option value="json">JSON</option><option value="xlsx">Excel (texto exato)</option>
+      </select>
+      <button disabled={exporting} onClick={handleExport} className="flex items-center gap-2 border rounded px-3 py-1 disabled:opacity-40">
+        <Download className="w-4 h-4"/>{exporting ? 'Exportando...' : 'Exportar tabela completa'}
+      </button>
+      <span className="text-slate-500">Todos os dados, sem filtro da amostra; escolha um arquivo novo.</span>
+      {format === 'csv' && <span className="text-slate-500">CSV bruto: importe como texto em planilhas.</span>}
+      {format === 'json' && <span className="text-slate-500">O leitor JSON pode arredondar números grandes.</span>}
+      {exportMessage && <span role="status">{exportMessage}</span>}
+    </div>}
     {state.status === 'ready' ? <TypedSqlGrid key={attempt} result={state.result} totalRows={totalRows}/> :
       state.status === 'loading' ? <p role="status" className="p-4">Carregando amostra nativa...</p> :
       <div role="alert" className="p-4 space-y-3">

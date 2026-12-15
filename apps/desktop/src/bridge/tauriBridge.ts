@@ -65,6 +65,21 @@ export async function getTypedTablePreview(tableName: string, limit = 500): Prom
   return validateTypedSqlResult(await invoke<unknown>('get_table_preview_typed', { tableName, limit }));
 }
 
+export type NativeTableExportFormat = 'csv' | 'json' | 'parquet' | 'xlsx';
+
+/** Export the full local table, not the current preview or search filter. */
+export async function exportNativeTable(tableName: string, format: NativeTableExportFormat): Promise<number | null> {
+  if (!isTauriRuntime()) throw new Error('Native export requires desktop');
+  const safeName = tableName.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'table';
+  const path = await saveDialog({
+    title: 'Exportar tabela completa',
+    defaultPath: `${safeName}.${format}`,
+    filters: [{name: format.toUpperCase(), extensions: [format]}],
+  });
+  if (typeof path !== 'string') return null;
+  return invoke<number>('export_native_table', {tableName, format, path});
+}
+
 export interface NativeSqlQueryResult {
   columns: string[];
   rows: Record<string, any>[];
