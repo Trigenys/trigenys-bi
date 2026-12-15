@@ -13,3 +13,6 @@ Observed first qualification: 14/14 native cases, 8/9 translated cases; PostgreS
 
 
 Second CI: SQLGlot also returned 2.5, so automatic translation is not accepted. The qualification now asserts both original failures and independently executes the unchanged source statement in isolated native PostgreSQL 16. The known gap is classified native-required, not translated-pass; no production automatic routing added. Container has no published port, uses test-only trust auth, and is destroyed on exit. Pending CI.
+
+
+CI 49551331970 passed with native PostgreSQL oracle and explicit translator discrepancy. Reconciled with merged Microsoft driver workflow; combined qualification pending.

@@ -7,6 +7,7 @@ on:
       - integrations/sql/corpus.json
       - integrations/sql/polyglot-qualification.rs
       - apps/desktop/src-tauri/tests/sql_compatibility.rs
+      - integrations/sql/sqlserver-native.rs
       - integrations/sql/qualify-babelfish.py
       - apps/desktop/src-tauri/examples/sql_corpus_bridge.rs
       - apps/desktop/src-tauri/src/engine/**
@@ -109,6 +110,44 @@ jobs:
           test "$(git -C .upstream/babelfish rev-parse HEAD)" = b55c6fb9fb3ae3d3b363f583b3a7a16c76802664
           test "$(git -C .upstream/sqlglot rev-parse HEAD)" = 98782638dd6dbdedebad0e6ff6edc6e69598b81e
           python3 integrations/sql/qualify-babelfish.py --root .upstream/babelfish/test/JDBC --bridge apps/desktop/src-tauri/target/debug/examples/sql_corpus_bridge 2>&1 | tee "$RUNNER_TEMP/sql-babelfish.log"
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/mssql-rs
+          ref: 597d2932c8fdabd8bac153feadd012d6180d2bf9
+          path: .upstream/mssql
+          persist-credentials: false
+      - name: Qualify native SQL Server adapter in Microsoft workspace
+        working-directory: .upstream/mssql
+        run: |
+          set -eo pipefail
+          test "$(git rev-parse HEAD)" = 597d2932c8fdabd8bac153feadd012d6180d2bf9
+          cp "$GITHUB_WORKSPACE/integrations/sql/sqlserver-native.rs" mssql-rs/tests/trigenys_native.rs
+          cargo +stable generate-lockfile
+          cp Cargo.lock "$RUNNER_TEMP/sqlserver-Cargo.lock"
+          sha256sum Cargo.lock
+          cargo +stable test --locked -p mssql-rs --test trigenys_native -- --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-native.log"
+      - name: Start isolated real SQL Server and qualify native scalar results
+        working-directory: .upstream/mssql
+        shell: bash
+        run: |
+          set -eo pipefail
+          password="Aa9!$(openssl rand -hex 18)"
+          echo "::add-mask::$password"
+          export SQL_PASSWORD="$password"
+          container="trigenys-mssql-${GITHUB_RUN_ID}"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          image=mcr.microsoft.com/mssql/server:2022-CU23-ubuntu-22.04
+          docker pull "$image"
+          docker image inspect --format '{{json .RepoDigests}}' "$image"
+          docker run -d --name "$container" -p 127.0.0.1:1433:1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$password" "$image"
+          ready=0
+          for i in $(seq 1 45); do
+            if docker exec "$container" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          export TRIGENYS_LIVE_SQLSERVER=1
+          cargo +stable test --locked -p mssql-rs --test trigenys_native live_sqlserver_exact_results -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-live.log"
       - name: Translate synthetic query families using pinned Polyglot
         working-directory: .upstream/polyglot
         env:
@@ -152,5 +191,8 @@ jobs:
             ${{ runner.temp }}/sql-babelfish.log
             ${{ runner.temp }}/sql-compatibility.log
             ${{ runner.temp }}/trigenys-sql-translations.json
+            ${{ runner.temp }}/sqlserver-native.log
+            ${{ runner.temp }}/sqlserver-live.log
+            ${{ runner.temp }}/sqlserver-Cargo.lock
           if-no-files-found: warn
           retention-days: 7
