@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - integrations/sql/sqllogictest-bridge.rs
+      - integrations/sql/qualify-tpch.py
+      - apps/desktop/src-tauri/examples/sql_tpch_bridge.rs
+      - apps/desktop/src-tauri/Cargo.lock
       - integrations/sql/sqlserver-desktop.rs
       - integrations/sql/stage-sqlserver-desktop.py
       - integrations/sql/corpus.json
@@ -41,6 +44,8 @@ jobs:
           path: .upstream/duckdb
           persist-credentials: false
           sparse-checkout: |
+            extension/tpch/dbgen
+            extension/tpcds/dsdgen
             test/sql/setops
             test/sql/window
             test/sql/pivot
@@ -200,6 +205,28 @@ jobs:
           set -eo pipefail
           export TRIGENYS_SQLGLOT_DIVISION="$(python3 -c 'from sqlglot import transpile; from sqlglot.errors import ErrorLevel; print(transpile("SELECT 5 / 2 AS n", read="postgres", write="duckdb", unsupported_level=ErrorLevel.RAISE)[0])')"
           cargo test --locked --test sql_compatibility -- --include-ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/sql-compatibility.log"
+      - name: Build analytical adapter using existing Rust cache
+        working-directory: apps/desktop/src-tauri
+        run: cargo build --locked --example sql_tpch_bridge
+      - name: Fetch version-matched official DuckDB CLI fixture generator
+        run: |
+          set -eo pipefail
+          curl --fail --location --retry 3 https://github.com/duckdb/duckdb/releases/download/v2.0.1/duckdb-cli-linux-amd64.tar.gz -o "$RUNNER_TEMP/duckdb-cli.tar.gz"
+          echo "b676268be4d39e4e41a904442c9796c9914e645cc085c7505f048f2c992b5eca  $RUNNER_TEMP/duckdb-cli.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/duckdb-cli"
+          tar -xzf "$RUNNER_TEMP/duckdb-cli.tar.gz" -C "$RUNNER_TEMP/duckdb-cli"
+          test -x "$RUNNER_TEMP/duckdb-cli/duckdb"
+          "$RUNNER_TEMP/duckdb-cli/duckdb" --version
+      - name: Qualify both unchanged analytical corpora
+        run: |
+          set -eo pipefail
+          result=0
+          for benchmark in tpch tpcds; do
+            source=extension/tpch/dbgen
+            if [[ "$benchmark" == tpcds ]]; then source=extension/tpcds/dsdgen; fi
+            python3 integrations/sql/qualify-tpch.py --cli "$RUNNER_TEMP/duckdb-cli/duckdb" --benchmark "$benchmark" --root ".upstream/duckdb/$source" --bridge apps/desktop/src-tauri/target/debug/examples/sql_tpch_bridge --database "$RUNNER_TEMP/$benchmark.duckdb" 2>&1 | tee "$RUNNER_TEMP/$benchmark-evidence.log" || result=1
+          done
+          exit "$result"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -207,6 +234,8 @@ jobs:
           path: |
             ${{ runner.temp }}/sql-native-upstream.log
             ${{ runner.temp }}/sql-babelfish.log
+            ${{ runner.temp }}/tpch-evidence.log
+            ${{ runner.temp }}/tpcds-evidence.log
             ${{ runner.temp }}/sql-compatibility.log
             ${{ runner.temp }}/trigenys-sql-translations.json
             ${{ runner.temp }}/sqlserver-native.log
