@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, statSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, rmSync, realpathSync, mkdirSync, copyFileSync, constants, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { inspectProject, DASHCRAFT_REVISION } from './inspect.mjs';
 
-const [binary, fixture] = process.argv.slice(2);
+const [binary, fixture, stageOutput] = process.argv.slice(2);
 assert.ok(binary && fixture, 'Usage: node stage-smoke.mjs <pinned dashcraft binary> <synthetic Acme fixture dir>');
 const executable = realpathSync(resolve(binary));
 const root = realpathSync(resolve(fixture));
@@ -40,13 +40,22 @@ try {
   const footerSize = parquet.readUInt32LE(parquet.length - 8);
   assert.ok(footerSize > 0 && footerSize <= parquet.length - 12);
   const sha256 = path => createHash('sha256').update(readFileSync(path)).digest('hex');
-  console.log(JSON.stringify({
+  const manifest = {
     schemaVersion: 1, upstream: DASHCRAFT_REVISION,
     source: 'synthetic-acme', inspected,
     metadata: { schemaVersion: model.schemaVersion, sha256: sha256(modelPath) },
     table: { name: 'Orders', expectedRows: expected.rowCounts.Orders,
       bytes: parquet.length, sha256: sha256(dataPath) },
+    expected: { rows: expected.rowCounts.Orders, units: expected.measures.unfiltered['Units Sold'].value, sales: expected.measures.unfiltered['Total Sales'].value },
     status: 'staged-container-check-only',
     pending: ['independent Parquet decoding and row-count verification', 'semantic mapping', 'VetroBI project commit']
-  }, null, 2));
+  };
+  if (stageOutput) {
+    const dest = resolve(stageOutput);
+    mkdirSync(dest, { recursive: false });
+    copyFileSync(modelPath, join(dest, 'model.json'), constants.COPYFILE_EXCL);
+    copyFileSync(dataPath, join(dest, 'orders.parquet'), constants.COPYFILE_EXCL);
+    writeFileSync(join(dest, 'manifest.json'), JSON.stringify(manifest, null, 2), { flag: 'wx' });
+  }
+  console.log(JSON.stringify(manifest, null, 2));
 } finally { rmSync(temp, { recursive: true, force: true }); }

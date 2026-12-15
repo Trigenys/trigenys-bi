@@ -11,3 +11,7 @@ This standalone path-scoped qualification avoids compiling VetroBI to test the a
 ## Staged exchange qualification
 
 The synthetic Acme smoke now exercises existing model JSON and table Parquet export commands with an explicit local blob map, a temporary output directory, no overwrite and bounded output/time. It records hashes and checks the Parquet envelope; the reported expected row count is fixture metadata, not an independently measured row count. The stage is discarded after the CI test. No customer data, no production refresh or UI integration. Next gate: use the existing VetroBI DuckDB importer to independently verify rows/types/nulls and map model metadata before atomic project commit. The staging smoke does not constitute migration parity.
+
+## Native ingestion gate
+
+The CI now passes only its synthetic stage to a separate native test job (artifact retention one day). It verifies hashes, decodes Parquet with the existing VetroBI DuckDbStore, then asserts independently pinned Acme expectations: 3,900 rows, 3,900 distinct order IDs, 6,415 units, total sales 894,300.50, expected column types and null handling. No new runtime importer or production data. This tests single-table data exchange, not semantic model conversion or a full report migration. The gate must pass before these values are claimed as actual results.
