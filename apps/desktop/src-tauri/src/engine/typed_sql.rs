@@ -99,7 +99,15 @@ impl DuckDbStore {
         &self, sql: &str, max_rows: usize, max_cell_bytes: usize,
     ) -> Result<TypedSqlResult, String> {
         let conn = self.connection().lock().map_err(|_| "DuckDB lock poisoned".to_string())?;
-        execute_typed(&conn, sql, max_rows, max_cell_bytes)
+        execute_typed(&conn, sql, max_rows, max_cell_bytes, &[])
+    }
+
+    /// Trusted internal parameter binding, never interpolates values into SQL.
+    /// No arbitrary SQL authorization or public IPC implied.
+    pub fn query_sql_typed_params(&self,sql:&str,params:&[duckdb::types::Value])->Result<TypedSqlResult,String>{
+        if params.len()>256{return Err("Typed SQL parameter count exceeded".into());}
+        let conn=self.connection().lock().map_err(|_|"DuckDB lock poisoned".to_string())?;
+        execute_typed(&conn,sql,MAX_ROWS,MAX_CELL_BYTES,params)
     }
 
     /// Preview only an existing base table in the local in-memory catalog.
@@ -112,13 +120,13 @@ impl DuckDbStore {
         if exists!=1{return Err("Local base table not found".into());}
         let limit=limit.clamp(1,5000);
         let sql=format!("SELECT * FROM memory.main.{} LIMIT {}",super::duckdb_store::quote_ident(table_name),limit);
-        execute_typed(&conn,&sql,limit,MAX_CELL_BYTES)
+        execute_typed(&conn,&sql,limit,MAX_CELL_BYTES,&[])
     }
 }
 
-fn execute_typed(conn:&duckdb::Connection,sql:&str,max_rows:usize,max_cell_bytes:usize)->Result<TypedSqlResult,String>{
+fn execute_typed(conn:&duckdb::Connection,sql:&str,max_rows:usize,max_cell_bytes:usize,params:&[duckdb::types::Value])->Result<TypedSqlResult,String>{
         let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
-        let stream = stmt.stream_arrow([]).map_err(|e| e.to_string())?;
+        let stream = stmt.stream_arrow(duckdb::params_from_iter(params.iter())).map_err(|e| e.to_string())?;
         let schema = stream.get_schema();
         if schema.fields().len() > MAX_COLUMNS {
             return Err("Typed SQL column budget exceeded".into());
@@ -216,6 +224,17 @@ mod tests {
         assert_eq!(db.preview_table_typed("sample",0).unwrap().row_count,1);
     }
 
+    #[test]
+    fn typed_parameters_preserve_values_without_sql_interpolation(){
+        use duckdb::types::Value;
+        let db=DuckDbStore::new_in_memory().unwrap();
+        let text="x'); DROP TABLE t; --";
+        let result=db.query_sql_typed_params("SELECT CAST(? AS VARCHAR) AS s, CAST(? AS BIGINT) AS n, CAST(? AS VARCHAR) AS missing",
+            &[Value::Text(text.into()),Value::BigInt(9007199254740993),Value::Null]).unwrap();
+        assert_eq!(result.rows[0],vec![Some(text.into()),Some("9007199254740993".into()),None]);
+        assert!(db.query_sql_typed_params("SELECT ?", &[]).is_err());
+        assert!(db.query_sql_typed_params("SELECT 1",&vec![Value::Null;257]).is_err());
+    }
     #[test]
     fn untyped_null_is_not_empty_text() {
         let db = DuckDbStore::new_in_memory().unwrap();

@@ -347,14 +347,17 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
           {mode === 'sql' && (
             <div className="space-y-2">
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                A consulta roda direto no banco conectado (somente leitura). Use os nomes do próprio banco,
-                por exemplo <code className="font-mono">SELECT * FROM vendas</code> (SQLite/DuckDB) ou{' '}
-                <code className="font-mono">SELECT * FROM public.vendas</code> (PostgreSQL/MySQL: schema.tabela).
+                Dialeto de execução: <strong>DuckDB SQL</strong>. O catálogo conectado é a fonte dos dados;
+                não há tradução automática para o dialeto nativo do servidor. Use uma consulta SELECT,
+                por exemplo <code className="font-mono">SELECT * FROM vendas</code> ou{' '}
+                <code className="font-mono">SELECT * FROM public.vendas</code> (schema.tabela).
               </p>
               <textarea
                 className="w-full h-20 px-2 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                aria-label="Consulta DuckDB SQL"
+                spellCheck={false}
                 value={sql}
-                onChange={e => setSql(e.target.value)}
+                onChange={e => { setSql(e.target.value); setPreview(null); }}
               />
               <div className="flex gap-2">
                 <button

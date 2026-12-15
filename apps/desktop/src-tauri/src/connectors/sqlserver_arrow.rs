@@ -1,8 +1,8 @@
 //! Stage complete, bounded native SQL Server results in anonymous Arrow IPC,
 //! then reuse the existing atomic DuckDB Arrow appender. No network under DB lock.
-use super::{sqlserver_native::{config,ident,tables},sqlserver_profile::PreparedSqlServer};
+use super::{sqlserver_native::{config,ident,tables,money_scaled,temporal_scale,datetime2_epoch,small_datetime_epoch},sqlserver_profile::PreparedSqlServer};
 use crate::engine::{DuckDbStore,TypedImportReceipt,arrow_import::ArrowImportBudget};
-use duckdb::arrow::{array::*,datatypes::{DataType,Field,Schema,SchemaRef},record_batch::RecordBatch};
+use duckdb::arrow::{array::*,datatypes::{DataType,Field,Schema,SchemaRef,TimeUnit},record_batch::RecordBatch};
 use arrow_ipc::{writer::FileWriter,reader::FileReader};
 use mssql_rs::{BatchItem,Client,Column,ColumnType,Config,ExecuteOptions};
 use mssql_tds::datatypes::column_values::ColumnValues;
@@ -17,6 +17,9 @@ fn field(c:&Column)->Result<Field,String>{
     let t=match c.column_type(){
         Bit=>DataType::Boolean,Int1=>DataType::UInt8,Int2=>DataType::Int16,Int4=>DataType::Int32,Int8=>DataType::Int64,
         Float4=>DataType::Float32,Float8=>DataType::Float64,Date=>DataType::Date32,
+        Money=>DataType::Decimal128(19,4),Money4=>DataType::Decimal128(10,4),
+        Datetime2=>DataType::Timestamp(if temporal_scale(c)?<=6{TimeUnit::Microsecond}else{TimeUnit::Nanosecond},None),
+        Datetime4=>DataType::Timestamp(TimeUnit::Microsecond,None),
         Decimaln|Numericn=>{
             let p=c.precision().ok_or("Missing precision")?;let s=c.scale().ok_or("Missing scale")?;
             if p==0||p>38||s>p{return Err("Invalid decimal metadata".into());}
@@ -47,9 +50,21 @@ fn to_batch(schema:SchemaRef,rows:&[Vec<ColumnValues>])->Result<RecordBatch,Stri
                         let m=i128::try_from(d.magnitude()).map_err(|_|"Decimal magnitude overflow")?;
                         Ok(Some(if d.is_positive{m}else{-m}))
                     },
+                    v @ (Money(_)|SmallMoney(_)) if *s==4=>money_scaled(v).map(Some).ok_or("Native money mismatch"),
                     _=>Err("Native decimal metadata mismatch")
                 }).collect::<Result<Vec<_>,_>>()?;
                 Arc::new(Decimal128Array::from(values).with_precision_and_scale(*p,*s).map_err(|e|e.to_string())?)
+            },
+            DataType::Timestamp(TimeUnit::Microsecond,None)=>{
+                Arc::new(TimestampMicrosecondArray::from(rows.iter().map(|r|match &r[i]{
+                    Null=>Ok(None),DateTime2(d)=>datetime2_epoch(d,false).map(Some),
+                    SmallDateTime(d)=>small_datetime_epoch(d).map(Some),_=>Err("Native timestamp mismatch".into())
+                }).collect::<Result<Vec<_>,std::string::String>>()?))
+            },
+            DataType::Timestamp(TimeUnit::Nanosecond,None)=>{
+                Arc::new(TimestampNanosecondArray::from(rows.iter().map(|r|match &r[i]{
+                    Null=>Ok(None),DateTime2(d)=>datetime2_epoch(d,true).map(Some),_=>Err("Native timestamp mismatch".into())
+                }).collect::<Result<Vec<_>,std::string::String>>()?))
             },
             DataType::Date32=>{
                 Arc::new(Date32Array::from(rows.iter().map(|r|match &r[i]{

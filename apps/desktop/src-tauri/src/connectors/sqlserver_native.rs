@@ -32,12 +32,45 @@ fn column(c:&Column)->Result<TypedSqlColumn,String>{
             if p==0||p>38||s>p{return Err("Invalid decimal metadata".into());}
             (format!("Decimal128({p}, {s})"),"decimal-text")
         },
+        Money=>("Decimal128(19, 4)".into(),"decimal-text"),
+        Money4=>("Decimal128(10, 4)".into(),"decimal-text"),
         Date=>("Date32".into(),"epoch-days"),
+        Time=>("Time64(Nanosecond)".into(),"midnight-nanoseconds"),
+        Datetime2=>if temporal_scale(c)?<=6 {("Timestamp(Microsecond, None)".into(),"epoch-microseconds")} else {("Timestamp(Nanosecond, None)".into(),"epoch-nanoseconds")},
+        Datetime4=>("Timestamp(Microsecond, None)".into(),"epoch-microseconds"),
         NVarchar|Varchar|NChar|Char|NText|Text|Guid=>("Utf8".into(),"utf8"),
         Binary|VarBinary|BigVarBin|Image=>("Binary".into(),"hex"),
         _=>return Err("Unsupported SQL Server column type".into()),
     };
     Ok(TypedSqlColumn{name:c.name().to_owned(),arrow_type:arrow,encoding:encoding.into()})
+}
+pub(super) fn temporal_scale(c:&Column)->Result<u8,String>{
+    c.scale().filter(|s|*s<=7).ok_or("Missing or invalid SQL Server temporal scale".into())
+}
+pub(super) fn money_scaled(v:&ColumnValues)->Option<i128>{
+    match v{
+        ColumnValues::Money(x)=>Some(i128::from((i64::from(x.msb_part)<<32)|i64::from(x.lsb_part as u32))),
+        ColumnValues::SmallMoney(x)=>Some(i128::from(x.int_val)),
+        _=>None,
+    }
+}
+fn money_text(n:i128)->String{
+    let a=n.abs();format!("{}{}.{:04}",if n<0{"-"}else{""},a/10000,a%10000)
+}
+pub(super) fn time_nanos(v:&mssql_tds::datatypes::column_values::SqlTime)->Result<i64,String>{
+    if v.scale>7||v.time_nanoseconds>=864_000_000_000{return Err("Invalid TDS time".into());}
+    i64::try_from(v.time_nanoseconds*100).map_err(|_|"TDS time overflow".into())
+}
+pub(super) fn datetime2_epoch(v:&mssql_tds::datatypes::column_values::SqlDateTime2,nanos:bool)->Result<i64,String>{
+    if v.days>3_652_058{return Err("Invalid TDS date".into());}
+    let t=i128::from(time_nanos(&v.time)?);
+    let total=(i128::from(v.days)-719162)*86_400_000_000_000+t;
+    if !nanos&&total%1000!=0{return Err("Timestamp would lose fractional precision".into());}
+    i64::try_from(if nanos{total}else{total/1000}).map_err(|_|"Timestamp outside exact Arrow range".into())
+}
+pub(super) fn small_datetime_epoch(v:&mssql_tds::datatypes::column_values::SqlSmallDateTime)->Result<i64,String>{
+    if v.time>=1440{return Err("Invalid smalldatetime".into());}
+    Ok((i64::from(v.days)-25567)*86_400_000_000+i64::from(v.time)*60_000_000)
 }
 fn scalar(v:&ColumnValues,encoding:&str)->Result<Option<String>,String>{
     use ColumnValues::*;
@@ -52,6 +85,11 @@ fn scalar(v:&ColumnValues,encoding:&str)->Result<Option<String>,String>{
         (Decimal(x)|Numeric(x),"decimal-text")=>x.to_string(),
         (Bit(x),"boolean-text")=>x.to_string(),
         (Date(x),"epoch-days")=>(i64::from(x.get_days())-719162).to_string(),
+        (Money(_)|SmallMoney(_),"decimal-text")=>money_text(money_scaled(v).ok_or("Invalid money")?),
+        (Time(x),"midnight-nanoseconds")=>time_nanos(x)?.to_string(),
+        (DateTime2(x),"epoch-microseconds")=>datetime2_epoch(x,false)?.to_string(),
+        (DateTime2(x),"epoch-nanoseconds")=>datetime2_epoch(x,true)?.to_string(),
+        (SmallDateTime(x),"epoch-microseconds")=>small_datetime_epoch(x)?.to_string(),
         (String(x),"utf8")=>x.to_utf8_string(),
         (Uuid(x),"utf8")=>x.to_string(),
         (Bytes(x),"hex")=>x.iter().map(|b|format!("{b:02x}")).collect(),
@@ -119,6 +157,18 @@ mod tests{
     use crate::connectors::{ConnectionManager,InMemoryCredentialStore,sqlserver_profile::SqlServerProfile};
     #[test]
     fn identifiers_are_quoted(){assert_eq!(ident("a]b"),"[a]]b]");}
+    #[test]
+    fn exact_money_and_temporal_values(){
+        use mssql_tds::datatypes::column_values::{SqlMoney,SqlSmallMoney,SqlTime,SqlDateTime2,SqlSmallDateTime};
+        assert_eq!(scalar(&ColumnValues::Money(SqlMoney::from((-1,i32::MAX))),"decimal-text").unwrap().as_deref(),Some("922337203685477.5807"));
+        assert_eq!(scalar(&ColumnValues::SmallMoney(SqlSmallMoney::from(i32::MIN)),"decimal-text").unwrap().as_deref(),Some("-214748.3648"));
+        let time=SqlTime{time_nanoseconds:1234567,scale:7};
+        assert_eq!(time_nanos(&time).unwrap(),123456700);
+        let date=SqlDateTime2{days:719162,time};
+        assert_eq!(datetime2_epoch(&date,true).unwrap(),123456700);
+        assert!(datetime2_epoch(&date,false).is_err());
+        assert_eq!(small_datetime_epoch(&SqlSmallDateTime{days:25567,time:1}).unwrap(),60_000_000);
+    }
     #[tokio::test]
     #[ignore="requires isolated live SQL Server and fixture login"]
     async fn staged_desktop_native_catalog_and_preview(){
