@@ -176,41 +176,63 @@ pub fn materialize_calculated_columns(
     model: &mut DaxModel,
     per_table: &HashMap<String, HashMap<String, String>>,
 ) -> HashMap<String, String> {
+    type Key=(String,String);
+    fn dependencies(expr:&Expr,table:&str,known:&HashSet<Key>,out:&mut HashSet<Key>){
+        let key=match expr{
+            Expr::TableColRef{table,column}=>Some((table.to_lowercase(),column.to_lowercase())),
+            Expr::BracketRef(column)=>Some((table.to_owned(),column.to_lowercase())),
+            Expr::Unary{expr,..}=>{dependencies(expr,table,known,out);None},
+            Expr::Binary{left,right,..}=>{dependencies(left,table,known,out);dependencies(right,table,known,out);None},
+            Expr::InList{expr,list}=>{dependencies(expr,table,known,out);for e in list{dependencies(e,table,known,out);}None},
+            Expr::Call{args,..}=>{for e in args{dependencies(e,table,known,out);}None},
+            Expr::VarBlock{bindings,body}=>{for (_,e) in bindings{dependencies(e,table,known,out);}dependencies(body,table,known,out);None},
+            _=>None,
+        };
+        if let Some(key)=key{if known.contains(&key){out.insert(key);}}
+    }
     let mut errors = HashMap::new();
-    for (tkey, cols) in per_table {
-        for (col_key, expr_src) in cols {
-            let ast = match parse_dax(expr_src) {
-                Ok(a) => a,
-                Err(e) => {
-                    errors.insert(format!("{}.{}", tkey, col_key), format!("Erro de sintaxe DAX: {}", e));
-                    continue;
-                }
-            };
-            let Some(tbl) = model.tables.get(tkey) else { continue };
-            let n = tbl.rows.len();
-            let display_name = tbl
-                .columns
-                .iter()
-                .find(|c| c.to_lowercase() == *col_key)
-                .cloned()
-                .unwrap_or_else(|| col_key.clone());
-            let empty_ctx = FilterContext::default();
-            let mut computed: Vec<DaxValue> = Vec::with_capacity(n);
-            let mut err: Option<String> = None;
-            for row_idx in 0..n {
-                let rc = RowContext { table: tbl, row_idx };
-                match evaluate_ast(&ast, model, &empty_ctx, &[rc], &HashMap::new()) {
-                    Ok(v) => computed.push(v),
-                    Err(e) => {
-                        err = Some(e);
-                        computed.push(DaxValue::Blank);
+    let known:HashSet<Key>=per_table.iter().flat_map(|(t,cols)|cols.keys().map(move|c|(t.clone(),c.clone()))).collect();
+    let mut pending=std::collections::BTreeMap::new();
+    for(t,cols) in per_table{
+        for(c,source) in cols{
+            let ast=parse_dax(source);
+            let mut deps=HashSet::new();
+            if let Ok(e)=&ast{dependencies(e,t,&known,&mut deps);}
+            pending.insert((t.clone(),c.clone()),(ast,deps));
+        }
+    }
+    let mut done=HashSet::new();
+    let mut failed=HashSet::new();
+    while !pending.is_empty(){
+        let ready:Vec<_>=pending.iter().filter(|(_,(_,deps))|deps.iter().all(|d|done.contains(d))).map(|(k,_)|k.clone()).collect();
+        if ready.is_empty(){
+            for(t,c) in pending.keys(){errors.insert(format!("{t}.{c}"),"Calculated column dependency cycle or blocked dependency".into());}
+            break;
+        }
+        for key in ready{
+            let(tkey,col_key)=(&key.0,&key.1);
+            let(ast,deps)=pending.remove(&key).unwrap();
+            let result=(||->Result<(),String>{
+                if deps.iter().any(|d|failed.contains(d)){return Err("Calculated column dependency failed".into());}
+                let ast=ast.map_err(|e|format!("Erro de sintaxe DAX: {e}"))?;
+                let tbl=model.tables.get(tkey).ok_or("Calculated column table missing")?;
+                let display_name=tbl.columns.iter().find(|c|c.eq_ignore_ascii_case(col_key)).cloned().unwrap_or_else(||col_key.clone());
+                let empty_ctx=FilterContext::default();
+                let mut computed=Vec::with_capacity(tbl.rows.len());
+                let mut error=None;
+                for row_idx in 0..tbl.rows.len(){
+                    let rc=RowContext{table:tbl,row_idx};
+                    match evaluate_ast(&ast,model,&empty_ctx,&[rc],&HashMap::new()){
+                        Ok(v)=>computed.push(v),
+                        Err(e)=>{computed.push(DaxValue::Blank);error=Some(e);}
                     }
                 }
-            }
-            if let Some(e) = err {
-                errors.insert(format!("{}.{}", tkey, col_key), format!("Erro ao calcular a coluna '{}': {}", display_name, e));
-            }
-            apply_calculated_column(model, tkey, &display_name, computed);
+                apply_calculated_column(model,tkey,&display_name,computed);
+                model.refresh_calculated_keys(tkey);
+                if let Some(e)=error{Err(e)}else{Ok(())}
+            })();
+            if let Err(e)=result{errors.insert(format!("{tkey}.{col_key}"),e);failed.insert(key.clone());}
+            done.insert(key);
         }
     }
     errors
@@ -379,5 +401,21 @@ mod tests {
         let ctx = build_filter_context(&[], &model);
         let v = model.evaluate_dax("YEAR(MINX(CALENDARAUTO(), [Date]))", &ctx).unwrap();
         assert_eq!(v.as_f64(), Some(2024.0));
+    }
+}
+
+#[cfg(test)]
+mod calculated_column_order_regression {
+    use super::*;
+    #[test]
+    fn explicit_dependencies_are_evaluated_before_consumers(){
+        let mut m=DaxModel::new();
+        let t=crate::dax::DaxTableInput{name:"Items".into(),columns:vec!["Price".into()],
+            rows:vec![serde_json::json!({"Price":20}).as_object().unwrap().clone()],
+            calculated_columns:HashMap::from([("AResult".into(),"Items[ZIntermediate]+1".into()),("ZIntermediate".into(),"Items[Price]*2".into())]),..Default::default()};
+        m.sync_from_payload(crate::dax::DaxModelSyncPayload{tables:vec![t],relationships:vec![],measures:vec![],functions:vec![]});
+        assert!(m.calculated_errors.is_empty(),"{:?}",m.calculated_errors);
+        let t=m.get_table("Items").unwrap();
+        assert_eq!(t.rows[0][t.get_col_idx("AResult").unwrap()].as_f64(),Some(41.0));
     }
 }

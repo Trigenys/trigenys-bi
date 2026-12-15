@@ -382,6 +382,10 @@ impl DaxModel {
         }
     }
 
+    pub(crate) fn refresh_calculated_keys(&mut self,table:&str){
+        if let Some(t)=self.tables.get(table){self.key_cache.insert(table.to_owned(),Self::build_key_cache(t));}
+    }
+
     pub fn get_table(&self, name: &str) -> Option<&DaxTableData> {
         self.tables.get(&name.trim().to_lowercase())
     }

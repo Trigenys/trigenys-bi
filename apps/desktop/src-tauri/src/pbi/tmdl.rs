@@ -182,6 +182,10 @@ pub fn parse_table_tmdl(content: &str) -> Result<PbiTableMeta, String> {
             let mut sort_by_column = None;
             let mut col_hidden = false;
             let mut expression = inline_expr;
+            let mut continuation=Vec::new();
+            let mut fenced=expression.as_deref()==Some("```");
+            if fenced{expression=Some(String::new());}
+            let mut metadata=false;
 
             i += 1;
             while i < lines.len() {
@@ -192,9 +196,18 @@ pub fn parse_table_tmdl(content: &str) -> Result<PbiTableMeta, String> {
                     continue;
                 }
                 let sub_indent = leading_indent(sub);
-                if sub_indent <= col_indent {
-                    break;
+                if sub_indent <= col_indent && !fenced { break; }
+                if fenced {
+                    if sub_trim=="```"{fenced=false;}else{continuation.push(sub_trim.to_string());}
+                    i+=1;continue;
                 }
+                if sub_trim=="```" && expression.is_some() && !metadata {
+                    fenced=true;i+=1;continue;
+                }
+                // Properties begin at the metadata indentation; subsequent
+                // annotation children must never become part of the DAX body.
+                if ["dataType:","formatString:","sortByColumn:","sourceColumn:","lineageTag:","sourceLineageTag:","summarizeBy:","dataCategory:","annotation ","changedProperty ","extendedProperty "].iter().any(|prefix|sub_trim.starts_with(prefix))
+                    || matches!(sub_trim,"isHidden"|"isKey"|"isNameInferred"|"isDataTypeInferred"|"isNullable"|"isUnique") {metadata=true;}
                 if let Some(dt) = sub_trim.strip_prefix("dataType:") {
                     data_type = map_tmsl_datatype(dt).to_string();
                 } else if let Some(fs) = sub_trim.strip_prefix("formatString:") {
@@ -205,10 +218,16 @@ pub fn parse_table_tmdl(content: &str) -> Result<PbiTableMeta, String> {
                     col_hidden = true;
                 } else if let Some(expr_rest) = sub_trim.strip_prefix("expression:") {
                     expression = Some(expr_rest.trim().to_string());
+                } else if expression.is_some() && !metadata {
+                    continuation.push(sub_trim.to_string());
                 }
                 i += 1;
             }
 
+            if fenced{return Err(format!("Unclosed calculated column expression: {name}"));}
+            if let Some(expr)=expression.as_mut(){
+                if !continuation.is_empty(){if !expr.is_empty(){expr.push('\n');}expr.push_str(&continuation.join("\n"));}
+            }
             let is_calc = expression.is_some();
             columns.push(PbiColumnMeta {
                 name,
@@ -815,5 +834,16 @@ mod tests {
         assert_eq!(rels[0].cross_filter_direction, "both");
         assert_eq!(rels[0].security_filter_direction.as_deref(),Some("none"));
         assert!(rels[0].is_active);
+    }
+}
+
+#[cfg(test)]
+mod multiline_column_regression {
+    #[test]
+    fn imports_calculated_columns_without_consuming_metadata(){
+        let t=super::parse_table_tmdl("table Products\n\tcolumn Price\n\t\tdataType: double\n\tcolumn 'Price Band' =\n\t\t\tSWITCH(TRUE(),\n\t\t\t Products[Price] < 50, \"Low\", \"High\")\n\t\tdataType: string\n\t\tannotation Test = 1\n\tcolumn Fenced =\n\t\t\t```\n\t\t\tProducts[Price] * 2\n\t\t\t```\n\t\tdataType: double\n").unwrap();
+        assert_eq!(t.columns[1].expression.as_deref(),Some("SWITCH(TRUE(),\nProducts[Price] < 50, \"Low\", \"High\")"));
+        assert_eq!(t.columns[2].expression.as_deref(),Some("Products[Price] * 2"));
+        assert!(t.columns[0].expression.is_none());
     }
 }
