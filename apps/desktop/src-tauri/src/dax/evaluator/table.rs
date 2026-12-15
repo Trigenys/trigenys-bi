@@ -58,6 +58,14 @@ pub(super) fn eval_table_expr<'a>(
             let n=table.rows.len();
             return Ok((TableEval::Owned(table),(0..n).collect(),ctx.clone()));
         }
+        if upper=="CURRENTGROUP"{
+            if !args.is_empty(){return Err("CURRENTGROUP takes no arguments".into());}
+            return match vars.get("<currentgroup>"){
+                Some(VarValue::Table(t))=>Ok((TableEval::Shared(t.clone()),(0..t.rows.len()).collect(),ctx.clone())),
+                _=>Err("CURRENTGROUP is only allowed in GROUPBY extension aggregates".into()),
+            };
+        }
+        if upper=="GROUPBY"{return eval_groupby(args,model,ctx,row_stack,vars);}
         if upper=="DATATABLE"{
             let table=eval_datatable(args)?;
             let n=table.rows.len();
@@ -325,6 +333,61 @@ fn exact_join_key(value: &DaxValue) -> Result<JoinKey, String> {
         DaxValue::Text(s) => JoinKey::Text(s.to_lowercase()),
     })
 }
+// Reuse the DashCraft GROUPBY design: partition visible source rows once,
+// bind the current subset in a private table variable, and evaluate X
+// aggregators without introducing SUMMARIZE's implicit context transition.
+fn eval_groupby<'a>(args:&[Expr],model:&'a DaxModel,ctx:&FilterContext,row_stack:&[RowContext<'_>],vars:&VarScope)
+ ->Result<(TableEval<'a>,Vec<usize>,FilterContext),String>{
+    let source=args.first().ok_or("GROUPBY requires a table")?;
+    let (base,indices,_)=eval_table_expr(source,model,ctx,row_stack,vars)?;
+    let table=base.as_ref();
+    let qualified=combinator_columns(model,table);
+    let mut keys=Vec::new();let mut columns=Vec::new();let mut types=Vec::new();let mut pos=1;
+    while let Some(expr)=args.get(pos){
+        let index=match expr{
+            Expr::TableColRef{table:t,column:c}=>row_col_idx(table,t,c).ok_or("GROUPBY requires a direct source column")?,
+            Expr::BracketRef(c)=>bare_col_idx(table,c).ok_or("GROUPBY requires a direct source column")?,
+            _=>break,
+        };
+        keys.push(index);columns.push(qualified[index].clone());types.push(table.col_types[index]);pos+=1;
+    }
+    let extensions=parse_name_expr_pairs("GROUPBY",&args[pos..])?;
+    for (name,expr) in &extensions{
+        match expr{
+            Expr::Call{name:fun,args:a} if a.len()==2 && matches!(fun.to_ascii_uppercase().as_str(),
+                "SUMX"|"AVERAGEX"|"MINX"|"MAXX"|"COUNTX"|"COUNTAX"|"PRODUCTX"|"GEOMEANX"|"STDEVX.S"|"STDEVX.P"|"VARX.S"|"VARX.P")
+                && matches!(&a[0],Expr::Call{name,args} if name.eq_ignore_ascii_case("CURRENTGROUP")&&args.is_empty())=>{},
+            _=>return Err("GROUPBY extensions must be supported X aggregators over CURRENTGROUP()".into()),
+        }
+        columns.push(name.clone());types.push(ColumnType::Text);
+    }
+    combinator_schema(&columns)?;
+    let mut groups:Vec<(Vec<DaxValue>,Vec<usize>)>=Vec::new();
+    let mut lookup:HashMap<Vec<JoinKey>,usize>=HashMap::new();
+    for index in indices{
+        let row=table.rows.get(index).ok_or("GROUPBY source row missing")?;
+        let values=keys.iter().map(|&i|row.get(i).cloned().ok_or("GROUPBY source width mismatch")).collect::<Result<Vec<_>,_>>()?;
+        let key=values.iter().map(exact_join_key).collect::<Result<Vec<_>,_>>()?;
+        let g=if let Some(&g)=lookup.get(&key){g}else{
+            if groups.len()>=COMBINATOR_MAX_ROWS||(groups.len()+1).saturating_mul(columns.len())>COMBINATOR_MAX_CELLS{return Err("GROUPBY group budget exceeded".into());}
+            let g=groups.len();lookup.insert(key,g);groups.push((values,Vec::new()));g
+        };
+        groups[g].1.push(index);
+    }
+    let mut rows=Vec::with_capacity(groups.len());
+    for (mut values,indices) in groups{
+        if !extensions.is_empty(){
+            let mut subset=table.clone();
+            subset.rows=indices.iter().map(|&i|table.rows[i].clone()).collect();
+            let mut local=vars.clone();local.insert("<currentgroup>".into(),VarValue::Table(std::sync::Arc::new(subset)));
+            for (_,expr) in &extensions{values.push(evaluate_scoped(expr,model,ctx,row_stack,&local)?);}
+        }
+        rows.push(values);
+    }
+    let n=rows.len();let mut result=synth_table("__groupby".into(),columns,rows);result.col_types=types;
+    Ok((TableEval::Owned(result),(0..n).collect(),ctx.clone()))
+}
+
 fn eval_table_combinator<'a>(
     name: &str, args: &[Expr], model: &'a DaxModel, ctx: &FilterContext,
     row_stack: &[RowContext<'_>], vars: &VarScope,
