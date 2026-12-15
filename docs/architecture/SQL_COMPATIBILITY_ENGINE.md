@@ -10,3 +10,6 @@ Runtime acceptance requires single-statement AST policy (not regex or keyword pr
 
 
 Observed first qualification: 14/14 native cases, 8/9 translated cases; PostgreSQL integer division produced 2.5 instead of 2. The exact upstream failure remains asserted separately. The pinned SQLGlot translator is now tried for that specific fixture, with the original expected result unchanged; its fallback must pass before this gate can succeed. No automatic production fallback or general division compatibility claim. Existing registered native corpus workflow is reused; stale standalone workflow removed. Main synchronized. CI pending.
+
+
+Second CI: SQLGlot also returned 2.5, so automatic translation is not accepted. The qualification now asserts both original failures and independently executes the unchanged source statement in isolated native PostgreSQL 16. The known gap is classified native-required, not translated-pass; no production automatic routing added. Container has no published port, uses test-only trust auth, and is destroyed on exit. Pending CI.

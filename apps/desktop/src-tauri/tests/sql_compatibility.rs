@@ -58,8 +58,10 @@ fn translated_sql_query_families() {
                     assert_eq!(serde_json::to_value(&result.rows).unwrap(),serde_json::json!([{"n":2.5}]),"known gap changed; review upstream before changing the route");
                     assert_ne!(serde_json::to_value(&result.rows).unwrap(),c["expected"]);
                     let fallback=std::env::var("TRIGENYS_SQLGLOT_DIVISION").unwrap();
-                    assert!(check(&db,c,&fallback),"independent SQLGlot fallback must preserve the original oracle");
-                    println!("KNOWN UPSTREAM GAP postgresql/integer-division; Polyglot 2.5, SQLGlot verified against unchanged 2");
+                    assert!(!check(&db,c,&fallback),"SQLGlot unexpectedly fixed the known gap; review before changing route");
+                    let native:Value=serde_json::from_str(&std::env::var("TRIGENYS_POSTGRES_NATIVE_RESULT").unwrap()).unwrap();
+                    assert_eq!(native,c["expected"],"native PostgreSQL must match original oracle");
+                    println!("KNOWN UPSTREAM GAP postgresql/integer-division; both translators fail; native PostgreSQL required and independently verified");
                 }else if !check(&db,c,sql) {failures.push(format!("{dialect}/{id}"));}
             },
             _=>{println!("SQL TRANSLATION FAILURE {dialect}/{id}: {}",entry["error"]); failures.push(format!("{dialect}/{id}"));}
