@@ -11,3 +11,6 @@ CI trigger correction: the new standalone workflow did not produce observable ru
 
 
 Second trigger correction: no specialized run appeared even after moving jobs into the SQL upstream workflow. The analytical job now lives in the proven CI workflow and uses the existing AppFactory Impact plus shared terminal verifier. Both suites share one Rust build and one runner, but have separate fixture databases and logs; the job fails if either suite fails. New gate sql-analytical covers typed/native engine changes, benchmark inputs and conservative packaging/control/full fallback. All existing gates remain. CI verdict explicitly requires its success when selected. The standalone and alternate analytical workflow changes are removed. Actual 121-comparison qualification is still pending.
+
+
+Provider run 49547321814 failed before allocating any jobs; detailed validation annotation was not accessible. The analytical steps now reuse the existing Linux Rust job and its checkout/toolchain/cache, preserve the verdict identity, and assert selected comparisons actually succeeded. Main synchronized with the qualified DataFusion NULL fix. Actual benchmarks remain pending.
