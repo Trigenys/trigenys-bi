@@ -313,7 +313,7 @@ export const createProjectSlice: StateCreator<BiState, [], [], ProjectSlice> = (
       lastSavedAt: new Date().toLocaleTimeString('pt-BR'),
     }));
     get().recalculateRelativeDateFilters();
-    pushModelToRustAsync(state.tables || [], state.relationships || [], state.measures || [], () =>
+    pushModelToRustAsync(state.tables || [], fixedRelationships, state.measures || [], () =>
       set(s => ({ dataVersion: s.dataVersion + 1, lastSavedDataVersion: s.dataVersion + 1 }))
     );
     // DuckDB é em memória: ao reabrir, tabelas maiores que a amostra

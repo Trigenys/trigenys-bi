@@ -23,10 +23,9 @@ pub struct RefreshTableRequest {
 
 /// Materializes `.pbip` model tables into DuckDB by interpreting Power Query M and DAX `DATATABLE` partitions.
 ///
-/// M partitions go through the v0.9 ETL engine first (`m_parse` → `m_from` →
-/// SQL chain on DuckDB, see `crate::etl`). Only when that path fails (an
-/// unsupported step/source, a missing file, …) the legacy text-search
-/// interpreter below is used, and a warning says so.
+/// The declared M program is authoritative. Never fall back to raw source
+/// data if the transformation fails. Failed dependencies are not eligible
+/// for materialization from a previous project's physical tables.
 pub fn materialize_pbip_tables(
     tables: &[PbiTableMeta],
     pbip_root: &Path,
@@ -35,18 +34,27 @@ pub fn materialize_pbip_tables(
 ) -> Vec<ImportedTablePayload> {
     let mut loaded = Vec::new();
     let mut m_tables: Vec<(&PbiTableMeta, &str)> = Vec::new();
+    let mut unavailable=HashSet::new();
 
     for table in tables {
         if table.name.starts_with("DateTableTemplate_") || table.name.starts_with("LocalDateTable_")
         {
             continue;
         }
+        if table.calculation_group.is_some(){continue;}
+        if table.partitions.len()>1{
+            unavailable.insert(table.name.to_lowercase());
+            warnings.push(format!("Importação de '{}' recusada: múltiplas partições não podem ser truncadas.",table.name));
+            continue;
+        }
         let Some(part) = table.partitions.first() else {
+            unavailable.insert(table.name.to_lowercase());
             continue;
         };
 
         let expr = part.expression.trim();
         if expr.is_empty() {
+            unavailable.insert(table.name.to_lowercase());
             continue;
         }
 
@@ -54,32 +62,56 @@ pub fn materialize_pbip_tables(
         if part.source_type.eq_ignore_ascii_case("calculated") || expr.to_uppercase().contains("DATATABLE") {
             match parse_and_load_datatable(table, expr, db) {
                 Ok(Some(payload)) => loaded.push(payload),
-                Ok(None) => {}
-                Err(e) => warnings.push(format!("Tabela calculada '{}': {}", table.name, e)),
+                Ok(None) => {unavailable.insert(table.name.to_lowercase());}
+                Err(e) => {unavailable.insert(table.name.to_lowercase());warnings.push(format!("Tabela calculada '{}': {}", table.name, e));}
             }
             continue;
         }
         m_tables.push((table, expr));
     }
 
-    // Queries that merge/append/reference other queries need those model
-    // tables first: process in dependency order (stable otherwise).
-    for (table, expr) in order_by_etl_dependencies(&m_tables) {
-        match materialize_via_etl(table, expr, pbip_root, db) {
-            Ok(Some(payload)) => {
-                loaded.push(payload);
+    // Reuse the native M parser and its dependency manifest. Only fresh
+    // materializations from this import may satisfy a model dependency.
+    let mut ready:HashSet<String>=loaded.iter().map(|p|p.table_name.to_lowercase()).collect();
+    let mut pending=Vec::new();
+    for (table,expr) in m_tables {
+        match crate::etl::m_from::query_from_m(&table.name,expr){
+            Ok(parsed)=>{
+                let deps=parsed.query.referenced_queries().into_iter().map(|d|d.to_lowercase()).collect::<HashSet<_>>();
+                pending.push((table,expr,deps));
+            }
+            Err(e)=>{
+                unavailable.insert(table.name.to_lowercase());
+                warnings.push(format!("Importação de '{}' recusada: {e}",table.name));
+            }
+        }
+    }
+    while !pending.is_empty(){
+        let before=pending.len();
+        let mut i=0;
+        while i<pending.len(){
+            let blocked=pending[i].2.iter().any(|d|unavailable.contains(d));
+            let complete=pending[i].2.iter().all(|d|ready.contains(d));
+            if !blocked&&!complete{i+=1;continue;}
+            let(table,expr,_)=pending.remove(i);
+            let name=table.name.to_lowercase();
+            if blocked{
+                unavailable.insert(name);
+                warnings.push(format!("Importação de '{}' recusada: dependência indisponível.",table.name));
                 continue;
             }
-            // Query without columns (e.g. the measures host table): nothing to load.
-            Ok(None) => continue,
-            Err(e) => warnings.push(format!(
-                "ETL: '{}' carregada pelo interpretador M legado ({})",
-                table.name, e
-            )),
+            match materialize_via_etl(table,expr,pbip_root,db){
+                Ok(Some(payload))=>{ready.insert(name);loaded.push(payload);}
+                Ok(None)=>{unavailable.insert(name);}
+                Err(e)=>{unavailable.insert(name);warnings.push(format!("Importação de '{}' recusada: {e}",table.name));}
+            }
         }
-        materialize_m_partition_legacy(table, expr, pbip_root, db, warnings, &mut loaded);
+        if pending.len()==before{
+            for(table,_,_) in pending.drain(..){
+                warnings.push(format!("Importação de '{}' recusada: dependência ausente ou ciclo.",table.name));
+            }
+        }
     }
-
     loaded
 }
 
@@ -109,46 +141,8 @@ pub fn materialize_via_etl(
     }))
 }
 
-fn order_by_etl_dependencies<'a>(items: &[(&'a PbiTableMeta, &'a str)]) -> Vec<(&'a PbiTableMeta, &'a str)> {
-    let names: HashSet<String> = items.iter().map(|(t, _)| t.name.clone()).collect();
-    let deps: Vec<Vec<String>> = items
-        .iter()
-        .map(|(t, e)| {
-            crate::etl::m_from::query_from_m(&t.name, e)
-                .map(|r| {
-                    r.query
-                        .referenced_queries()
-                        .into_iter()
-                        .filter(|d| names.contains(d) && *d != t.name)
-                        .collect()
-                })
-                .unwrap_or_default()
-        })
-        .collect();
-    let mut done: HashSet<String> = HashSet::new();
-    let mut out = Vec::with_capacity(items.len());
-    let mut remaining: Vec<usize> = (0..items.len()).collect();
-    while !remaining.is_empty() {
-        let before = remaining.len();
-        remaining.retain(|&i| {
-            if deps[i].iter().all(|d| done.contains(d)) {
-                done.insert(items[i].0.name.clone());
-                out.push(items[i]);
-                false
-            } else {
-                true
-            }
-        });
-        if remaining.len() == before {
-            // cycle: keep original order for the rest
-            out.extend(remaining.iter().map(|&i| items[i]));
-            break;
-        }
-    }
-    out
-}
-
-/// Legacy text-search interpreter for one M partition (fallback only).
+/// Historical diagnostic interpreter; not an authorized import fallback.
+#[allow(dead_code)]
 pub(crate) fn materialize_m_partition_legacy(
     table: &PbiTableMeta,
     expr: &str,
@@ -225,8 +219,8 @@ fn refresh_via_etl(
     if let Some(sheet) = sheet_name.filter(|s| !s.trim().is_empty()) {
         q.source.sheet = Some(sheet.to_string());
     }
-    crate::etl::commands::etl_load_raw_impl(db, &q.name, &q.source, pbip_root)?;
-    crate::etl::commands::etl_apply_refresh_impl(db, &q, table_name)
+    let mut results=crate::etl::commands::etl_refresh_batch_impl(db,&[q],pbip_root)?;
+    results.pop().ok_or_else(||format!("Refresh returned no data for '{table_name}'"))
 }
 
 pub fn refresh_single_table(
@@ -1146,6 +1140,25 @@ in
         assert_eq!(refresh_single_table(&req, &db).unwrap().total_rows, 2);
     }
 
+    #[test]
+    fn import_does_not_read_raw_source_or_stale_dependency_on_unsupported_m(){
+        let tmp=tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("source.csv"),"Amount\n10\n999\n").unwrap();
+        let db=DuckDbStore::new_in_memory().unwrap();
+        db.connection().lock().unwrap().execute_batch("CREATE TABLE Fact AS SELECT 10 AS Amount").unwrap();
+        let make=|name:&str,expr:&str|crate::pbi::PbiTableMeta{
+            name:name.into(),columns:vec![],measures:vec![],is_calculated:false,is_hidden:false,calculation_group:None,
+            partitions:vec![crate::pbi::PbiPartitionMeta{name:name.into(),mode:"import".into(),source_type:"m".into(),expression:expr.into()}]
+        };
+        let fact=make("Fact","let Source = Csv.Document(File.Contents(\"source.csv\")), Hidden = Table.UnsupportedOperation(Source) in Hidden");
+        let dependent=make("Dependent","let Source = Fact in Source");
+        let mut warnings=Vec::new();
+        let loaded=materialize_pbip_tables(&[dependent,fact],tmp.path(),&db,&mut warnings);
+        assert!(loaded.is_empty());
+        assert!(warnings.iter().any(|w|w.contains("Fact")));
+        assert!(warnings.iter().any(|w|w.contains("Dependent")));
+        assert_eq!(db.query_sql_typed("SELECT Amount FROM Fact").unwrap().rows,vec![vec![Some("10".into())]]);
+    }
     #[test]
     fn test_refresh_single_table_csv_preserves_target_name() {
         let tmp = tempfile::tempdir().expect("tempdir");

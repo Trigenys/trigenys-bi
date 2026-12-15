@@ -294,6 +294,8 @@ impl DaxModel {
             .map(|(t, cols)| (t.clone(), cols.keys().cloned().collect()))
             .collect();
         self.calculated_errors.clear();
+        // Calculated expressions may invoke UDFs from the new model.
+        self.sync_udfs(payload.functions);
         let table_errors = crate::dax::calculated::materialize_calculated_tables(self, calc_table_inputs);
         self.calculated_errors.extend(table_errors);
         let column_errors = crate::dax::calculated::materialize_calculated_columns(self, &calc_column_inputs);
@@ -306,7 +308,6 @@ impl DaxModel {
             }
         }
         self.relationship_from_is_one = self.compute_relationship_cardinality_sides();
-        self.sync_udfs(payload.functions);
     }
 
     /// v0.13 Frente B: parses each UDF library entry independently (one

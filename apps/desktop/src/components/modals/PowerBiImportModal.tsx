@@ -142,7 +142,11 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
 
     const mappedTables: Table[] = summary.tables.map((t, idx) => {
       const loaded = loadedMap.get(t.name.toLowerCase());
-      const rows = loaded?.rows || [];
+      // Calculation groups are metadata dimensions, not remote M data.
+      const rows = t.calculationGroup && t.columns.length ? t.calculationGroup.items.map(item => ({
+        [t.columns[0].name]: item.name,
+        ...Object.fromEntries(t.columns.slice(1).filter(c=>c.name.toLowerCase()==='ordinal').map(c=>[c.name,item.ordinal??0])),
+      })) : loaded?.rows || [];
       const colNamesFromLoaded = new Map(
         (loaded?.columns || []).map(lc => [lc.name.toLowerCase(), lc])
       );
@@ -207,7 +211,8 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
         name: t.name,
         originalName: t.name,
         sourceConfig,
-        isCalculated: t.isCalculated,
+        isCalculated: t.isCalculated && !t.calculationGroup,
+        expression: t.isCalculated ? t.partitions.find(p=>p.sourceType.toLowerCase()==='calculated')?.expression : undefined,
         isHidden: t.isHidden,
         x: 80 + (idx % 3) * 280,
         y: 80 + Math.floor(idx / 3) * 240,
@@ -419,6 +424,9 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
       path: path || summary.rootPath || undefined,
       openedAt: new Date().toISOString(),
     });
+    if(summary.warnings.length){
+      useBiStore.setState({refreshStatus:{type:'warning',message:summary.warnings.join(' · '),timestamp:new Date().toLocaleTimeString('pt-BR')}});
+    }
     setShowWelcomeScreen(false);
     setActiveView('report');
     onLoaded?.();
