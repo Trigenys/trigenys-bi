@@ -51,6 +51,16 @@ impl DuckDbStore{
     /// The caller can validate the result payload before the transaction commits.
     pub(crate) fn import_arrow_batches_with<I,T,F>(&self,target:&str,schema:SchemaRef,expected_rows:usize,batches:I,budget:ArrowImportBudget,finish:F)->Result<T,String>
     where I:IntoIterator<Item=Result<RecordBatch,String>>,F:FnOnce(&duckdb::Connection,TypedImportReceipt)->Result<T,String>{
+        self.import_arrow_batches_impl(target,schema,expected_rows,batches,budget,true,finish)
+    }
+
+    pub(crate) fn import_private_arrow_batches<I>(&self,target:&str,schema:SchemaRef,expected_rows:usize,batches:I,budget:ArrowImportBudget)->Result<TypedImportReceipt,String>
+    where I:IntoIterator<Item=Result<RecordBatch,String>>{
+        self.import_arrow_batches_impl(target,schema,expected_rows,batches,budget,false,|_,receipt|Ok(receipt))
+    }
+
+    fn import_arrow_batches_impl<I,T,F>(&self,target:&str,schema:SchemaRef,expected_rows:usize,batches:I,budget:ArrowImportBudget,publish_version:bool,finish:F)->Result<T,String>
+    where I:IntoIterator<Item=Result<RecordBatch,String>>,F:FnOnce(&duckdb::Connection,TypedImportReceipt)->Result<T,String>{
         let defaults=ArrowImportBudget::default();
         if !valid_name(target)||schema.fields().is_empty()||schema.fields().len()>256||
             expected_rows>budget.max_rows||budget.max_rows>defaults.max_rows||
@@ -99,7 +109,7 @@ impl DuckDbStore{
         if stored!=rows{return Err("Stored Arrow row count mismatch".into());}
         let result=finish(&tx,TypedImportReceipt{table_name:target.into(),row_count:rows,column_count:schema.fields().len()})?;
         tx.commit().map_err(|_|"Could not commit Arrow import")?;
-        bump_table_version(target);
+        if publish_version {bump_table_version(target);}
         Ok(result)
     }
 }
