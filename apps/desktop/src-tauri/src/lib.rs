@@ -140,6 +140,11 @@ fn refresh_pbip_tables(
 
 #[tauri::command]
 fn query_duckdb(state: State<'_, AppState>, sql: String) -> Result<SqlQueryResult, String> {
+    // Hold the existing semantic role state throughout the raw read; a
+    // concurrent role switch cannot race the decision. Same lock order as
+    // query_visual_native (DAX state before DuckDB).
+    let roles = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
+    engine::sql_route::require_raw_preview(!roles.active_roles.is_empty())?;
     state.db.query_sql(&sql)
 }
 
@@ -154,6 +159,11 @@ fn get_table_preview(
     table_name: String,
     limit: Option<usize>,
 ) -> Result<SqlQueryResult, String> {
+    // Hold the existing semantic role state throughout the raw read; a
+    // concurrent role switch cannot race the decision. Same lock order as
+    // query_visual_native (DAX state before DuckDB).
+    let roles = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
+    engine::sql_route::require_raw_preview(!roles.active_roles.is_empty())?;
     state.db.get_table_preview(&table_name, limit.unwrap_or(500))
 }
 
@@ -543,6 +553,11 @@ fn db_query_preview(
     sql: String,
     limit: Option<usize>,
 ) -> Result<PreviewResult, String> {
+    // Hold the existing semantic role state throughout the raw read; a
+    // concurrent role switch cannot race the decision. Same lock order as
+    // query_visual_native (DAX state before DuckDB).
+    let roles = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
+    engine::sql_route::require_raw_preview(!roles.active_roles.is_empty())?;
     state
         .connections
         .query_preview(&state.db, &connection_id, &sql, limit.unwrap_or(500))
