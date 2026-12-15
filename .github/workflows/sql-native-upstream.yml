@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - integrations/sql/sqllogictest-bridge.rs
+      - integrations/sql/corpus.json
+      - integrations/sql/polyglot-qualification.rs
+      - apps/desktop/src-tauri/tests/sql_compatibility.rs
       - integrations/sql/sqlserver-native.rs
       - integrations/sql/qualify-babelfish.py
       - apps/desktop/src-tauri/examples/sql_corpus_bridge.rs
@@ -63,6 +66,12 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             datafusion/sqllogictest/test_files
+      - uses: actions/checkout@v4
+        with:
+          repository: tobilg/polyglot
+          ref: a19aa6b1d36814edbb601439e1275d0683edda8a
+          path: .upstream/polyglot
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - name: Verify pinned repositories and stage existing runner adapter
         run: |
@@ -139,6 +148,40 @@ jobs:
           test "$ready" = 1
           export TRIGENYS_LIVE_SQLSERVER=1
           cargo +stable test --locked -p mssql-rs --test trigenys_native live_sqlserver_exact_results -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-live.log"
+      - name: Translate synthetic query families using pinned Polyglot
+        working-directory: .upstream/polyglot
+        env:
+          TRIGENYS_SQL_CORPUS: ${{ github.workspace }}/integrations/sql/corpus.json
+          TRIGENYS_SQL_TRANSLATIONS: ${{ runner.temp }}/trigenys-sql-translations.json
+        run: |
+          test "$(git rev-parse HEAD)" = a19aa6b1d36814edbb601439e1275d0683edda8a
+          cp "$GITHUB_WORKSPACE/integrations/sql/polyglot-qualification.rs" crates/polyglot-sql/tests/trigenys_qualification.rs
+          cargo test --locked -p polyglot-sql --test trigenys_qualification -- --nocapture
+      - name: Verify native PostgreSQL result for known translation gap
+        run: |
+          set -eo pipefail
+          container="trigenys-pg-division-${GITHUB_RUN_ID}"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$container" -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
+          ready=0
+          for i in $(seq 1 30); do
+            if docker exec "$container" pg_isready -U postgres >/dev/null 2>&1; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          sql=$(python3 -c 'import json; print(next(c["sql"] for c in json.load(open("integrations/sql/corpus.json"))["cases"] if c["dialect"]=="postgresql" and c["id"]=="integer-division"))')
+          result=$(docker exec "$container" psql -U postgres -At -v ON_ERROR_STOP=1 -c "$sql")
+          [[ "$result" =~ ^-?[0-9]+$ ]]
+          printf 'TRIGENYS_POSTGRES_NATIVE_RESULT=[{"n":%s}]\n' "$result" >> "$GITHUB_ENV"
+      - name: Qualify translations and explicit native-required route
+        working-directory: apps/desktop/src-tauri
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.upstream/sqlglot
+          TRIGENYS_SQL_TRANSLATIONS: ${{ runner.temp }}/trigenys-sql-translations.json
+        run: |
+          set -eo pipefail
+          export TRIGENYS_SQLGLOT_DIVISION="$(python3 -c 'from sqlglot import transpile; from sqlglot.errors import ErrorLevel; print(transpile("SELECT 5 / 2 AS n", read="postgres", write="duckdb", unsupported_level=ErrorLevel.RAISE)[0])')"
+          cargo test --locked --test sql_compatibility -- --include-ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/sql-compatibility.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -146,6 +189,8 @@ jobs:
           path: |
             ${{ runner.temp }}/sql-native-upstream.log
             ${{ runner.temp }}/sql-babelfish.log
+            ${{ runner.temp }}/sql-compatibility.log
+            ${{ runner.temp }}/trigenys-sql-translations.json
             ${{ runner.temp }}/sqlserver-native.log
             ${{ runner.temp }}/sqlserver-live.log
             ${{ runner.temp }}/sqlserver-Cargo.lock
