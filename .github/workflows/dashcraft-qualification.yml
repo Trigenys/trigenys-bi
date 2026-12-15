@@ -5,6 +5,7 @@ on:
     paths:
       - integrations/dashcraft/**
       - apps/desktop/src-tauri/tests/dashcraft_exchange.rs
+      - apps/desktop/src-tauri/src/pbi/dashcraft.rs
       - .github/workflows/dashcraft-qualification.yml
   workflow_dispatch:
 permissions:
@@ -61,6 +62,8 @@ jobs:
         run: node integrations/dashcraft/smoke.mjs .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters/AcmeOutfitters.pbip
       - name: Stage synthetic model metadata and Parquet
         run: node integrations/dashcraft/stage-smoke.mjs .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters "$RUNNER_TEMP/trigenys-dashcraft-stage"
+      - name: Save actual synthetic DashCraft inspection schema
+        run: .upstream/dashcraft/target/debug/dashcraft inspect .upstream/dashcraft/reference/examples/acme-outfitters/AcmeOutfitters.pbip --json --no-expressions > "$RUNNER_TEMP/trigenys-dashcraft-stage/inspection.json"
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-dashcraft-stage

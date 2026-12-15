@@ -610,6 +610,17 @@ export async function queryDuckDbNative(sql: string): Promise<NativeSqlQueryResu
   return await invoke<NativeSqlQueryResult>('query_duckdb', { sql });
 }
 
+export interface DashcraftInspection {
+  format: string;
+  localModel: boolean;
+  extraModels: number;
+  counts: Record<'tables'|'columns'|'measures'|'relationships'|'reports'|'pages'|'visuals'|'errors'|'warnings', number>;
+}
+
+export async function parseDashcraftInspection(raw: string): Promise<DashcraftInspection> {
+  return invoke<DashcraftInspection>('parse_dashcraft_inspection', { raw });
+}
+
 export async function inspectPowerBiProject(path: string): Promise<PbiProjectSummary> {
   return await invoke<PbiProjectSummary>('inspect_power_bi_project', { path });
 }
