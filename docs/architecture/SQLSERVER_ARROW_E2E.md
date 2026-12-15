@@ -7,3 +7,6 @@ Run 49560481080 failed at compilation because DuckDB disables Arrow IPC. Add exa
 
 
 Synchronized merged Arrow importer #58 (both CIs green); canonical Cargo package insertion order preserved. Candidate now uses durable source lock, no artifact expiry. Combined exact-head qualification required.
+
+
+Run 49563157498: the pinned staged graph compiled successfully on Linux; SQL Server failed to reach readiness after certificate setup. No server diagnostics were captured, so the precise startup cause is not proven. Use image-derived UID/GID, a dedicated read-only mounted certificate directory with private key mode 0600, explicit certificate verification and startup/SQL readiness diagnostics. Trust-store and temporary-key cleanup runs on failure too. Run 49563157959 Windows failed on the historical lock SHA; likely checkout line-ending conversion. Pin just that lock to LF via .gitattributes, write the staged lock as exact UTF-8 bytes and report both source and candidate hashes. No hash bypass, no weakened TLS. Requalification pending.

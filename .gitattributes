@@ -1,0 +1,2 @@
+# Preserve exact historical qualified lock bytes across Windows/Linux.
+integrations/sql/sqlserver-qualified-Cargo.lock text eol=lf

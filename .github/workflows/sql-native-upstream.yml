@@ -149,21 +149,45 @@ jobs:
           echo "::add-mask::$password"
           export SQL_PASSWORD="$password"
           container="trigenys-mssql-${GITHUB_RUN_ID}"
-          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          tls_dir="$(mktemp -d "$RUNNER_TEMP/trigenys-mssql-tls.XXXXXX")"
+          ca_installed=0
+          cleanup() {
+            if [[ "$ca_installed" == 1 ]]; then
+              sudo rm -f /usr/local/share/ca-certificates/trigenys-ci-mssql.crt
+              sudo update-ca-certificates >/dev/null
+            fi
+            docker rm -f "$container" >/dev/null 2>&1 || true
+            sudo rm -rf "$tls_dir"
+            rm -f ca.key mssql.key
+          }
+          trap cleanup EXIT
           image=mcr.microsoft.com/mssql/server@sha256:0ec7739e1c5ec2f57861facbe1f2b74f1d3e147c7c97edf91eeea920c5944d9c
           docker pull "$image"
           docker image inspect --format '{{json .RepoDigests}}' "$image"
           bash scripts/generate_cert.sh
-          chmod 644 mssql.pem
-          chmod 640 mssql.key
-          sudo chgrp 0 mssql.key
-          docker run -d --name "$container" -p 127.0.0.1:1433:1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$password" -v "$PWD/conf/mssql.conf:/var/opt/mssql/mssql.conf:ro" -v "$PWD/mssql.pem:/etc/ssl/certs/mssql.pem:ro" -v "$PWD/mssql.key:/etc/ssl/private/mssql.key:ro" "$image"
+          # Use the image's actual non-root account. Keep the key private,
+          # avoiding the root-owned /etc/ssl/private directory entirely.
+          uid="$(docker run --rm --entrypoint /usr/bin/id "$image" -u)"
+          gid="$(docker run --rm --entrypoint /usr/bin/id "$image" -g)"
+          [[ "$uid" =~ ^[0-9]+$ && "$gid" =~ ^[0-9]+$ ]]
+          sudo install -d -o "$uid" -g "$gid" -m 750 "$tls_dir/certs"
+          sudo install -o "$uid" -g "$gid" -m 644 mssql.pem "$tls_dir/certs/mssql.pem"
+          sudo install -o "$uid" -g "$gid" -m 600 mssql.key "$tls_dir/certs/mssql.key"
+          sed -e 's|/etc/ssl/certs/mssql.pem|/var/opt/mssql/tls/mssql.pem|' -e 's|/etc/ssl/private/mssql.key|/var/opt/mssql/tls/mssql.key|' conf/mssql.conf > "$tls_dir/mssql.conf"
+          chmod 644 "$tls_dir/mssql.conf"
+          openssl verify -CAfile ca.crt mssql.pem
+          docker run -d --name "$container" --hostname sql1 -p 127.0.0.1:1433:1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$password" -v "$tls_dir/mssql.conf:/var/opt/mssql/mssql.conf:ro" -v "$tls_dir/certs:/var/opt/mssql/tls:ro" "$image"
           ready=0
-          for i in $(seq 1 45); do
-            if docker exec "$container" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
+          for i in $(seq 1 60); do
+            if [[ "$(docker inspect --format '{{.State.Running}}' "$container")" != true ]]; then break; fi
+            if docker exec "$container" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q 'SELECT 1' > "$RUNNER_TEMP/sqlserver-readiness.log" 2>&1; then ready=1; break; fi
             sleep 2
           done
-          test "$ready" = 1
+          if [[ "$ready" != 1 ]]; then
+            docker logs --tail 100 "$container" 2>&1 | tee "$RUNNER_TEMP/sqlserver-startup.log"
+            cat "$RUNNER_TEMP/sqlserver-readiness.log" 2>/dev/null || true
+            exit 1
+          fi
           export TRIGENYS_LIVE_SQLSERVER=1
           cargo +stable test --locked -p mssql-rs --test trigenys_native live_sqlserver_exact_results -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-live.log"
           reader="Aa9!$(openssl rand -hex 18)"
@@ -174,10 +198,9 @@ jobs:
           cargo test --locked --lib connectors::sqlserver_native::tests::staged_desktop_native_catalog_and_preview -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/desktop-sqlserver-live.log"
           docker exec "$container" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "USE tempdb; CREATE TABLE dbo.trigenys_arrow_fixture(id bigint NOT NULL, amount decimal(38,4) NOT NULL, day date NOT NULL, note nvarchar(10) NULL); WITH n AS (SELECT TOP (131072) ROW_NUMBER() OVER (ORDER BY (SELECT NULL))-1 AS id FROM sys.all_objects a CROSS JOIN sys.all_objects b) INSERT INTO dbo.trigenys_arrow_fixture SELECT id, CAST('1234567890123456789012345678901234.5678' AS decimal(38,4)), CAST('1969-12-31' AS date), NULL FROM n; GRANT SELECT ON dbo.trigenys_arrow_fixture TO trigenys_reader;"
           sudo install -m 644 "$GITHUB_WORKSPACE/.upstream/mssql/ca.crt" /usr/local/share/ca-certificates/trigenys-ci-mssql.crt
+          ca_installed=1
           sudo update-ca-certificates
           cargo test --locked --lib connectors::sqlserver_arrow::tests::live_native_arrow_end_to_end -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-arrow-live.log"
-          sudo rm -f /usr/local/share/ca-certificates/trigenys-ci-mssql.crt
-          sudo update-ca-certificates
       - name: Translate synthetic query families using pinned Polyglot
         working-directory: .upstream/polyglot
         env:
@@ -228,5 +251,7 @@ jobs:
             ${{ runner.temp }}/desktop-sqlserver-Cargo.toml
             ${{ runner.temp }}/desktop-sqlserver-live.log
             ${{ runner.temp }}/sqlserver-arrow-live.log
+            ${{ runner.temp }}/sqlserver-startup.log
+            ${{ runner.temp }}/sqlserver-readiness.log
           if-no-files-found: warn
           retention-days: 7

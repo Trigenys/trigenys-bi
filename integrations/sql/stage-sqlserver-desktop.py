@@ -8,7 +8,9 @@ parser=argparse.ArgumentParser()
 parser.add_argument('--qualified-lock',type=Path,default=Path(__file__).resolve().with_name('sqlserver-qualified-Cargo.lock'))
 args=parser.parse_args()
 raw=args.qualified_lock.read_bytes()
-assert hashlib.sha256(raw).hexdigest() == 'a0752740d853ecad070a8eb2d5d849bb75d1d30edb27d610fcdbf8557277e222', 'unexpected desktop lock'
+actual=hashlib.sha256(raw).hexdigest()
+assert actual == 'a0752740d853ecad070a8eb2d5d849bb75d1d30edb27d610fcdbf8557277e222', f'unexpected desktop lock: {actual}; CRLF={raw.count(bytes([13,10]))}'
+print(f'Qualified source lock SHA256: {actual}')
 lock=raw.decode('utf-8')
 pattern=r'(\[\[package\]\]\nname = "duckdb"\n[\s\S]*?)(?=\n\[\[package\]\])'
 match=re.search(pattern,lock)
@@ -56,7 +58,8 @@ assert "mssql-rs =" not in text
 assert text.count('tempfile = "3"\n')==1
 text=text.replace('tempfile = "3"\n','')
 manifest.write_text(text.replace("[dependencies]\n",deps+'tempfile = "3"\narrow-ipc = { version = "=60.2.0", default-features = false }\n',1))
-(app/"Cargo.lock").write_text(lock)
+(app/"Cargo.lock").write_bytes(lock.encode("utf-8"))
+print(f"Candidate desktop lock SHA256: {hashlib.sha256(lock.encode('utf-8')).hexdigest()}")
 module=app/"src/connectors/mod.rs"
 assert "pub mod sqlserver_native;" not in module.read_text()
 with module.open("a") as f:f.write("\npub mod sqlserver_native;\n")
