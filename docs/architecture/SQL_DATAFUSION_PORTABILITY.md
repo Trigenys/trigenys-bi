@@ -4,3 +4,6 @@ Reuse Apache DataFusion (Apache-2.0) at immutable commit 2f8a6cf49b6690a35dff45b
 
 
 First CI: 11/42 passed. Five typed CREATE TABLE AS VALUES statements failed in DuckDB, causing dependent missing-table errors. Two scalar untyped NULL results were incorrectly empty strings. The correction handles Arrow Null explicitly and adds a regression test. The test-only adapter translates only five reviewed table names' typed CTAS into transactional CREATE + INSERT, retaining schema and data. Original result SQL and oracles are unchanged. Requalification required; no production dialect translation claim.
+
+
+Second native CI run 49546309174: 42/42 selected records, 3/3 runner tests passed. Reconciled with merged Babelfish #52; combined CI pending on exact new head.
