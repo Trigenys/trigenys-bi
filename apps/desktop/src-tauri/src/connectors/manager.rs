@@ -256,7 +256,7 @@ impl ConnectionManager {
             quote_ident(&alias),
             quote_ident(schema),
             quote_ident(table),
-            limit
+            limit.clamp(1,5000)
         );
         let conn = db
             .connection()
@@ -276,6 +276,7 @@ impl ConnectionManager {
         limit: usize,
     ) -> Result<PreviewResult, String> {
         let (_, kind) = self.get_alias(connection_id)?;
+        let limit=limit.clamp(1,5000);
         let conn = db
             .connection()
             .lock()
@@ -285,6 +286,7 @@ impl ConnectionManager {
             return execute_select_query(&conn, &cfg.build_parquet_select(Some(limit))?).map(Into::into);
         }
         let (alias, _) = self.get_alias(connection_id)?;
+        let sql=crate::engine::sql_statement::single_select(&conn,sql)?;
         let wrapped = format!("SELECT * FROM ({}) AS _vetrobi_preview LIMIT {}", sql, limit);
         with_default_catalog(&conn, &alias, |c| execute_select_query(c, &wrapped)).map(Into::into)
     }
@@ -307,7 +309,7 @@ impl ConnectionManager {
         // reconexões no "Atualizar Dados". O destino é qualificado com o
         // catálogo do app para não ser criado na fonte (que é READ_ONLY).
         let run_in_source = matches!(source, ImportSource::Sql(_)) && kind != ConnectorKind::ParquetGlob;
-        let select_sql = match (&source, kind) {
+        let mut select_sql = match (&source, kind) {
             (ImportSource::Table { schema, table }, ConnectorKind::ParquetGlob) => {
                 let _ = (schema, table);
                 return Err("Conexões Parquet não possuem tabelas; use Sql".to_string());
@@ -336,6 +338,7 @@ impl ConnectionManager {
             .connection()
             .lock()
             .map_err(|_| "Lock DuckDB corrompido".to_string())?;
+        if run_in_source { select_sql=crate::engine::sql_statement::single_select(&conn,&select_sql)?; }
         let app_catalog = current_catalog(&conn)?;
         let create_sql = format!(
             "CREATE OR REPLACE TABLE {}.main.{} AS {}",
@@ -348,13 +351,19 @@ impl ConnectionManager {
                 .map(|_| ())
                 .map_err(|e| format!("Erro ao importar dados: {}", e))
         };
-        if run_in_source {
-            with_default_catalog(&conn, &alias, run)?;
-        } else {
-            run(&conn)?;
+        conn.execute_batch("BEGIN TRANSACTION").map_err(|e|e.to_string())?;
+        let result=(||{
+            if run_in_source {with_default_catalog(&conn,&alias,run)?;} else {run(&conn)?;}
+            crate::engine::duckdb_store::build_table_payload_unversioned(&conn,&safe_name,target_table_name)
+        })();
+        match result {
+            Ok(payload)=>{
+                if let Err(e)=conn.execute_batch("COMMIT"){let _=conn.execute_batch("ROLLBACK");return Err(e.to_string());}
+                crate::engine::duckdb_store::bump_table_version(&safe_name);
+                Ok(payload)
+            },
+            Err(e)=>{let _=conn.execute_batch("ROLLBACK");Err(e)}
         }
-
-        crate::engine::duckdb_store::build_table_payload_pub(&conn, &safe_name, target_table_name)
     }
 
     pub fn disconnect(&self, db: &DuckDbStore, connection_id: &str) -> Result<(), String> {
