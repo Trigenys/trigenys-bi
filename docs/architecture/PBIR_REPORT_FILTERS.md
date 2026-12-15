@@ -1,3 +1,5 @@
 # PBIR report categorical filters
 
 Fix report-scope categorical IN / NOT IN (text, one column, one clause) and warn for unsupported report predicates. Map imported page and visual filter ownership; intersect native input predicates. Native DAX excludes values using model domain including an orphan blank member; SQL pushdown refuses exclusion and uses existing fallback. PBIP export preserves report text predicate and refuses unsupported report export. Tests for roundtrip and exclusion/intersection. Scope: no arbitrary Boolean logic or numeric/date report predicates, no complete slicer/bookmark import, no validation of all other visual query surfaces. Browser fallback / exact Power BI roundtrip and actual Acme parity still pending. Prepared against #37 consolidated revision; do not merge until exact-head qualification.
+
+Exact real-fixture oracle: Overview exclusion, Stores inclusion and Online's two predicates. Frontend regression checks report filter plus owner page/visual predicates and excludes foreign scopes. Both still require CI. No claim that saved slicer/interaction semantics or all query surfaces are qualified.

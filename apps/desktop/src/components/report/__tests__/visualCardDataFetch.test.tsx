@@ -225,3 +225,30 @@ describe('imported background rectangle', () => {
     expect(queryScatterNative).not.toHaveBeenCalled();
   });
 });
+
+
+describe('PBIR imported filter scopes', () => {
+  it('passes report exclusion and only the owning page/visual predicates to native engine', async () => {
+    const target=barVisual();
+    const other={...target,id:'vOther'};
+    useBiStore.setState({
+      pages:[{id:'p1',name:'Page 1',visuals:[target]},{id:'p2',name:'Page 2',visuals:[other]}] as any,
+      filters:[
+        {id:'pbi_report_flt_0',level:'report',tableId:'fVendas',column:'Regiao',operator:'notIn',value:['West']},
+        {id:'pbi_flt_0_0',level:'page',visualId:'p1',tableId:'fVendas',column:'Categoria',operator:'in',value:['A']},
+        {id:'pbi_flt_1_0',level:'page',visualId:'p2',tableId:'fVendas',column:'Categoria',operator:'in',value:['B']},
+        {id:'pbi_visual_flt_0_0_0',level:'visual',visualId:'v1',tableId:'fVendas',column:'Regiao',operator:'in',value:['East']},
+        {id:'pbi_visual_flt_1_0_0',level:'visual',visualId:'vOther',tableId:'fVendas',column:'Regiao',operator:'in',value:['South']},
+      ],
+    });
+    vi.mocked(queryVisualNative).mockResolvedValue(nativeVisualResult() as any);
+    render(<VisualCard visual={target} isSelected={false} onSelect={()=>{}} />);
+    await waitFor(()=>expect(queryVisualNative).toHaveBeenCalled());
+    const req=vi.mocked(queryVisualNative).mock.calls.at(-1)![0];
+    expect(req.filters).toEqual([
+      {tableId:'fVendas',column:'Regiao',operator:'notIn',values:['West']},
+      {tableId:'fVendas',column:'Categoria',operator:'in',values:['A']},
+      {tableId:'fVendas',column:'Regiao',operator:'in',values:['East']},
+    ]);
+  });
+});
