@@ -165,7 +165,8 @@ export type VisualType =
   | 'slicer'
   | 'action-button'
   | 'textbox'
-  | 'rectangle';
+  | 'rectangle'
+  | 'arrow';
 
 export interface ConditionalFormatRule {
   operator: '>' | '<' | '>=' | '<=' | '==' | 'between';

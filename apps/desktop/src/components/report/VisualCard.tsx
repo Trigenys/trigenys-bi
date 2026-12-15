@@ -1115,13 +1115,16 @@ const DataVisualCard: React.FC<VisualCardProps> = React.memo(({ visual, isSelect
 /** Dedicated background decoration path: never initializes data/chart hooks. */
 export const VisualCard: React.FC<VisualCardProps> = React.memo((props) => {
   const { visual, isSelected, isMobile, isTooltipPreview, onSelect } = props;
-  if (visual.type !== 'rectangle') return <DataVisualCard {...props} />;
+  const arrow = visual.type === 'arrow';
+  if (visual.type !== 'rectangle' && !arrow) return <DataVisualCard {...props} />;
   if (visual.formatConfig.hidden) return null;
   const color = visual.formatConfig.backgroundColor || '';
   if (!/^#[0-9a-f]{6}$/i.test(color)) return null;
+  const stroke = visual.formatConfig.borderColor || '';
+  if (arrow && !/^#[0-9a-f]{6}$/i.test(stroke)) return null;
   return <div
     data-visual-id={visual.id}
-    data-testid="background-rectangle"
+    data-testid={arrow ? 'decorative-arrow' : 'background-rectangle'}
     aria-hidden={isTooltipPreview || undefined}
     onClick={isTooltipPreview ? undefined : (event) => {
       event.stopPropagation();
@@ -1134,9 +1137,11 @@ export const VisualCard: React.FC<VisualCardProps> = React.memo((props) => {
       width: isMobile ? '100%' : visual.w,
       height: isMobile ? 'auto' : visual.h,
       aspectRatio: isMobile ? `${visual.w}/${visual.h}` : undefined,
-      zIndex: 0,
-      backgroundColor: color,
+      zIndex: arrow ? 12 : 0,
+      backgroundColor: arrow ? undefined : color,
       outline: isSelected ? '2px solid #eab308' : undefined,
     }}
-  />;
+  >{arrow && <svg viewBox="0 0 200 24" preserveAspectRatio="none" width="100%" height="100%" aria-hidden="true">
+    <path d="M1 7 H185 V1 L199 12 L185 23 V17 H1 Z" fill={color} stroke={stroke} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+  </svg>}</div>;
 });
