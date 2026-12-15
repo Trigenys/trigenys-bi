@@ -5,6 +5,7 @@
 
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { normalizeWorkspaceMode, type WorkspaceMode } from '../lib/workspaceMode';
 
 /**
  * Visibility of a side pane, Power BI Desktop style:
@@ -37,6 +38,8 @@ const DEFAULT_PANES: PanesState = {
 };
 
 interface UiPrefsState {
+  workspaceMode: WorkspaceMode;
+  setWorkspaceMode: (mode: WorkspaceMode) => void;
   panes: PanesState;
   /** Sets the exact visibility of one pane. */
   setPaneState: (pane: PaneKey, state: PaneVisibility) => void;
@@ -58,6 +61,8 @@ export const useUiPrefs = create<UiPrefsState>()(
   persist(
     (set, get) => ({
       panes: { ...DEFAULT_PANES },
+      workspaceMode: 'essential',
+      setWorkspaceMode: mode => set({ workspaceMode: normalizeWorkspaceMode(mode) }),
 
       setPaneState: (pane, state) =>
         set(s => ({ panes: { ...s.panes, [pane]: state } })),
@@ -89,23 +94,23 @@ export const useUiPrefs = create<UiPrefsState>()(
       },
     }),
     {
-      name: 'vetrobi.ui',
+      name: 'trigenys.bi.ui',
       storage: createJSONStorage(() => ({
         getItem: (key: string) =>
           typeof localStorage === 'undefined'
             ? null
-            : localStorage.getItem(key) ?? localStorage.getItem('prismbi.ui'),
+            : localStorage.getItem(key),
         setItem: (key: string, value: string) => {
           if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
         },
         removeItem: (key: string) => {
           if (typeof localStorage !== 'undefined') {
             localStorage.removeItem(key);
-            localStorage.removeItem('prismbi.ui');
           }
         },
       })),
-      version: 2,
+      version: 3,
+      partialize: state => ({ panes: state.panes, workspaceMode: state.workspaceMode }),
       // v0.10: panes persisted before "bookmarks"/"selection" existed won't
       // have those keys; backfill them (hidden by default) instead of
       // leaving `panes.bookmarks`/`panes.selection` undefined after rehydrate.
@@ -115,7 +120,7 @@ export const useUiPrefs = create<UiPrefsState>()(
       }),
       merge: (persistedState: any, currentState) => ({
         ...currentState,
-        ...persistedState,
+        workspaceMode: normalizeWorkspaceMode(persistedState?.workspaceMode),
         panes: { ...DEFAULT_PANES, ...currentState.panes, ...(persistedState?.panes ?? {}) },
       }),
     }

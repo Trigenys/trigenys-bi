@@ -17,7 +17,7 @@ const DEFAULT_PANES = {
 
 function resetStore() {
   localStorage.clear();
-  useUiPrefs.setState({ panes: { ...DEFAULT_PANES } });
+  useUiPrefs.setState({ panes: { ...DEFAULT_PANES }, workspaceMode: 'essential' });
 }
 
 describe('useUiPrefs', () => {
@@ -89,9 +89,9 @@ describe('useUiPrefs', () => {
     });
   });
 
-  it('persists to localStorage under the "vetrobi.ui" key', () => {
+  it('persists to localStorage under the "trigenys.bi.ui" key', () => {
     useUiPrefs.getState().setPaneState('filters', 'collapsed');
-    const raw = localStorage.getItem('vetrobi.ui');
+    const raw = localStorage.getItem('trigenys.bi.ui');
     expect(raw).toBeTruthy();
     const parsed = JSON.parse(raw!);
     expect(parsed.state.panes.filters).toBe('collapsed');
@@ -99,7 +99,7 @@ describe('useUiPrefs', () => {
 
   it('rehydrates a previously persisted state on a fresh store creation', async () => {
     localStorage.setItem(
-      'vetrobi.ui',
+      'trigenys.bi.ui',
       JSON.stringify({ state: { panes: { filters: 'collapsed', visualizations: 'hidden', fields: 'open' } }, version: 1 })
     );
     // Zustand persist rehydrates asynchronously; re-trigger it explicitly for a deterministic test.
@@ -109,16 +109,33 @@ describe('useUiPrefs', () => {
     expect(useUiPrefs.getState().panes.fields).toBe('open');
   });
 
-  it('rehydrates legacy "prismbi.ui" preferences when "vetrobi.ui" is absent', async () => {
-    localStorage.removeItem('vetrobi.ui');
-    localStorage.setItem(
-      'prismbi.ui',
-      JSON.stringify({ state: { panes: { filters: 'hidden', visualizations: 'collapsed', fields: 'open' } }, version: 1 })
-    );
+  it('does not read or delete upstream app preferences', async () => {
+    const upstream = JSON.stringify({ state: { panes: { filters: 'hidden' }, workspaceMode: 'expert' }, version: 2 });
+    localStorage.setItem('vetrobi.ui', upstream);
+    localStorage.setItem('prismbi.ui', upstream);
     await useUiPrefs.persist.rehydrate();
-    expect(useUiPrefs.getState().panes.filters).toBe('hidden');
-    expect(useUiPrefs.getState().panes.visualizations).toBe('collapsed');
-    expect(useUiPrefs.getState().panes.fields).toBe('open');
+    expect(useUiPrefs.getState().panes.filters).toBe('open');
+    expect(useUiPrefs.getState().workspaceMode).toBe('essential');
+    await useUiPrefs.persist.clearStorage();
+    expect(localStorage.getItem('vetrobi.ui')).toBe(upstream);
+    expect(localStorage.getItem('prismbi.ui')).toBe(upstream);
+  });
+
+  it('persists workspace mode independently of pane preferences', async () => {
+    useUiPrefs.getState().setPaneState('filters', 'collapsed');
+    useUiPrefs.getState().setWorkspaceMode('expert');
+    expect(useUiPrefs.getState().panes.filters).toBe('collapsed');
+    const raw = localStorage.getItem('trigenys.bi.ui');
+    expect(JSON.parse(raw!).state.workspaceMode).toBe('expert');
+    await useUiPrefs.persist.rehydrate();
+    expect(useUiPrefs.getState().workspaceMode).toBe('expert');
+  });
+
+  it('normalizes invalid persisted mode and does not overwrite actions', async () => {
+    localStorage.setItem('trigenys.bi.ui', JSON.stringify({ state: { workspaceMode: 'unknown', setWorkspaceMode: null }, version: 3 }));
+    await useUiPrefs.persist.rehydrate();
+    expect(useUiPrefs.getState().workspaceMode).toBe('essential');
+    expect(typeof useUiPrefs.getState().setWorkspaceMode).toBe('function');
   });
 
   it('exposes the collapsed strip width used by the pane shell', () => {
