@@ -218,10 +218,25 @@ fn live_server_roundtrip(
     else {
         panic!("defina {}_HOST/_PORT/_USER/_PASSWORD/_DB para rodar este teste", prefix);
     };
+    let oracle = |sql: &str| -> Vec<Vec<String>> {
+        use std::process::Command;
+        let mut cmd=if prefix=="VETROBI_TEST_PG" {
+            let mut c=Command::new("psql");
+            c.env("PGPASSWORD",&password).args(["-X","-A","-t","-F","\t","-v","ON_ERROR_STOP=1","-h",&host,"-p",&port,"-U",&user,"-d",&db,"-c",sql]);
+            c
+        }else{
+            let mut c=Command::new("mariadb");
+            c.env("MYSQL_PWD",&password).args(["--batch","--raw","--skip-column-names","-h",&host,"-P",&port,"-u",&user,&db,"-e",sql]);
+            c
+        };
+        let output=cmd.output().expect("native SQL client installed in existing CI");
+        assert!(output.status.success(),"native SQL oracle failed: {}",String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap().lines().map(|line|line.split('\t').map(str::to_owned).collect()).collect()
+    };
     let store = DuckDbStore::new_in_memory().expect("duckdb");
     let manager = ConnectionManager::new();
     let info = manager
-        .connect(&store, make(host, port.parse().unwrap(), user, password, db))
+        .connect(&store, make(host.clone(), port.parse().unwrap(), user.clone(), password.clone(), db.clone()))
         .expect("connect");
 
     let tables = manager.list_tables(&store, &info.connection_id, Some(schema)).expect("list_tables");
@@ -236,6 +251,31 @@ fn live_server_roundtrip(
     let sql = format!("SELECT cliente, SUM(valor) AS total FROM {}.pedidos GROUP BY cliente ORDER BY cliente", schema);
     let q = manager.query_preview(&store, &info.connection_id, &sql, 10).expect("query_preview");
     assert_eq!(q.row_count, 2);
+
+    // Independent source-native clients execute the same portable statements
+    // as our DuckDB connector. Compare positional results, not just row counts.
+    let table=format!("{schema}.pedidos");
+    let int=if prefix=="VETROBI_TEST_PG"{"BIGINT"}else{"SIGNED"};
+    let cases=[
+        format!("SELECT id,cliente,CAST(valor*100 AS {int}) AS cents FROM {table} ORDER BY id"),
+        format!("SELECT cliente,CAST(SUM(valor)*100 AS {int}) AS cents FROM {table} GROUP BY cliente ORDER BY cliente"),
+        format!("SELECT id,ROW_NUMBER() OVER (ORDER BY valor DESC,id) AS rn FROM {table} ORDER BY id"),
+        format!("SELECT id FROM {table} WHERE valor>(SELECT AVG(valor) FROM {table}) ORDER BY id"),
+        format!("SELECT a.id,b.id AS other_id FROM {table} a JOIN {table} b ON a.cliente=b.cliente AND a.id<b.id ORDER BY a.id,b.id"),
+        format!("SELECT id,CASE WHEN valor>=10 THEN 'high' ELSE 'low' END AS band FROM {table} ORDER BY id"),
+    ];
+    for (i,native_sql) in cases.iter().enumerate(){
+        let expected=oracle(native_sql);
+        // MySQL SIGNED is native syntax; app's explicit DuckDB dialect uses BIGINT.
+        let local_sql=if prefix=="VETROBI_TEST_MYSQL"{native_sql.replace(" AS SIGNED)"," AS BIGINT)")}else{native_sql.clone()};
+        let result=manager.query_preview(&store,&info.connection_id,&local_sql,100).expect("application connector query");
+        let actual:Vec<Vec<String>>=result.rows.iter().map(|row|result.columns.iter().map(|col|{
+            let v=&row[col];
+            if let Some(s)=v.as_str(){s.to_owned()}else if let Some(n)=v.as_i64(){n.to_string()}else if let Some(n)=v.as_f64(){format!("{n}")}else{v.to_string()}
+        }).collect()).collect();
+        assert_eq!(actual,expected,"native differential {prefix} case {i}");
+    }
+    println!("NATIVE DIFFERENTIAL {prefix}: {}/{} cases",cases.len(),cases.len());
 
     let imported = manager
         .import_table(&store, &info.connection_id, ImportSource::Sql(sql), "f_TotalCliente")
