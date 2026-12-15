@@ -48,6 +48,8 @@ jobs:
         with:
           python-version: "3.12"
       - name: Stage executable and upstream license notices
+        env:
+          PYTHONUTF8: '1'
         shell: pwsh
         run: python integrations/dashcraft/package-windows.py .upstream/dashcraft "$env:RUNNER_TEMP/dashcraft-candidate"
       - uses: actions/setup-node@v4
