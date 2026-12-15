@@ -3,9 +3,19 @@ import { Database, Search, Download, Filter, Hash, Type, Calendar, ArrowUpDown, 
 import { useBiStore } from '../../store/useBiStore';
 import { computeColumnProfiles } from '../../lib/etl/columnProfile';
 import { formatCurrency } from '../../lib/formatter';
+import { getTypedTablePreview, isTauriRuntime } from '../../bridge/tauriBridge';
+import { NativeTypedTablePreview } from './TypedSqlPreview';
 
 export const DataView: React.FC = () => {
+  const activeRole = useBiStore(s => s.activeRole);
+  // The legacy cached rows are raw data as well. Never show them in role view.
+  if (activeRole !== null) return <div role="status" className="p-6 text-sm text-slate-600 dark:text-slate-300">A visão de dados brutos não está disponível ao visualizar como papel. Use os relatórios.</div>;
+  return <DataViewContent />;
+};
+
+const DataViewContent: React.FC = () => {
   const { tables } = useBiStore();
+  const dataVersion = useBiStore(s => s.dataVersion);
   const [activeTableId, setActiveTableId] = useState<string>(tables[0]?.id || 'f_Vendas');
   const [searchTerm, setSearchTerm] = useState('');
   const [pageIndex, setPageIndex] = useState(0);
@@ -25,22 +35,24 @@ export const DataView: React.FC = () => {
 
   const currentTable = tables.find(t => t.id === activeTableId) || tables[0];
 
+  const nativeTable = isTauriRuntime() ? currentTable?.duckdbTable : undefined;
+
   // Column Profiling Statistics
   const columnProfiles = useMemo(() => {
-    if (!currentTable) return [];
+    if (!currentTable || nativeTable) return [];
     return computeColumnProfiles(currentTable);
-  }, [currentTable]);
+  }, [currentTable, nativeTable]);
 
   // Filtered rows by search term
   const filteredRows = useMemo(() => {
-    if (!currentTable) return [];
+    if (!currentTable || nativeTable) return [];
     if (!searchTerm.trim()) return currentTable.rows;
 
     const term = searchTerm.toLowerCase();
     return currentTable.rows.filter(r =>
       Object.values(r).some(val => String(val ?? '').toLowerCase().includes(term))
     );
-  }, [currentTable, searchTerm]);
+  }, [currentTable, searchTerm, nativeTable]);
 
   const totalPages = Math.ceil(filteredRows.length / pageSize);
   const displayedRows = filteredRows.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize);
@@ -101,7 +113,15 @@ export const DataView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Table Content */}
+      {/* Exact native previews are intentionally independent of legacy JS row maps. */}
+      {nativeTable ? (
+        <NativeTypedTablePreview
+          key={JSON.stringify([currentTable?.id, nativeTable, dataVersion])}
+          tableName={nativeTable}
+          totalRows={currentTable?.totalRows}
+          load={getTypedTablePreview}
+        />
+      ) : (
       <div className="flex-1 flex flex-col h-full overflow-hidden">
         {/* Top Control Bar: Search & Export */}
         <div className="p-2.5 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
@@ -231,6 +251,7 @@ export const DataView: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 };
