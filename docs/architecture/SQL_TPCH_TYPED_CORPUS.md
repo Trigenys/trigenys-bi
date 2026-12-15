@@ -23,3 +23,6 @@ Root cause of prior job-less workflow failures reproduced locally with PyYAML: `
 
 
 Run 49555774658 reached fixture installation, but the package index did not offer duckdb==2.0.1. Pin available stable Python wheel 1.5.6 solely for generating synthetic fixture databases; report both Python and native runtime versions. Query execution remains in the actual desktop adapter, against the unchanged source-pinned upstream SQL and expected answers. This is intentionally a cross-version fixture qualification, not an assertion of generator parity. The gate must still pass all comparisons; no oracle or tolerance changes. Main synchronized with #55.
+
+
+Run 49556935934 failed before TPC execution at PostgreSQL oracle initialization: pg_isready on the Unix socket returned ready during temporary init server shutdown. Require actual successful SELECT 1 over localhost TCP before querying the unchanged oracle; container still has no published port. Preserve previously validated gates. Reconciled #57; TPC evidence still pending.
