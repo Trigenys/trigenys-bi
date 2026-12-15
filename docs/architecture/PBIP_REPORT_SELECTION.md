@@ -1,0 +1,5 @@
+# PBIP report selection (issue #30)
+
+Reuse the existing PBIP parser, Tauri IPC and Power BI import modal. Discover explicitly declared report artifacts and sibling reports bound to the same canonical local model (standard PBIP may list only the primary report). Refuse ambiguous multiple models and path traversal in artifact roots; explicit selected report is matched against discovered keys, not treated as an arbitrary path. Multi-report projects require a choice before preview or import. One report per import, with its original page IDs; no silently discarded pages in the selected report. Existing single-report and PBIX routes retain their semantics. Unit tests cover three same-model reports, an unrelated sibling, and traversal.
+
+This is not a full filesystem sandbox: nested report/table files and M sources retain existing reader behavior. Legacy direct/CLI open and refresh without selection now reject ambiguous multi-report projects; selected report persistence across recent/refresh and full multi-report project mapping are follow-up gates. No customer data or sidecar execution. Existing semantic/data fidelity limitations remain. CI pending.

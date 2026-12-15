@@ -621,12 +621,16 @@ export async function parseDashcraftInspection(raw: string): Promise<DashcraftIn
   return invoke<DashcraftInspection>('parse_dashcraft_inspection', { raw });
 }
 
-export async function inspectPowerBiProject(path: string): Promise<PbiProjectSummary> {
-  return await invoke<PbiProjectSummary>('inspect_power_bi_project', { path });
+export async function listPbipReports(path: string): Promise<string[]> {
+  return invoke<string[]>('list_pbip_reports', { path });
 }
 
-export async function openPbipProject(path: string): Promise<PbiProjectSummary> {
-  return await invoke<PbiProjectSummary>('open_pbip_project', { path });
+export async function inspectPowerBiProject(path: string, selectedReport?: string): Promise<PbiProjectSummary> {
+  return await invoke<PbiProjectSummary>('inspect_power_bi_project', { path, selectedReport: selectedReport ?? null });
+}
+
+export async function openPbipProject(path: string, selectedReport?: string): Promise<PbiProjectSummary> {
+  return await invoke<PbiProjectSummary>('open_pbip_project', { path, selectedReport: selectedReport ?? null });
 }
 
 export async function openPbixFile(path: string): Promise<PbiProjectSummary> {
