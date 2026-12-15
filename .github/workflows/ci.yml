@@ -165,6 +165,28 @@ jobs:
         run: cargo test --locked --lib --test dax_corpus
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
+      - name: Inventory Windows dependencies and declared licenses
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'bi-dependency-review'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          pnpm licenses list --prod --json | Set-Content -LiteralPath (Join-Path $dir 'pnpm-raw.json') -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw "pnpm license inventory failed" }
+          cargo metadata --locked --format-version 1 --manifest-path src-tauri/Cargo.toml --filter-platform x86_64-pc-windows-msvc | Set-Content -LiteralPath (Join-Path $dir 'cargo-raw.json') -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed" }
+          node scripts/dependency-inventory.mjs "$dir"
+          if ($LASTEXITCODE -ne 0) { throw "Dependency inventory failed" }
+          Get-Content (Join-Path $dir 'summary.json') | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+      - name: Upload dependency review evidence (no binaries or raw reports)
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dependency-review-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/bi-dependency-review/inventory.json
+            ${{ runner.temp }}/bi-dependency-review/summary.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Generate and verify native Trigenys icons
         shell: pwsh
         run: |

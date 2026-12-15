@@ -1,0 +1,29 @@
+name: AppFactory security source review
+on:
+  workflow_dispatch:
+    inputs:
+      confirmed:
+        description: Approve isolated default-branch source scan
+        required: true
+        default: false
+        type: boolean
+      allow_online_sca:
+        description: Approve external OSV queries of dependency names and versions
+        required: true
+        default: false
+        type: boolean
+      extended:
+        description: Enable scoped local SAST and npm SBOM
+        required: false
+        default: false
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  source:
+    uses: Trigenys/appfactory/.github/workflows/reusable-security-source.yml@1b889aa44dbaf8502c25722d509b6d368b761aec
+    with:
+      engine_revision: 1b889aa44dbaf8502c25722d509b6d368b761aec
+      confirmed: ${{ inputs.confirmed }}
+      allow_online_sca: ${{ inputs.allow_online_sca }}
+      extended: ${{ inputs.extended }}
