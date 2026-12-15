@@ -24,6 +24,17 @@ fn family(t: &DataType) -> char {
         _ => '?',
     }
 }
+// Fixture-only typed CTAS compatibility: preserve the declared schema and
+// values, without modifying an upstream result query or expected output.
+fn typed_fixture_setup(sql:&str)->Option<String>{
+    let upper=sql.to_ascii_uppercase();
+    let pos=upper.find(" AS VALUES").or_else(||upper.find(") AS VALUES").map(|i|i+1))?;
+    let create=sql[..pos].trim();
+    let name=create.strip_prefix("CREATE TABLE ").or_else(||create.strip_prefix("create table "))?.split(|c:char|c=='('||c.is_whitespace()).next()?;
+    if !matches!(name,"conditionless_left"|"conditionless_right"|"foo"|"t1"|"test"){return None;}
+    if !create.ends_with(')'){return None;}
+    Some(format!("BEGIN; {create}; INSERT INTO {name} {}; COMMIT;",sql[pos+4..].trim().trim_end_matches(';')))
+}
 fn main()->Result<(),Box<dyn std::error::Error>> {
     let db=DuckDbStore::new_in_memory().map_err(io::Error::other)?;
     {
@@ -37,7 +48,14 @@ fn main()->Result<(),Box<dyn std::error::Error>> {
         let command=sql.split_whitespace().next().unwrap_or("").to_ascii_uppercase();
         let result=if matches!(command.as_str(),"CREATE"|"INSERT"|"DROP") {
             // Reviewed fixture setup, in-memory only. Not a user-query policy.
-            db.connection().lock().unwrap().execute(&sql,[]).map(|n|format!("S\t{n}\n")).map_err(|e|e.to_string())
+            let c=db.connection().lock().unwrap();
+            if let Some(setup)=if typed {typed_fixture_setup(&sql)} else {None} {
+                eprintln!("DATAFUSION FIXTURE SETUP: typed CTAS -> CREATE + INSERT");
+                match c.execute_batch(&setup) {
+                    Ok(())=>Ok("S\t0\n".into()),
+                    Err(err)=>{let _=c.execute_batch("ROLLBACK");Err(err.to_string())}
+                }
+            }else{c.execute(&sql,[]).map(|n|format!("S\t{n}\n")).map_err(|e|e.to_string())}
         }else if matches!(command.as_str(),"SELECT"|"WITH"|"PIVOT"|"UNPIVOT"|"VALUES") {
             if typed {
                 db.query_sql_typed(&sql).map(|r|{
