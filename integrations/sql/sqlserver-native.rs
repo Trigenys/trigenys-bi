@@ -84,6 +84,27 @@ mod tests{
     }
 
     #[tokio::test]
+    #[ignore="requires explicit isolated SQL Server container"]
+    async fn live_sqlserver_exact_results(){
+        assert_eq!(std::env::var("TRIGENYS_LIVE_SQLSERVER").as_deref(),Ok("1"));
+        let password=std::env::var("SQL_PASSWORD").expect("ephemeral SQL Server password");
+        let mut config=Config::new();
+        // Self-signed server certificate permitted ONLY in isolated CI.
+        // Never reuse this configuration for a user connection.
+        config.host("127.0.0.1").port(1433).database("master")
+            .authentication(AuthMethod::sql_server("sa",password)).trust_cert()
+            .connect_retry_count(0);
+        let r=read(&config,"SELECT CAST(9007199254740993 AS bigint) AS id, CAST(NULL AS bigint) AS id, CAST('1234567890123456789012345678901234.5678' AS decimal(38,4)) AS amount, CAST(N'' AS nvarchar(10)) AS empty_text",10,4096).await.unwrap();
+        assert_eq!(r.columns,vec!["id","id","amount","empty_text"]);
+        assert_eq!(r.rows,vec![vec![Some("9007199254740993".into()),None,Some("1234567890123456789012345678901234.5678".into()),Some(String::new())]]);
+        let empty=read(&config,"SELECT CAST(1 AS int) AS n WHERE 1=0",10,4096).await.unwrap();
+        assert_eq!(empty.columns,vec!["n"]);assert!(empty.rows.is_empty());
+        assert!(read(&config,"SELECT 1 AS n UNION ALL SELECT 2",1,4096).await.is_err());
+        let ver=read(&config,"SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(64)) AS version",1,1024).await.unwrap();
+        println!("SQLSERVER LIVE: version={:?}; exact decimal, bigint, NULL, duplicate labels, empty metadata, cap PASS",ver.rows);
+    }
+
+    #[tokio::test]
     async fn positional_results_over_real_mock_tds_wire(){
         let server=MockTdsServer::new("127.0.0.1:0").await.unwrap();
         let addr=server.local_addr();
