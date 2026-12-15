@@ -6,6 +6,8 @@ on:
       - integrations/sql/sqllogictest-bridge.rs
       - integrations/sql/sqlserver-desktop.rs
       - integrations/sql/stage-sqlserver-desktop.py
+      - integrations/sql/sqlserver-arrow.rs
+      - integrations/sql/sqlserver-qualified-Cargo.lock
       - integrations/sql/corpus.json
       - integrations/sql/polyglot-qualification.rs
       - apps/desktop/src-tauri/tests/sql_compatibility.rs
@@ -17,7 +19,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: sql-native-upstream-${{ github.ref }}
   cancel-in-progress: true
@@ -129,16 +130,10 @@ jobs:
           cp Cargo.lock "$RUNNER_TEMP/sqlserver-Cargo.lock"
           sha256sum Cargo.lock
           cargo +stable test --locked -p mssql-rs --test trigenys_native -- --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-native.log"
-      - uses: actions/download-artifact@v4
-        with:
-          name: sql-native-upstream-evidence
-          run-id: 49555576990
-          github-token: ${{ github.token }}
-          path: .qualified-sqlserver
       - name: Resolve staged desktop SQL Server dependency lock
         run: |
           set -eo pipefail
-          python3 integrations/sql/stage-sqlserver-desktop.py --qualified-lock .qualified-sqlserver/desktop-sqlserver-Cargo.lock
+          python3 integrations/sql/stage-sqlserver-desktop.py
           cd apps/desktop/src-tauri
           cargo check --locked --lib
           cp Cargo.lock "$RUNNER_TEMP/desktop-sqlserver-Cargo.lock"

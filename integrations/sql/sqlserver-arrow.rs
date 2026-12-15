@@ -2,7 +2,8 @@
 //! then reuse the existing atomic DuckDB Arrow appender. No network under DB lock.
 use super::{sqlserver_native::{config,ident,tables},sqlserver_profile::PreparedSqlServer};
 use crate::engine::{DuckDbStore,TypedImportReceipt,arrow_import::ArrowImportBudget};
-use duckdb::arrow::{array::*,datatypes::{DataType,Field,Schema,SchemaRef},record_batch::RecordBatch,ipc::{writer::FileWriter,reader::FileReader}};
+use duckdb::arrow::{array::*,datatypes::{DataType,Field,Schema,SchemaRef},record_batch::RecordBatch};
+use arrow_ipc::{writer::FileWriter,reader::FileReader};
 use mssql_rs::{BatchItem,Client,Column,ColumnType,Config,ExecuteOptions};
 use mssql_tds::datatypes::column_values::ColumnValues;
 use std::{fs::File,io::{Seek,SeekFrom},sync::Arc,time::Duration};

@@ -7,7 +7,6 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: bi-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -246,18 +245,12 @@ jobs:
           }
           if ($exe -and (Test-Path -LiteralPath $exe[0])) { throw "Binary remained after uninstall" }
           Write-Host "MSI install, CLI version and uninstall PASS; signature status recorded, not approved."
-      - uses: actions/download-artifact@v4
-        with:
-          name: sql-native-upstream-evidence
-          run-id: 49555576990
-          github-token: ${{ github.token }}
-          path: .qualified-sqlserver
       - name: Qualify staged SQL Server and Arrow on Windows using the same locked graph
         working-directory: ${{ github.workspace }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          python integrations/sql/stage-sqlserver-desktop.py --qualified-lock .qualified-sqlserver/desktop-sqlserver-Cargo.lock
+          python integrations/sql/stage-sqlserver-desktop.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Set-Location apps/desktop/src-tauri
           cargo check --locked --lib
