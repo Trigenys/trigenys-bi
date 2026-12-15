@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - integrations/dashcraft/package-windows.py
+      - integrations/dashcraft/qualify-windows-isolation.py
+      - integrations/dashcraft/isolation-probe.rs
       - integrations/dashcraft/inspect.mjs
       - integrations/dashcraft/smoke.mjs
       - .github/workflows/dashcraft-windows.yml
@@ -70,6 +72,28 @@ jobs:
           $manifest = Get-Content "$env:RUNNER_TEMP/dashcraft-candidate/evidence/manifest.json" -Raw | ConvertFrom-Json
           if (($manifest.files | Where-Object path -eq 'dashcraft.exe').sha256 -ne $hash) { throw 'Staged binary hash mismatch' }
           Write-Host "Windows DashCraft synthetic inspection PASS; SHA256=$hash"
+      - uses: actions/checkout@v4
+        with:
+          repository: TarunKurella/sandboxrs-windows
+          ref: 81e14e5567fab1b88236e0b89c6741e8aa5f8f58
+          path: .upstream/sandboxrs
+          persist-credentials: false
+      - name: Build pinned sandbox candidate (not a product dependency)
+        working-directory: .upstream/sandboxrs
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne '81e14e5567fab1b88236e0b89c6741e8aa5f8f58') { throw 'Unexpected sandbox revision' }
+          rustup run 1.99.1 cargo generate-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup run 1.99.1 cargo build --locked --release --bin sandboxrs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Qualify candidate isolation with synthetic positive and negative controls
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python integrations/dashcraft/qualify-windows-isolation.py .upstream/sandboxrs "$env:RUNNER_TEMP/dashcraft-candidate" .upstream/dashcraft/reference/examples/acme-outfitters
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload qualification evidence only (no executable)
         uses: actions/upload-artifact@v4
         with:
