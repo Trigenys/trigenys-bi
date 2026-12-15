@@ -34,6 +34,29 @@ pub struct TypedSqlResult {
     pub row_count: usize,
 }
 
+/// Versioned IPC parameter shape: numbers cross JSON as strings, never f64.
+#[derive(Debug,Clone,Deserialize)]
+#[serde(tag="kind",content="value",rename_all="snake_case",deny_unknown_fields)]
+pub(crate) enum PreviewParameter{Null,Text(String),Integer(String),Boolean(bool)}
+
+pub(crate) fn bind_preview_parameters(params:&[PreviewParameter])->Result<Vec<duckdb::types::Value>,String>{
+    use duckdb::types::Value;
+    if params.len()>256{return Err("SQL parameter count exceeded".into());}
+    let mut bytes=0usize;
+    params.iter().map(|p|{
+        Ok(match p{
+            PreviewParameter::Null=>Value::Null,
+            PreviewParameter::Boolean(v)=>Value::Boolean(*v),
+            PreviewParameter::Integer(s)=>Value::BigInt(s.parse::<i64>().map_err(|_|"Invalid signed 64-bit SQL parameter")?),
+            PreviewParameter::Text(s)=>{
+                bytes=bytes.checked_add(s.len()).ok_or("SQL parameter size overflow")?;
+                if bytes>1024*1024{return Err("SQL parameter byte budget exceeded".into());}
+                Value::Text(s.clone())
+            }
+        })
+    }).collect()
+}
+
 fn unit_name(unit: &TimeUnit) -> &'static str {
     match unit {
         TimeUnit::Second => "seconds",

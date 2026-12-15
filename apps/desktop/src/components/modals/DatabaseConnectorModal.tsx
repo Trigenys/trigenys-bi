@@ -9,6 +9,7 @@ import {
   dbListTables,
   dbPreviewTable,
   dbQueryPreviewTyped,
+  SqlPreviewParameter,
   TypedSqlResult,
   DbConnectionInfo,
   DbPreviewResult,
@@ -52,6 +53,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
   const [typedPreview,setTypedPreview]=useState<TypedSqlResult|null>(null);
   const [mode, setMode] = useState<'browse' | 'sql'>('browse');
   const [sql, setSql] = useState('SELECT * FROM ');
+  const [params,setParams]=useState<SqlPreviewParameter[]>([]);
   const [targetTableName, setTargetTableName] = useState('');
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
       }
     }
     setConnection(null);
+    setParams([]);
     setSchemas([]);
     setSelectedSchema(undefined);
     setTables([]);
@@ -139,7 +142,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
     setConnectError(null);
     try {
       setPreview(null); setTypedPreview(null);
-      const result = await dbQueryPreviewTyped(connection.connectionId, sql, 100);
+      const result = await dbQueryPreviewTyped(connection.connectionId, sql, 100, params);
       setTypedPreview(result);
     } catch (err: any) {
       setConnectError(err?.message || String(err));
@@ -150,6 +153,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
 
   const handleLoad = async () => {
     if (!connection) return;
+    if(mode==='sql'&&params.length){setConnectError('Consultas parametrizadas estão disponíveis apenas para pré-visualização.');return;}
     const name = targetTableName.trim();
     if (!name) {
       setConnectError('Informe um nome para a tabela a ser criada.');
@@ -365,6 +369,24 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
                 value={sql}
                 onChange={e => { setSql(e.target.value); setPreview(null); setTypedPreview(null); }}
               />
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span>Parâmetros posicionais ($1, $2…)</span>
+                  <button disabled={busy||params.length>=256} onClick={()=>{setParams(p=>[...p,{kind:'text',value:''}]);setTypedPreview(null);}} className="underline">Adicionar parâmetro</button>
+                </div>
+                {params.map((p,i)=><div key={i} className="flex gap-2 items-center text-xs">
+                  <span>${i+1}</span>
+                  <select disabled={busy} aria-label={`Tipo do parâmetro ${i+1}`} value={p.kind} onChange={e=>{
+                    const kind=e.target.value;
+                    const next:SqlPreviewParameter=kind==='null'?{kind:'null'}:kind==='boolean'?{kind:'boolean',value:false}:kind==='integer'?{kind:'integer',value:'0'}:{kind:'text',value:''};
+                    setParams(old=>old.map((v,j)=>j===i?next:v));setTypedPreview(null);
+                  }}><option value="text">Texto</option><option value="integer">Inteiro 64-bit</option><option value="boolean">Booleano</option><option value="null">NULL</option></select>
+                  {p.kind==='boolean'?<input type="checkbox" disabled={busy} aria-label={`Valor do parâmetro ${i+1}`} checked={p.value} onChange={e=>{setParams(old=>old.map((v,j)=>j===i?{kind:'boolean',value:e.target.checked}:v));setTypedPreview(null);}}/>:
+                    p.kind!=='null'?<input disabled={busy} aria-label={`Valor do parâmetro ${i+1}`} value={p.value} onChange={e=>{setParams(old=>old.map((v,j)=>j===i?{kind:p.kind,value:e.target.value}:v));setTypedPreview(null);}} className="flex-1 border rounded px-2 py-1 bg-transparent"/>:null}
+                  <button disabled={busy} onClick={()=>{setParams(old=>old.filter((_,j)=>j!==i));setTypedPreview(null);}} aria-label={`Remover parâmetro ${i+1}`}>×</button>
+                </div>)}
+                {params.length>0&&<p className="text-xs text-slate-500">Apenas pré-visualização; os valores não são persistidos.</p>}
+              </div>
               <div className="flex gap-2">
                 <button
                   onClick={handleRunSql}
@@ -424,7 +446,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
 
           <button
             onClick={handleLoad}
-            disabled={busy}
+            disabled={busy||(mode==='sql'&&params.length>0)}
             className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm cursor-pointer disabled:opacity-60"
           >
             Carregar no modelo

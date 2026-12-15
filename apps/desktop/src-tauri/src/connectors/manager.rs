@@ -293,11 +293,17 @@ impl ConnectionManager {
 
     /// Typed positional result; same trusted editor route and catalog restoration.
     pub fn query_preview_typed(&self,db:&DuckDbStore,connection_id:&str,sql:&str,limit:usize)->Result<crate::engine::TypedSqlResult,String>{
+        self.query_preview_bound(db,connection_id,sql,limit,&[])
+    }
+
+    pub(crate) fn query_preview_bound(&self,db:&DuckDbStore,connection_id:&str,sql:&str,limit:usize,params:&[duckdb::types::Value])->Result<crate::engine::TypedSqlResult,String>{
+        if params.len()>256{return Err("SQL parameter count exceeded".into());}
         let (alias,kind)=self.get_alias(connection_id)?;
         let limit=limit.clamp(1,5000);
         let conn=db.connection().lock().map_err(|_|"DuckDB lock poisoned")?;
-        let read=|c:&Connection,s:&str|crate::engine::typed_sql::execute_typed(c,s,limit,16*1024*1024,&[]);
+        let read=|c:&Connection,s:&str|crate::engine::typed_sql::execute_typed(c,s,limit,16*1024*1024,params);
         if kind==ConnectorKind::ParquetGlob{
+            if !params.is_empty(){return Err("Parameters are not supported for the fixed Parquet preview".into());}
             let cfg=self.get_parquet_config(connection_id)?;
             return read(&conn,&cfg.build_parquet_select(Some(limit))?);
         }
@@ -534,6 +540,14 @@ mod tests {
         let typed=mgr.query_preview_typed(&app_db,&info.connection_id,"SELECT 9007199254740993::BIGINT AS n, NULL::VARCHAR AS missing, '' AS empty FROM clientes",1).unwrap();
         assert_eq!(typed.rows,vec![vec![Some("9007199254740993".into()),None,Some(std::string::String::new())]]);
         assert!(mgr.query_preview_typed(&app_db,&info.connection_id,"SELECT 1; SELECT 2",10).is_err());
+        let params=crate::engine::typed_sql::bind_preview_parameters(&[
+            crate::engine::typed_sql::PreviewParameter::Integer("9007199254740993".into()),
+            crate::engine::typed_sql::PreviewParameter::Text("quote ' and semicolon ;".into()),
+            crate::engine::typed_sql::PreviewParameter::Null,
+        ]).unwrap();
+        let bound=mgr.query_preview_bound(&app_db,&info.connection_id,"SELECT CAST($1 AS BIGINT), CAST($2 AS VARCHAR), CAST($3 AS VARCHAR) FROM clientes",1,&params).unwrap();
+        assert_eq!(bound.rows,vec![vec![Some("9007199254740993".into()),Some("quote ' and semicolon ;".into()),None]]);
+        assert!(mgr.query_preview_bound(&app_db,&info.connection_id,"SELECT $1; SELECT $2",1,&params).is_err());
     }
 
     #[test]
