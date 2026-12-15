@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - integrations/sql/sqllogictest-bridge.rs
+      - integrations/sql/sqlserver-native.rs
       - integrations/sql/qualify-babelfish.py
       - apps/desktop/src-tauri/examples/sql_corpus_bridge.rs
       - apps/desktop/src-tauri/src/engine/**
@@ -100,6 +101,19 @@ jobs:
           test "$(git -C .upstream/babelfish rev-parse HEAD)" = b55c6fb9fb3ae3d3b363f583b3a7a16c76802664
           test "$(git -C .upstream/sqlglot rev-parse HEAD)" = 98782638dd6dbdedebad0e6ff6edc6e69598b81e
           python3 integrations/sql/qualify-babelfish.py --root .upstream/babelfish/test/JDBC --bridge apps/desktop/src-tauri/target/debug/examples/sql_corpus_bridge 2>&1 | tee "$RUNNER_TEMP/sql-babelfish.log"
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/mssql-rs
+          ref: 597d2932c8fdabd8bac153feadd012d6180d2bf9
+          path: .upstream/mssql
+          persist-credentials: false
+      - name: Qualify native SQL Server adapter in Microsoft locked workspace
+        working-directory: .upstream/mssql
+        run: |
+          set -eo pipefail
+          test "$(git rev-parse HEAD)" = 597d2932c8fdabd8bac153feadd012d6180d2bf9
+          cp "$GITHUB_WORKSPACE/integrations/sql/sqlserver-native.rs" mssql-rs/tests/trigenys_native.rs
+          cargo +stable test --locked -p mssql-rs --test trigenys_native -- --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-native.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -107,5 +121,6 @@ jobs:
           path: |
             ${{ runner.temp }}/sql-native-upstream.log
             ${{ runner.temp }}/sql-babelfish.log
+            ${{ runner.temp }}/sqlserver-native.log
           if-no-files-found: warn
           retention-days: 7
