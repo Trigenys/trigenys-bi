@@ -1,0 +1,140 @@
+name: SQL native upstream result corpus
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - integrations/sql/sqllogictest-bridge.rs
+      - integrations/sql/corpus.json
+      - integrations/sql/polyglot-qualification.rs
+      - apps/desktop/src-tauri/tests/sql_compatibility.rs
+      - integrations/sql/qualify-babelfish.py
+      - apps/desktop/src-tauri/examples/sql_corpus_bridge.rs
+      - apps/desktop/src-tauri/src/engine/**
+      - .github/workflows/sql-native-upstream.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sql-native-upstream-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qualify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: risinglightdb/sqllogictest-rs
+          ref: ebab8dae6d6655e86a4793c70246df6fbaa80ecb
+          path: .upstream/sqllogictest
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: duckdb/duckdb
+          ref: 8d78114e90a53823803660bf821f6073ac87da8c
+          path: .upstream/duckdb
+          persist-credentials: false
+          sparse-checkout: |
+            test/sql/setops
+            test/sql/window
+            test/sql/pivot
+            test/sql/cte
+      - uses: actions/checkout@v4
+        with:
+          repository: babelfish-for-postgresql/babelfish_extensions
+          ref: b55c6fb9fb3ae3d3b363f583b3a7a16c76802664
+          path: .upstream/babelfish
+          persist-credentials: false
+          sparse-checkout: |
+            test/JDBC/input
+            test/JDBC/expected
+      - uses: actions/checkout@v4
+        with:
+          repository: tobymao/sqlglot
+          ref: 98782638dd6dbdedebad0e6ff6edc6e69598b81e
+          path: .upstream/sqlglot
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: apache/datafusion
+          ref: 2f8a6cf49b6690a35dff45b656878c7a1766a0ee
+          path: .upstream/datafusion
+          persist-credentials: false
+          sparse-checkout: |
+            datafusion/sqllogictest/test_files
+      - uses: actions/checkout@v4
+        with:
+          repository: tobilg/polyglot
+          ref: a19aa6b1d36814edbb601439e1275d0683edda8a
+          path: .upstream/polyglot
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify pinned repositories and stage existing runner adapter
+        run: |
+          set -euo pipefail
+          test "$(git -C .upstream/sqllogictest rev-parse HEAD)" = ebab8dae6d6655e86a4793c70246df6fbaa80ecb
+          test "$(git -C .upstream/duckdb rev-parse HEAD)" = 8d78114e90a53823803660bf821f6073ac87da8c
+          test "$(git -C .upstream/datafusion rev-parse HEAD)" = 2f8a6cf49b6690a35dff45b656878c7a1766a0ee
+          mkdir -p .upstream/sqllogictest/sqllogictest/tests
+          cp integrations/sql/sqllogictest-bridge.rs .upstream/sqllogictest/sqllogictest/tests/trigenys_bridge.rs
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          shared-key: linux
+          save-if: false
+      - name: Install existing Tauri prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Build actual application adapter
+        working-directory: apps/desktop/src-tauri
+        run: cargo build --locked --example sql_corpus_bridge
+      - name: Run existing upstream SQLLogicTest runner on native app adapter
+        working-directory: .upstream/sqllogictest
+        env:
+          TRIGENYS_SQL_BRIDGE: ${{ github.workspace }}/apps/desktop/src-tauri/target/debug/examples/sql_corpus_bridge
+          TRIGENYS_DATAFUSION_FIXTURES: ${{ github.workspace }}/.upstream/datafusion/datafusion/sqllogictest/test_files
+          TRIGENYS_DUCKDB_FIXTURES: ${{ github.workspace }}/.upstream/duckdb
+        run: |
+          set -o pipefail
+          cargo test --locked -p sqllogictest --test trigenys_bridge -- --nocapture 2>&1 | tee "$RUNNER_TEMP/sql-native-upstream.log"
+      - name: Compare original Babelfish T-SQL results through SQLGlot and application adapter
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.upstream/sqlglot
+        run: |
+          set -o pipefail
+          test "$(git -C .upstream/babelfish rev-parse HEAD)" = b55c6fb9fb3ae3d3b363f583b3a7a16c76802664
+          test "$(git -C .upstream/sqlglot rev-parse HEAD)" = 98782638dd6dbdedebad0e6ff6edc6e69598b81e
+          python3 integrations/sql/qualify-babelfish.py --root .upstream/babelfish/test/JDBC --bridge apps/desktop/src-tauri/target/debug/examples/sql_corpus_bridge 2>&1 | tee "$RUNNER_TEMP/sql-babelfish.log"
+      - name: Translate synthetic query families using pinned Polyglot
+        working-directory: .upstream/polyglot
+        env:
+          TRIGENYS_SQL_CORPUS: ${{ github.workspace }}/integrations/sql/corpus.json
+          TRIGENYS_SQL_TRANSLATIONS: ${{ runner.temp }}/trigenys-sql-translations.json
+        run: |
+          test "$(git rev-parse HEAD)" = a19aa6b1d36814edbb601439e1275d0683edda8a
+          cp "$GITHUB_WORKSPACE/integrations/sql/polyglot-qualification.rs" crates/polyglot-sql/tests/trigenys_qualification.rs
+          cargo test --locked -p polyglot-sql --test trigenys_qualification -- --nocapture
+      - name: Qualify translation results and independent division fallback
+        working-directory: apps/desktop/src-tauri
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.upstream/sqlglot
+          TRIGENYS_SQL_TRANSLATIONS: ${{ runner.temp }}/trigenys-sql-translations.json
+        run: |
+          set -eo pipefail
+          export TRIGENYS_SQLGLOT_DIVISION="$(python3 -c 'from sqlglot import transpile; from sqlglot.errors import ErrorLevel; print(transpile("SELECT 5 / 2 AS n", read="postgres", write="duckdb", unsupported_level=ErrorLevel.RAISE)[0])')"
+          cargo test --locked --test sql_compatibility -- --include-ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/sql-compatibility.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sql-native-upstream-evidence
+          path: |
+            ${{ runner.temp }}/sql-native-upstream.log
+            ${{ runner.temp }}/sql-babelfish.log
+            ${{ runner.temp }}/sql-compatibility.log
+            ${{ runner.temp }}/trigenys-sql-translations.json
+          if-no-files-found: warn
+          retention-days: 7

@@ -1,0 +1,7 @@
+# Reuse-first SQL corpus registry
+
+Refs #42 #43. Source registry: integrations/sql/upstream-corpora.json. Pinned public repositories, exact fixture paths, repository-level licenses, inventories counted from Git trees. File counts are not SQL case counts. Do not redistribute third-party fixture files without reviewing specific file notices.
+
+The first workflow directly uses the pinned Polyglot extractor and its six existing SQLGlot suites, with the exact SQLGlot release commit prescribed by Polyglot (v30.27.0), no hand-built parser. Guard against missing/empty fixtures because upstream tests can skip missing input. Preserve logs, including known failures/skips. A green upstream result does not certify our gateway or SQL result parity. No runtime dependency; Python is CI-only standard-library extractor.
+
+Next: select upstream DuckDB and DataFusion SQLLogicTest files by analytical family and reuse sqllogictest-rs runner via actual app adapter in a disposable, restricted test database. Do not execute arbitrary third-party scripts on customer databases. Qualify TPC-H/TPC-DS with their source expected answers and separate performance budgets. Use Babelfish T-SQL input/expected pairs as candidates, check native SQL Server differences before claiming compatibility. SQLancer is a later generated-query differential gate, not a substitute for fixed expected results. No count aggregation across different metrics. Keep AppFactory release and FinOps governance, no production deployment.

@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "repo": "tobilg/polyglot",
+      "revision": "a19aa6b1d36814edbb601439e1275d0683edda8a",
+      "license": "MIT",
+      "purpose": "translation/parser regression",
+      "paths": [
+        "crates/polyglot-sql/tests",
+        "tools/sqlglot-extract/extract-tests.py"
+      ],
+      "status": "qualification-configured",
+      "upstreamDocumentedCases": 11333
+    },
+    {
+      "repo": "tobymao/sqlglot",
+      "revision": "98782638dd6dbdedebad0e6ff6edc6e69598b81e",
+      "tag": "v30.27.0",
+      "license": "MIT",
+      "purpose": "exact corpus used by pinned Polyglot extractor",
+      "paths": [
+        "tests"
+      ],
+      "status": "qualification-configured"
+    },
+    {
+      "repo": "duckdb/duckdb",
+      "revision": "8d78114e90a53823803660bf821f6073ac87da8c",
+      "tag": "v2.0.1",
+      "license": "MIT",
+      "purpose": "native SQL results and analytics benchmarks",
+      "paths": [
+        "test/sql",
+        "extension/tpch/dbgen/queries",
+        "extension/tpcds/dsdgen/queries"
+      ],
+      "inventory": {
+        "sqlTestFiles": 5243,
+        "tpchQueries": 22,
+        "tpcdsQueries": 99
+      },
+      "status": "inventoried-not-executed"
+    },
+    {
+      "repo": "apache/datafusion",
+      "revision": "8d935fdeaffae295ffb453213b4171d8279d33f0",
+      "license": "Apache-2.0",
+      "purpose": "cross-engine analytical SQL results",
+      "paths": [
+        "datafusion/sqllogictest/test_files"
+      ],
+      "inventory": {
+        "sltFiles": 317
+      },
+      "status": "inventoried-not-executed"
+    },
+    {
+      "repo": "apache/datafusion-testing",
+      "revision": "64e2529880aeefb81844ea0de26548332086379d",
+      "license": "Apache-2.0",
+      "purpose": "SQLite-derived result corpus",
+      "paths": [
+        "data/sqlite"
+      ],
+      "inventory": {
+        "sltFiles": 595
+      },
+      "status": "inventoried-not-executed"
+    },
+    {
+      "repo": "babelfish-for-postgresql/babelfish_extensions",
+      "revision": "b55c6fb9fb3ae3d3b363f583b3a7a16c76802664",
+      "license": "Apache-2.0",
+      "purpose": "T-SQL input and expected output; native SQL Server differential required",
+      "paths": [
+        "test/JDBC/input",
+        "test/JDBC/expected"
+      ],
+      "inventory": {
+        "combinedFiles": 8240
+      },
+      "status": "inventoried-not-executed"
+    },
+    {
+      "repo": "risinglightdb/sqllogictest-rs",
+      "revision": "ebab8dae6d6655e86a4793c70246df6fbaa80ecb",
+      "license": "Apache-2.0",
+      "purpose": "existing result test runner",
+      "paths": [
+        "sqllogictest/src/runner.rs",
+        "sqllogictest/src/parser.rs"
+      ],
+      "status": "candidate"
+    }
+  ]
+}
