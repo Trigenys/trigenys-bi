@@ -156,6 +156,11 @@ fn get_table_preview(
     state.db.get_table_preview(&table_name, limit.unwrap_or(500))
 }
 
+#[tauri::command]
+fn parse_dashcraft_inspection(raw: String) -> Result<pbi::dashcraft::DashcraftInspection, String> {
+    pbi::dashcraft::parse_inspection(&raw)
+}
+
 /// Metadata preview only: do not materialize M sources or mutate the active
 /// DuckDB/DAX model. The user must explicitly request the existing import.
 #[tauri::command]
@@ -717,6 +722,7 @@ pub fn run() {
             query_duckdb,
             list_duckdb_tables,
             get_table_preview,
+            parse_dashcraft_inspection,
             inspect_power_bi_project,
             open_pbip_project,
             open_pbix_file,

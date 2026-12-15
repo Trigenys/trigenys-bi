@@ -24,6 +24,7 @@ import { useBiStore } from '../../store/useBiStore';
 import { Filter, Measure, Page, Relationship, Table, Visual, VisualType } from '../../types/bi';
 import { CURRENT_ENGINE_VERSION } from '../../lib/migrations';
 import { drillConfigFromPbiMeta } from '../report/drill/pbiImport';
+import { DashcraftDiagnostics } from './DashcraftDiagnostics';
 import { conditionalFormatsFromPbiMeta } from '../../lib/conditionalFormat';
 
 interface PowerBiImportModalProps {
@@ -526,6 +527,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
                 </label>
               </div>
 
+              <DashcraftDiagnostics key={inspectedPath || ''} summary={summary} disabled={loading}/>
               {/* Sub-tabs */}
               <div className="flex gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2">
                 {[
