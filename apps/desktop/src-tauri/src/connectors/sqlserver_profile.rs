@@ -1,4 +1,4 @@
-//! Native SQL Server connection profile. No transport is enabled here.
+//! Native SQL Server connection profile. Password stays in its dedicated OS keyring.
 //! The existing OS credential store owns the password; profile JSON never does.
 use super::CredentialStore;
 use serde::{Deserialize,Serialize};
@@ -28,7 +28,7 @@ impl SqlServerProfile {
     }
     fn validate(&self)->Result<(),String>{
         uuid::Uuid::parse_str(&self.id).map_err(|_|"Invalid SQL Server profile ID")?;
-        if self.port==0||[&self.host,&self.database,&self.user].iter().any(|v|v.trim().is_empty()||v.chars().any(char::is_control)){
+        if self.port==0||[&self.host,&self.database,&self.user].iter().any(|v|v.trim().is_empty()||v.len()>512||v.chars().any(char::is_control)){
             return Err("Invalid SQL Server connection profile".into());
         }
         Ok(())
@@ -42,7 +42,7 @@ impl SqlServerProfile {
         Ok(format!("sqlserver:{}",Sha256::digest(bytes).iter().map(|b|format!("{b:02x}")).collect::<String>()))
     }
     pub fn remember(&self,store:&dyn CredentialStore,password:&str)->Result<(),String>{
-        if password.is_empty(){return Err("SQL Server password required".into());}
+        if password.is_empty() || password.len()>4096 {return Err("Invalid SQL Server password length".into());}
         store.set(&self.key()?,password).map_err(|_|"Could not save SQL Server credential".into())
     }
     pub fn prepare(&self,store:&dyn CredentialStore)->Result<PreparedSqlServer,String>{

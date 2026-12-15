@@ -336,7 +336,17 @@ export const Ribbon: React.FC<{
       }));
 
     try {
+      const reportFilters = state.filters.filter(f => f.level === 'report');
+      if (reportFilters.some(f => !['in','notIn','equals'].includes(f.operator)
+        || (Array.isArray(f.value) ? f.value : [f.value]).some(v => typeof v !== 'string'))) {
+        throw new Error('Unsupported report filter export: only text IN/NOT IN predicates are supported.');
+      }
       const savedPath = await savePbipProject(folder, {
+        reportFilters: reportFilters.map(f => ({
+          table: resolveTableName(f.tableId), column:f.column,
+          operator: f.operator === 'notIn' ? 'notIn' : 'in',
+          values: Array.isArray(f.value) ? f.value : [f.value],
+        })),
         projectName: state.projectName || projectName || 'Trigenys BI',
         tables: state.tables.map(t => ({
           name: t.name,

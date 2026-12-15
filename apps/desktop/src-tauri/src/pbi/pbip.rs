@@ -2,7 +2,7 @@ use crate::engine::DuckDbStore;
 use crate::pbi::{
     m_loader, map_pbi_visual_type, parse_legacy_report_json, parse_tmsl_model_json, split_query_ref,
     tmdl, PbiCondFormatRuleMeta, PbiCondFormatStopMeta, PbiConditionalFormatMeta, PbiFilterMeta,
-    PbiPageMeta, PbiPowerQueryScript, PbiProjectSummary, PbiVisualMeta,
+    PbiPageMeta, PbiPowerQueryScript, PbiProjectSummary, PbiReportFilterMeta, PbiVisualMeta,
 };
 use serde_json::Value as JsonValue;
 use std::fs;
@@ -49,6 +49,7 @@ pub fn open_pbip_report(input_path: &Path, db: Option<&DuckDbStore>, selected_re
     let mut tables = Vec::new();
     let mut relationships = Vec::new();
     let mut pages = Vec::new();
+    let mut report_filters = Vec::new();
     let mut power_query_scripts = Vec::new();
     let mut warnings = Vec::new();
     let mut roles = Vec::new();
@@ -145,6 +146,16 @@ pub fn open_pbip_report(input_path: &Path, db: Option<&DuckDbStore>, selected_re
     if let Some(rep_dir) = &report_dir {
         let pbir_pages_dir = rep_dir.join("definition").join("pages");
         if pbir_pages_dir.is_dir() {
+            let report_json = rep_dir.join("definition/report.json");
+            if report_json.exists() {
+                let report = fs::read_to_string(&report_json).ok()
+                    .and_then(|raw| serde_json::from_str::<JsonValue>(&raw).ok());
+                if let Some(report) = report {
+                    report_filters = extract_pbir_report_filters(&report, &mut warnings);
+                } else {
+                    warnings.push("PBIR: report filter metadata could not be read; report filters not imported.".into());
+                }
+            }
             pages = parse_pbir_pages(&pbir_pages_dir, &mut warnings);
         } else {
             let legacy_report = rep_dir.join("report.json");
@@ -167,6 +178,7 @@ pub fn open_pbip_report(input_path: &Path, db: Option<&DuckDbStore>, selected_re
     };
 
     Ok(PbiProjectSummary {
+        report_filters,
         source_type: "pbip".to_string(),
         project_name,
         root_path: root_dir.to_string_lossy().to_string(),
@@ -1419,6 +1431,56 @@ fn extract_pbir_textbox_text(visual_obj: &JsonValue) -> Option<String> {
     }
 }
 
+/// Single-column categorical text predicates. Other expressions are reported,
+/// never silently converted from exclusion to inclusion.
+fn extract_pbir_report_filters(container: &JsonValue, warnings: &mut Vec<String>) -> Vec<PbiReportFilterMeta> {
+    let Some(items) = container.pointer("/filterConfig/filters") else { return vec![]; };
+    let Some(items) = items.as_array() else {
+        warnings.push("PBIR: invalid report filter metadata; report filters not imported.".into());
+        return vec![];
+    };
+    let mut result = Vec::new();
+    for (index,f) in items.iter().enumerate() {
+        if f.get("filter").is_none() { continue; }
+        let parse = || -> Option<PbiReportFilterMeta> {
+            if f.get("type")?.as_str()? != "Categorical" { return None; }
+            let (Some(table),column) = extract_pbir_field_entity_prop(f.get("field")?)? else { return None; };
+            if f.pointer("/field/Column").is_none() { return None; }
+            let clauses = f.pointer("/filter/Where")?.as_array()?;
+            if clauses.len()!=1 { return None; }
+            let cond = clauses[0].get("Condition")?;
+            let (op, pred) = if let Some(p) = cond.get("In") { ("in",p) }
+                else { ("notIn",cond.pointer("/Not/Expression/In")?) };
+            let es=pred.get("Expressions")?.as_array()?;
+            if es.len()!=1 { return None; }
+            let node=es[0].get("Column")?;
+            if node.get("Property")?.as_str()? != column { return None; }
+            let source=node.pointer("/Expression/SourceRef")?;
+            let entity=source.get("Entity").and_then(JsonValue::as_str).or_else(|| {
+                let alias=source.get("Source")?.as_str()?;
+                f.pointer("/filter/From")?.as_array()?.iter()
+                    .find(|x|x.get("Name").and_then(JsonValue::as_str)==Some(alias))?
+                    .get("Entity")?.as_str()
+            })?;
+            if entity!=table { return None; }
+            let vals=pred.get("Values")?.as_array()?;
+            if vals.is_empty() { return None; }
+            let mut values=Vec::new();
+            for row in vals {
+                let tuple=row.as_array()?;
+                if tuple.len()!=1 { return None; }
+                let raw=tuple[0].pointer("/Literal/Value")?.as_str()?;
+                if !raw.starts_with('\'') || !raw.ends_with('\'') || raw.len()<2 { return None; }
+                values.push(strip_pbir_literal(raw));
+            }
+            Some(PbiReportFilterMeta{table,column,operator:op.into(),values})
+        };
+        if let Some(parsed)=parse(){result.push(parsed);}
+        else { warnings.push(format!("PBIR: report filter {} unsupported; not imported.",index+1)); }
+    }
+    result
+}
+
 fn extract_pbir_filters(container: &JsonValue) -> Vec<PbiFilterMeta> {
     let mut out = Vec::new();
     let Some(filters) = container
@@ -1557,6 +1619,20 @@ mod tests {
             "PBIR: page page1: 1 omitted visual record(s) (other); not imported.".to_string(),
             "PBIR: page page1: 2 omitted visual record(s) (shape); not imported.".to_string(),
         ]);
+    }
+
+    #[test]
+    fn report_filters_preserve_exclusions_and_warn_on_unknown_predicates() {
+        let v=serde_json::json!({"filterConfig":{"filters":[
+            {"type":"Categorical","field":{"Column":{"Expression":{"SourceRef":{"Entity":"Orders"}},"Property":"Status"}},"filter":{"From":[{"Name":"o","Entity":"Orders"}],"Where":[{"Condition":{"Not":{"Expression":{"In":{"Expressions":[{"Column":{"Expression":{"SourceRef":{"Source":"o"}},"Property":"Status"}}],"Values":[[{"Literal":{"Value":"'Cancelled'"}}]]}}}}}]}},
+            {"type":"Advanced","field":{"Column":{"Expression":{"SourceRef":{"Entity":"Orders"}},"Property":"Status"}},"filter":{"Where":[{"Condition":{"Comparison":{}}}]}}
+        ]}});
+        let mut warnings=vec![];
+        let filters=extract_pbir_report_filters(&v,&mut warnings);
+        assert_eq!(filters.len(),1);
+        assert_eq!(filters[0].operator,"notIn");
+        assert_eq!(filters[0].values,vec!["Cancelled"]);
+        assert_eq!(warnings.len(),1);
     }
 
     #[test]

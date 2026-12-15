@@ -255,6 +255,7 @@ export interface PbiFunctionMeta {
 }
 
 export interface PbiProjectSummary {
+  reportFilters?: (PbiFilterMeta & { operator: 'in' | 'notIn' })[];
   sourceType: 'pbip' | 'pbix';
   projectName: string;
   rootPath: string;
@@ -277,6 +278,7 @@ export interface ExportPbipFilter {
 }
 
 export interface ExportPbipPayload {
+  reportFilters?: { table: string; column: string; operator: 'in' | 'notIn'; values: string[] }[];
   projectName: string;
   tables: {
     name: string;
@@ -1668,3 +1670,25 @@ export async function openNewAppWindow(): Promise<void> {
   });
 }
 
+
+/** SQL Server password is write-only. Profile is endpoint-bound metadata. */
+export interface SqlServerProfile {
+  id: string;
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+}
+export async function createSqlServerProfile(host:string,port:number,database:string,user:string,password:string):Promise<SqlServerProfile>{
+  const profile = await invoke<SqlServerProfile>('sqlserver_create_profile',{host,port,database,user,password});
+  return profile;
+}
+export async function forgetSqlServerProfile(profile:SqlServerProfile):Promise<void>{
+  return invoke<void>('sqlserver_forget_profile',{profile});
+}
+export async function listSqlServerTables(profile:SqlServerProfile):Promise<unknown>{
+  return invoke<unknown>('sqlserver_list_tables',{profile});
+}
+export async function previewSqlServerTable(profile:SqlServerProfile,schema:string,table:string,limit=500):Promise<TypedSqlResult>{
+  return validateTypedSqlResult(await invoke<unknown>('sqlserver_preview_table',{profile,schema,table,limit}));
+}

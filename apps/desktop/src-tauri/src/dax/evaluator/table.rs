@@ -12,6 +12,7 @@ pub(super) fn extract_table_name(expr: Option<&Expr>) -> Result<String, String> 
 pub(super) enum TableEval<'a> {
     Borrowed(&'a DaxTableData),
     Owned(DaxTableData),
+    Shared(std::sync::Arc<DaxTableData>),
 }
 
 impl<'a> TableEval<'a> {
@@ -19,8 +20,16 @@ impl<'a> TableEval<'a> {
         match self {
             TableEval::Borrowed(t) => t,
             TableEval::Owned(t) => t,
+            TableEval::Shared(t) => t.as_ref(),
         }
     }
+}
+
+// Removing visual filters must never enumerate rows excluded by the current role.
+fn security_visible_indices(model: &DaxModel, table: &DaxTableData, ctx: &FilterContext) -> Vec<usize> {
+    if ctx.rls_row_masks.is_empty() { return (0..table.rows.len()).collect(); }
+    let security = FilterContext { rls_row_masks: ctx.rls_row_masks.clone(), ..Default::default() };
+    model.get_visible_row_indices(&table.name, &security)
 }
 
 pub(super) fn eval_table_expr<'a>(
@@ -28,8 +37,20 @@ pub(super) fn eval_table_expr<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
+    if let Expr::VarBlock{bindings,body}=expr {
+        let local=bind_vars(bindings,model,ctx,row_stack,vars)?;
+        return eval_table_expr(body,model,ctx,row_stack,&local);
+    }
+    if let Expr::Ident(id)=expr {
+        if let Some(value)=vars.get(&id.to_lowercase()){
+            return match value {
+                VarValue::Table(snapshot)=>Ok((TableEval::Shared(snapshot.clone()),(0..snapshot.rows.len()).collect(),ctx.clone())),
+                VarValue::Scalar(_)=>Err(format!("Scalar variable '{}' used as table",id)),
+            };
+        }
+    }
     if let Expr::Call { name, args } = expr {
         let upper = name.to_uppercase();
         if matches!(upper.as_str(), "VALUES" | "DISTINCT" | "ALL" | "ALLSELECTED") {
@@ -65,7 +86,7 @@ pub(super) fn eval_table_expr<'a>(
                     } else {
                         let mut cleared = ctx.clone();
                         cleared.clear_column(&tbl.name, column);
-                        ((0..tbl.rows.len()).collect(), cleared)
+                        (security_visible_indices(model, tbl, ctx), cleared)
                     };
                 let mut seen = HashSet::new();
                 let mut values = Vec::new();
@@ -203,19 +224,19 @@ pub(super) fn eval_table_expr<'a>(
         if name.eq_ignore_ascii_case("GENERATESERIES") {
             let start = args
                 .first()
-                .map(|a| evaluate_ast(a, model, ctx, row_stack, vars))
+                .map(|a| evaluate_scoped(a, model, ctx, row_stack, vars))
                 .transpose()?
                 .and_then(|v| v.as_f64())
                 .unwrap_or(1.0);
             let end = args
                 .get(1)
-                .map(|a| evaluate_ast(a, model, ctx, row_stack, vars))
+                .map(|a| evaluate_scoped(a, model, ctx, row_stack, vars))
                 .transpose()?
                 .and_then(|v| v.as_f64())
                 .unwrap_or(start);
             let step = args
                 .get(2)
-                .map(|a| evaluate_ast(a, model, ctx, row_stack, vars))
+                .map(|a| evaluate_scoped(a, model, ctx, row_stack, vars))
                 .transpose()?
                 .and_then(|v| v.as_f64())
                 .unwrap_or(1.0);
@@ -335,7 +356,7 @@ pub(super) fn eval_summarize<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     let (base, base_indices, base_ctx) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
     let base_t = base.as_ref();
@@ -387,7 +408,7 @@ pub(super) fn eval_summarize<'a>(
             stack.push(rc);
             let mut vals = Vec::with_capacity(extensions.len());
             for (_, e) in &extensions {
-                vals.push(evaluate_ast(e, model, &group_ctx, &stack, vars)?);
+                vals.push(evaluate_scoped(e, model, &group_ctx, &stack, vars)?);
             }
             ext_values.push(vals);
         }
@@ -411,7 +432,7 @@ pub(super) fn eval_add_select_columns<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     let fname = if keep_base { "ADDCOLUMNS" } else { "SELECTCOLUMNS" };
     let (base, base_indices, base_ctx) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
@@ -431,7 +452,7 @@ pub(super) fn eval_add_select_columns<'a>(
         let mut stack = row_stack.to_vec();
         stack.push(RowContext { table: base_t, row_idx: r_idx });
         for (_, e) in &extensions {
-            row.push(evaluate_ast(e, model, &base_ctx, &stack, vars)?);
+            row.push(evaluate_scoped(e, model, &base_ctx, &stack, vars)?);
         }
         rows.push(row);
     }
@@ -450,7 +471,7 @@ pub(super) fn eval_base_table_expr<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     let model_table = |tname: &str| {
         model
@@ -522,7 +543,7 @@ pub(super) fn eval_base_table_expr<'a>(
                 restored
                     .tuple_filters
                     .extend(shadow.tuple_filters.iter().filter(|tf| tf.table == tl).cloned());
-                return Ok((TableEval::Borrowed(tbl), (0..tbl.rows.len()).collect(), restored));
+                return Ok((TableEval::Borrowed(tbl), security_visible_indices(model, tbl, ctx), restored));
             }
             let mut cleared_ctx = ctx.clone();
             cleared_ctx.clear_table(&tbl.name);
@@ -531,7 +552,7 @@ pub(super) fn eval_base_table_expr<'a>(
                     cleared_ctx.clear_table(&rel.to_table);
                 }
             }
-            Ok((TableEval::Borrowed(tbl), (0..tbl.rows.len()).collect(), cleared_ctx))
+            Ok((TableEval::Borrowed(tbl), security_visible_indices(model, tbl, ctx), cleared_ctx))
         }
         Expr::Call { name, args } if name.eq_ignore_ascii_case("VALUES") || name.eq_ignore_ascii_case("DISTINCT") => {
             let tname = extract_table_name(args.first())?;
@@ -566,7 +587,7 @@ pub(super) fn eval_base_table_expr<'a>(
             if args.len() < 2 {
                 return Err("TOPN requer (N, tabela, [ordem])".to_string());
             }
-            let top_n = evaluate_ast(&args[0], model, ctx, row_stack, vars)?
+            let top_n = evaluate_scoped(&args[0], model, ctx, row_stack, vars)?
                 .as_f64()
                 .unwrap_or(0.0)
                 .max(0.0) as usize;
@@ -582,7 +603,7 @@ pub(super) fn eval_base_table_expr<'a>(
             for r_idx in indices {
                 let mut next_stack = row_stack.to_vec();
                 next_stack.push(RowContext { table: tbl.as_ref(), row_idx: r_idx });
-                let val = evaluate_ast(ord_expr, model, &base_ctx, &next_stack, vars)?;
+                let val = evaluate_scoped(ord_expr, model, &base_ctx, &next_stack, vars)?;
                 scored.push((r_idx, val));
             }
             scored.sort_by(|a, b| {
@@ -613,7 +634,7 @@ pub(super) fn eval_base_table_expr<'a>(
             for r_idx in indices {
                 let mut next_stack = row_stack.to_vec();
                 next_stack.push(RowContext { table: tbl.as_ref(), row_idx: r_idx });
-                let cond = evaluate_ast(&args[1], model, &base_ctx, &next_stack, vars)?;
+                let cond = evaluate_scoped(&args[1], model, &base_ctx, &next_stack, vars)?;
                 if cond.as_bool() {
                     kept.push(r_idx);
                 }
@@ -679,7 +700,7 @@ fn eval_multicol_table_fn<'a>(
             for c in &cols {
                 cleared.clear_column(&tbl.name, c);
             }
-            ((0..tbl.rows.len()).collect(), cleared)
+            (security_visible_indices(model, tbl, ctx), cleared)
         };
 
     let mut seen = HashSet::new();
@@ -748,13 +769,13 @@ fn eval_calendar<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     if args.len() < 2 {
         return Err("CALENDAR requer (start_date, end_date)".to_string());
     }
-    let start_s = evaluate_ast(&args[0], model, ctx, row_stack, vars)?.as_date_serial();
-    let end_s = evaluate_ast(&args[1], model, ctx, row_stack, vars)?.as_date_serial();
+    let start_s = evaluate_scoped(&args[0], model, ctx, row_stack, vars)?.as_date_serial();
+    let end_s = evaluate_scoped(&args[1], model, ctx, row_stack, vars)?.as_date_serial();
     let range = match (start_s, end_s) {
         (Some(s), Some(e)) if s.is_finite() && e.is_finite() => {
             Some((s.floor() as i64, e.floor() as i64))
@@ -772,12 +793,12 @@ fn eval_calendarauto<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     let fm: u32 = match args.first() {
         None | Some(Expr::Blank) => 12,
         Some(e) => {
-            let v = evaluate_ast(e, model, ctx, row_stack, vars)?;
+            let v = evaluate_scoped(e, model, ctx, row_stack, vars)?;
             if v.is_blank() {
                 12
             } else {
@@ -849,7 +870,7 @@ fn eval_summarizecolumns<'a>(
     model: &'a DaxModel,
     ctx: &FilterContext,
     row_stack: &[RowContext<'_>],
-    vars: &HashMap<String, DaxValue>,
+    vars: &VarScope,
 ) -> Result<(TableEval<'a>, Vec<usize>, FilterContext), String> {
     let mut g_end = 0;
     let mut group_cols: Vec<(String, String)> = Vec::new();
@@ -887,7 +908,7 @@ fn eval_summarizecolumns<'a>(
         }
         let mut vals = Vec::with_capacity(extensions.len());
         for (_, e) in &extensions {
-            vals.push(evaluate_ast(e, model, &eval_ctx, row_stack, vars)?);
+            vals.push(evaluate_scoped(e, model, &eval_ctx, row_stack, vars)?);
         }
         let rows = if vals.iter().all(DaxValue::is_blank) {
             Vec::new()
@@ -1010,7 +1031,7 @@ fn eval_summarizecolumns<'a>(
             stack.push(rc);
             let mut ext_vals = Vec::with_capacity(extensions.len());
             for (_, e) in &extensions {
-                ext_vals.push(evaluate_ast(e, model, &group_ctx, &stack, vars)?);
+                ext_vals.push(evaluate_scoped(e, model, &group_ctx, &stack, vars)?);
             }
             if ext_vals.iter().any(|v| !v.is_blank()) {
                 let mut full_row = groups.rows[g_idx].clone();

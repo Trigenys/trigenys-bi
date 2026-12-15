@@ -126,6 +126,15 @@ pub struct PbiRelationshipMeta {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PbiReportFilterMeta {
+    pub table: String,
+    pub column: String,
+    pub values: Vec<String>,
+    pub operator: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PbiFilterMeta {
     pub table: String,
     pub column: String,
@@ -296,6 +305,8 @@ pub struct PbiPowerQueryScript {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PbiProjectSummary {
+    #[serde(default)]
+    pub report_filters: Vec<PbiReportFilterMeta>,
     pub source_type: String,
     pub project_name: String,
     pub root_path: String,

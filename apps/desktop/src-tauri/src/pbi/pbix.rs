@@ -74,6 +74,7 @@ pub fn open_pbix_file(path: &Path) -> Result<PbiProjectSummary, String> {
     }
 
     Ok(PbiProjectSummary {
+        report_filters: Vec::new(),
         source_type: "pbix".to_string(),
         project_name,
         root_path: path.to_string_lossy().to_string(),

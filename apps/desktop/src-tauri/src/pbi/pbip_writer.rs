@@ -296,6 +296,8 @@ pub struct ExportPagePayload {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportPbipPayload {
+    #[serde(default)]
+    pub report_filters: Vec<crate::pbi::PbiReportFilterMeta>,
     pub project_name: String,
     pub tables: Vec<ExportTablePayload>,
     pub relationships: Vec<ExportRelationshipPayload>,
@@ -398,6 +400,11 @@ fn background_rectangle_json(vis: &ExportVisualPayload, id: &str) -> Result<serd
 }
 
 pub fn save_pbip_project(target_dir: &Path, payload: &ExportPbipPayload) -> Result<String, String> {
+    // Validate report filters before touching the destination.
+    if payload.report_filters.iter().any(|f| !matches!(f.operator.as_str(),"in"|"notIn")
+        || f.table.is_empty() || f.column.is_empty() || f.values.is_empty()) {
+        return Err("Unsupported report filter properties".into());
+    }
     // Reject unsupported rectangle properties before touching the destination.
     for page in &payload.pages {
         for (i, vis) in page.visuals.iter().enumerate() {
@@ -668,6 +675,7 @@ pub fn save_pbip_project(target_dir: &Path, payload: &ExportPbipPayload) -> Resu
     )
     .map_err(|e| format!("Erro ao gravar definition.pbir: {}", e))?;
 
+    let mut report_json = serde_json::Map::new();
     if let Some(ref palette) = payload.theme_palette.as_ref().filter(|p| !p.is_empty()) {
         let res_dir = rep_dir.join("StaticResources").join("RegisteredResources");
         fs::create_dir_all(&res_dir).map_err(|e| format!("Erro ao criar StaticResources: {}", e))?;
@@ -681,19 +689,23 @@ pub fn save_pbip_project(target_dir: &Path, payload: &ExportPbipPayload) -> Resu
         )
         .map_err(|e| format!("Erro ao gravar VetroTheme.json: {}", e))?;
 
-        let report_json = json!({
-            "themeCollection": {
-                "customTheme": {
-                    "name": "VetroTheme.json",
-                    "type": "RegisteredResources"
-                }
-            }
-        });
-        fs::write(
-            rep_def_dir.join("report.json"),
-            serde_json::to_string_pretty(&report_json).unwrap(),
-        )
-        .map_err(|e| format!("Erro ao gravar report.json: {}", e))?;
+        report_json.insert("themeCollection".into(),json!({
+            "customTheme":{"name":"VetroTheme.json","type":"RegisteredResources"}
+        }));
+    }
+    if !payload.report_filters.is_empty() {
+        let filters: Vec<_> = payload.report_filters.iter().map(|f| {
+            let col = json!({"Column":{"Expression":{"SourceRef":{"Entity":f.table}},"Property":f.column}});
+            let vals: Vec<_> = f.values.iter().map(|v|json!([{"Literal":{"Value":format!("'{}'",v.replace('\'', "''"))}}])).collect();
+            let pred=json!({"In":{"Expressions":[col.clone()],"Values":vals}});
+            let condition=if f.operator=="notIn"{json!({"Not":{"Expression":pred}})}else{pred};
+            json!({"field":col,"type":"Categorical","filter":{"Where":[{"Condition":condition}]}})
+        }).collect();
+        report_json.insert("filterConfig".into(),json!({"filters":filters}));
+    }
+    if !report_json.is_empty() {
+        fs::write(rep_def_dir.join("report.json"),serde_json::to_string_pretty(&report_json).unwrap())
+            .map_err(|e|format!("Erro ao gravar report.json: {}",e))?;
     }
 
     let page_ids: Vec<String> = payload
@@ -1632,6 +1644,22 @@ mod tests {
         payload.pages[0].visuals[1].y=24.0;
         assert!(save_pbip_project(&bad,&payload).is_err());
         assert!(!bad.exists());
+    }
+
+    #[test]
+    fn report_categorical_exclusion_roundtrip() {
+        let dir=tempdir().unwrap();
+        let payload=ExportPbipPayload {
+            project_name:"Scoped Filters".into(),
+            report_filters:vec![crate::pbi::PbiReportFilterMeta{
+                table:"Orders".into(),column:"Status".into(),operator:"notIn".into(),values:vec!["Cancelled".into()],
+            }], ..Default::default()
+        };
+        let path=save_pbip_project(dir.path(),&payload).unwrap();
+        let summary=open_pbip_project(Path::new(&path),None).unwrap();
+        assert_eq!(summary.report_filters.len(),1);
+        assert_eq!(summary.report_filters[0].operator,"notIn");
+        assert_eq!(summary.report_filters[0].values,vec!["Cancelled"]);
     }
 
     #[test]

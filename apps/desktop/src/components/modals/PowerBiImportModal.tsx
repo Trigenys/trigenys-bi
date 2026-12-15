@@ -356,16 +356,23 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
             },
           ];
 
-    const importedFilters: Filter[] = summary.pages.flatMap((p, pIdx) =>
-      (p.filters || []).map((f, fIdx): Filter => ({
-        id: `pbi_flt_${pIdx}_${fIdx}`,
-        level: 'page',
-        tableId: f.table,
-        column: f.column,
-        operator: f.values.length > 1 ? 'in' : 'equals',
-        value: f.values.length > 1 ? f.values : f.values[0],
-      }))
-    );
+    const importedFilters: Filter[] = [
+      ...(summary.reportFilters || []).map((f, i): Filter => ({
+        id: `pbi_report_flt_${i}`, level: 'report', tableId: f.table,
+        column: f.column, operator: f.operator, value: f.values,
+      })),
+      ...summary.pages.flatMap((p,pIdx) => [
+        ...(p.filters || []).map((f,fIdx): Filter => ({
+          id: `pbi_flt_${pIdx}_${fIdx}`, level:'page', visualId:mappedPages[pIdx].id,
+          tableId:f.table,column:f.column,operator:'in',value:f.values,
+        })),
+        ...p.visuals.flatMap((v,vIdx) => (v.filters || []).map((f,fIdx): Filter => ({
+          id:`pbi_visual_flt_${pIdx}_${vIdx}_${fIdx}`,level:'visual',
+          visualId:mappedPages[pIdx].visuals[vIdx].id,tableId:f.table,column:f.column,
+          operator:'in',value:f.values,
+        }))),
+      ]),
+    ];
 
     loadStateFromProject({
       version: String(CURRENT_ENGINE_VERSION),
