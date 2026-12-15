@@ -23,6 +23,13 @@ impl<'a> TableEval<'a> {
     }
 }
 
+// Removing visual filters must never enumerate rows excluded by the current role.
+fn security_visible_indices(model: &DaxModel, table: &DaxTableData, ctx: &FilterContext) -> Vec<usize> {
+    if ctx.rls_row_masks.is_empty() { return (0..table.rows.len()).collect(); }
+    let security = FilterContext { rls_row_masks: ctx.rls_row_masks.clone(), ..Default::default() };
+    model.get_visible_row_indices(&table.name, &security)
+}
+
 pub(super) fn eval_table_expr<'a>(
     expr: &Expr,
     model: &'a DaxModel,
@@ -65,7 +72,7 @@ pub(super) fn eval_table_expr<'a>(
                     } else {
                         let mut cleared = ctx.clone();
                         cleared.clear_column(&tbl.name, column);
-                        ((0..tbl.rows.len()).collect(), cleared)
+                        (security_visible_indices(model, tbl, ctx), cleared)
                     };
                 let mut seen = HashSet::new();
                 let mut values = Vec::new();
@@ -522,7 +529,7 @@ pub(super) fn eval_base_table_expr<'a>(
                 restored
                     .tuple_filters
                     .extend(shadow.tuple_filters.iter().filter(|tf| tf.table == tl).cloned());
-                return Ok((TableEval::Borrowed(tbl), (0..tbl.rows.len()).collect(), restored));
+                return Ok((TableEval::Borrowed(tbl), security_visible_indices(model, tbl, ctx), restored));
             }
             let mut cleared_ctx = ctx.clone();
             cleared_ctx.clear_table(&tbl.name);
@@ -531,7 +538,7 @@ pub(super) fn eval_base_table_expr<'a>(
                     cleared_ctx.clear_table(&rel.to_table);
                 }
             }
-            Ok((TableEval::Borrowed(tbl), (0..tbl.rows.len()).collect(), cleared_ctx))
+            Ok((TableEval::Borrowed(tbl), security_visible_indices(model, tbl, ctx), cleared_ctx))
         }
         Expr::Call { name, args } if name.eq_ignore_ascii_case("VALUES") || name.eq_ignore_ascii_case("DISTINCT") => {
             let tname = extract_table_name(args.first())?;
@@ -679,7 +686,7 @@ fn eval_multicol_table_fn<'a>(
             for c in &cols {
                 cleared.clear_column(&tbl.name, c);
             }
-            ((0..tbl.rows.len()).collect(), cleared)
+            (security_visible_indices(model, tbl, ctx), cleared)
         };
 
     let mut seen = HashSet::new();

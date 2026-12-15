@@ -170,6 +170,9 @@ pub(super) fn eval_containsrow(
     }
     let (table_eval, row_indices, _) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
     let table_data = table_eval.as_ref();
+    if table_data.columns.len() != args.len() - 1 {
+        return Err("CONTAINSROW requires one search value per table column".into());
+    }
     let mut search_keys = Vec::with_capacity(args.len() - 1);
     for a in &args[1..] {
         search_keys.push(evaluate_ast(a, model, ctx, row_stack, vars)?.canonical_key());

@@ -134,8 +134,14 @@ impl Parser {
                 }
                 TokenKind::In => {
                     self.advance();
-                    let list = self.parse_braced_list()?;
-                    left = Expr::InList { expr: Box::new(left), list };
+                    if matches!(self.peek(), TokenKind::LBrace) {
+                        let list = self.parse_braced_list()?;
+                        left = Expr::InList { expr: Box::new(left), list };
+                    } else {
+                        // Reuse the existing table membership evaluator for a table expression.
+                        let table = self.parse_concat()?;
+                        left = Expr::Call { name: "CONTAINSROW".into(), args: vec![table, left] };
+                    }
                 }
                 _ => break,
             }
