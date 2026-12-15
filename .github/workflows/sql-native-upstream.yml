@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - integrations/sql/sqllogictest-bridge.rs
+      - integrations/sql/sqlserver-desktop.rs
+      - integrations/sql/stage-sqlserver-desktop.py
       - integrations/sql/corpus.json
       - integrations/sql/polyglot-qualification.rs
       - apps/desktop/src-tauri/tests/sql_compatibility.rs
@@ -15,6 +17,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: sql-native-upstream-${{ github.ref }}
   cancel-in-progress: true
@@ -126,6 +129,22 @@ jobs:
           cp Cargo.lock "$RUNNER_TEMP/sqlserver-Cargo.lock"
           sha256sum Cargo.lock
           cargo +stable test --locked -p mssql-rs --test trigenys_native -- --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-native.log"
+      - uses: actions/download-artifact@v4
+        with:
+          name: sql-native-upstream-evidence
+          run-id: 49555576990
+          github-token: ${{ github.token }}
+          path: .qualified-sqlserver
+      - name: Resolve staged desktop SQL Server dependency lock
+        run: |
+          set -eo pipefail
+          python3 integrations/sql/stage-sqlserver-desktop.py --qualified-lock .qualified-sqlserver/desktop-sqlserver-Cargo.lock
+          cd apps/desktop/src-tauri
+          cargo check --locked --lib
+          cp Cargo.lock "$RUNNER_TEMP/desktop-sqlserver-Cargo.lock"
+          cp Cargo.toml "$RUNNER_TEMP/desktop-sqlserver-Cargo.toml"
+          sha256sum Cargo.lock
+          cargo test --locked --lib connectors::sqlserver_native::tests::identifiers_are_quoted
       - name: Start isolated real SQL Server and qualify native scalar results
         working-directory: .upstream/mssql
         shell: bash
@@ -136,10 +155,14 @@ jobs:
           export SQL_PASSWORD="$password"
           container="trigenys-mssql-${GITHUB_RUN_ID}"
           trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
-          image=mcr.microsoft.com/mssql/server:2022-CU23-ubuntu-22.04
+          image=mcr.microsoft.com/mssql/server@sha256:0ec7739e1c5ec2f57861facbe1f2b74f1d3e147c7c97edf91eeea920c5944d9c
           docker pull "$image"
           docker image inspect --format '{{json .RepoDigests}}' "$image"
-          docker run -d --name "$container" -p 127.0.0.1:1433:1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$password" "$image"
+          bash scripts/generate_cert.sh
+          chmod 644 mssql.pem
+          chmod 640 mssql.key
+          sudo chgrp 0 mssql.key
+          docker run -d --name "$container" -p 127.0.0.1:1433:1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$password" -v "$PWD/conf/mssql.conf:/var/opt/mssql/mssql.conf:ro" -v "$PWD/mssql.pem:/etc/ssl/certs/mssql.pem:ro" -v "$PWD/mssql.key:/etc/ssl/private/mssql.key:ro" "$image"
           ready=0
           for i in $(seq 1 45); do
             if docker exec "$container" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q 'SELECT 1' >/dev/null 2>&1; then ready=1; break; fi
@@ -148,6 +171,18 @@ jobs:
           test "$ready" = 1
           export TRIGENYS_LIVE_SQLSERVER=1
           cargo +stable test --locked -p mssql-rs --test trigenys_native live_sqlserver_exact_results -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-live.log"
+          reader="Aa9!$(openssl rand -hex 18)"
+          echo "::add-mask::$reader"
+          export TRIGENYS_READER_PASSWORD="$reader"
+          docker exec "$container" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "CREATE LOGIN trigenys_reader WITH PASSWORD='$reader'; USE tempdb; CREATE USER trigenys_reader FOR LOGIN trigenys_reader; CREATE TABLE dbo.trigenys_fixture(id bigint, amount decimal(38,4), missing nvarchar(10), empty_text nvarchar(10)); INSERT INTO dbo.trigenys_fixture VALUES(9007199254740993,CAST('1234567890123456789012345678901234.5678' AS decimal(38,4)),NULL,N''); GRANT SELECT ON dbo.trigenys_fixture TO trigenys_reader;"
+          cd "$GITHUB_WORKSPACE/apps/desktop/src-tauri"
+          cargo test --locked --lib connectors::sqlserver_native::tests::staged_desktop_native_catalog_and_preview -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/desktop-sqlserver-live.log"
+          docker exec "$container" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -Q "USE tempdb; CREATE TABLE dbo.trigenys_arrow_fixture(id bigint NOT NULL, amount decimal(38,4) NOT NULL, day date NOT NULL, note nvarchar(10) NULL); WITH n AS (SELECT TOP (131072) ROW_NUMBER() OVER (ORDER BY (SELECT NULL))-1 AS id FROM sys.all_objects a CROSS JOIN sys.all_objects b) INSERT INTO dbo.trigenys_arrow_fixture SELECT id, CAST('1234567890123456789012345678901234.5678' AS decimal(38,4)), CAST('1969-12-31' AS date), NULL FROM n; GRANT SELECT ON dbo.trigenys_arrow_fixture TO trigenys_reader;"
+          sudo install -m 644 "$GITHUB_WORKSPACE/.upstream/mssql/ca.crt" /usr/local/share/ca-certificates/trigenys-ci-mssql.crt
+          sudo update-ca-certificates
+          cargo test --locked --lib connectors::sqlserver_arrow::tests::live_native_arrow_end_to_end -- --ignored --nocapture 2>&1 | tee "$RUNNER_TEMP/sqlserver-arrow-live.log"
+          sudo rm -f /usr/local/share/ca-certificates/trigenys-ci-mssql.crt
+          sudo update-ca-certificates
       - name: Translate synthetic query families using pinned Polyglot
         working-directory: .upstream/polyglot
         env:
@@ -165,12 +200,12 @@ jobs:
           docker run -d --name "$container" -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16-alpine
           ready=0
           for i in $(seq 1 30); do
-            if docker exec "$container" pg_isready -U postgres >/dev/null 2>&1; then ready=1; break; fi
+            if docker exec "$container" psql -h 127.0.0.1 -U postgres -At -v ON_ERROR_STOP=1 -c 'SELECT 1' 2>/dev/null | grep -qx 1; then ready=1; break; fi
             sleep 1
           done
           test "$ready" = 1
           sql=$(python3 -c 'import json; print(next(c["sql"] for c in json.load(open("integrations/sql/corpus.json"))["cases"] if c["dialect"]=="postgresql" and c["id"]=="integer-division"))')
-          result=$(docker exec "$container" psql -U postgres -At -v ON_ERROR_STOP=1 -c "$sql")
+          result=$(docker exec "$container" psql -h 127.0.0.1 -U postgres -At -v ON_ERROR_STOP=1 -c "$sql")
           [[ "$result" =~ ^-?[0-9]+$ ]]
           printf 'TRIGENYS_POSTGRES_NATIVE_RESULT=[{"n":%s}]\n' "$result" >> "$GITHUB_ENV"
       - name: Qualify translations and explicit native-required route
@@ -194,5 +229,9 @@ jobs:
             ${{ runner.temp }}/sqlserver-native.log
             ${{ runner.temp }}/sqlserver-live.log
             ${{ runner.temp }}/sqlserver-Cargo.lock
+            ${{ runner.temp }}/desktop-sqlserver-Cargo.lock
+            ${{ runner.temp }}/desktop-sqlserver-Cargo.toml
+            ${{ runner.temp }}/desktop-sqlserver-live.log
+            ${{ runner.temp }}/sqlserver-arrow-live.log
           if-no-files-found: warn
           retention-days: 7
