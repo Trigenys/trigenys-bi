@@ -454,6 +454,28 @@ impl DaxModel {
             return (0..tbl.rows.len()).collect();
         }
 
+        let masks=self.compute_visibility_masks(ctx);
+        masks.get(&target_table.trim().to_lowercase()).into_iter()
+            .flat_map(|mask|mask.iter().enumerate())
+            .filter_map(|(i,&visible)|visible.then_some(i)).collect()
+    }
+
+    /// Freeze security restrictions using the base relationship graph, before
+    /// any visual filters or DAX relationship overrides can take effect.
+    /// Keep direct masks even when all rows pass, for virtual blank semantics.
+    pub(crate) fn expand_security_masks(&self, direct:HashMap<String,std::sync::Arc<Vec<bool>>>) -> HashMap<String,std::sync::Arc<Vec<bool>>> {
+        if direct.is_empty(){return direct;}
+        let security=FilterContext{rls_row_masks:direct.clone(),..Default::default()};
+        let mut result=direct;
+        for (table,mask) in self.compute_visibility_masks(&security) {
+            if result.contains_key(&table)||mask.iter().any(|visible|!*visible){
+                result.insert(table,std::sync::Arc::new(mask));
+            }
+        }
+        result
+    }
+
+    fn compute_visibility_masks(&self,ctx:&FilterContext)->HashMap<String,Vec<bool>>{
         // Start with direct column filters on every table
         let mut table_masks: HashMap<String, Vec<bool>> = HashMap::new();
         for (tkey, tdata) in &self.tables {
@@ -732,12 +754,7 @@ impl DaxModel {
             }
         }
 
-        let target_mask = &table_masks[&target_table.to_lowercase()];
-        target_mask
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, &vis)| if vis { Some(idx) } else { None })
-            .collect()
+        table_masks
     }
 
     pub fn evaluate_dax(&self, expression: &str, ctx: &FilterContext) -> Result<DaxValue, String> {

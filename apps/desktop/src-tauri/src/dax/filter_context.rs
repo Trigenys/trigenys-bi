@@ -95,7 +95,7 @@ pub fn build_filter_context(filters: &[NativeFilterInput], model: &DaxModel) -> 
     // ALL/REMOVEFILTERS/ALLSELECTED later — those only touch `ctx.filters`,
     // never `rls_row_masks` — mirroring how real RLS can't be bypassed by DAX).
     if !model.active_roles.is_empty() && !model.roles.is_empty() {
-        ctx.rls_row_masks = build_rls_row_masks(model);
+        ctx.rls_row_masks = model.expand_security_masks(build_rls_row_masks(model));
     }
     // §2.3/§3: ALLSELECTED restores this query's starting ("visual") filter
     // state, not the model's unfiltered state (that's ALL/REMOVEFILTERS).

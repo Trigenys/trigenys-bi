@@ -38,3 +38,15 @@ fn in_accepts_table_expression_and_rejects_mismatched_arity() {
     model.active_roles=vec!["Allowed".into()];
     assert_eq!(model.evaluate_dax("2 IN ALL(Region[ID])",&build_filter_context(&[],&model)).unwrap(),DaxValue::Boolean(false));
 }
+
+#[test]
+fn relationship_override_cannot_remove_precomputed_role_restrictions(){
+    let mut m=fixture();
+    m.active_roles=vec!["Allowed".into()];
+    let ctx=build_filter_context(&[],&m);
+    assert_eq!(m.evaluate_dax("CALCULATE(SUM(Sales[Amount]), CROSSFILTER(Sales[RegionID], Region[ID], NONE))",&ctx).unwrap().as_f64(),Some(10.0));
+    assert_eq!(m.evaluate_dax("CALCULATE(COUNTROWS(ALL(Sales)), CROSSFILTER(Sales[RegionID], Region[ID], NONE))",&ctx).unwrap().as_f64(),Some(1.0));
+    m.active_roles.clear();
+    let ctx=build_filter_context(&[],&m);
+    assert_eq!(m.evaluate_dax("CALCULATE(SUM(Sales[Amount]), CROSSFILTER(Sales[RegionID], Region[ID], NONE))",&ctx).unwrap().as_f64(),Some(1009.0));
+}
