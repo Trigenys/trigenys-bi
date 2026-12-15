@@ -33,6 +33,7 @@ interface PowerBiImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   initialPath?: string | null;
+  initialReport?: string | null;
   onLoaded?: () => void;
 }
 
@@ -40,6 +41,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
   isOpen,
   onClose,
   initialPath,
+  initialReport,
   onLoaded,
 }) => {
   const { loadStateFromProject, setActiveView, projectName, addRecentProject, setShowWelcomeScreen } = useBiStore(
@@ -71,9 +73,9 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
   React.useEffect(() => {
     if (isOpen && initialPath && initialPath.trim()) {
       setManualPath(initialPath);
-      void inspectPath(initialPath);
+      void inspectPath(initialPath, initialReport || undefined);
     }
-  }, [isOpen, initialPath]);
+  }, [isOpen, initialPath, initialReport]);
 
   if (!isOpen) return null;
 
@@ -364,6 +366,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
       version: String(CURRENT_ENGINE_VERSION),
       projectName: summary.projectName || projectName,
       sourcePbipPath: path || summary.rootPath || null,
+      sourcePbipReport: summary.sourceType === 'pbip' ? selectedReport || null : null,
       tables: mappedTables,
       relationships: mappedRelationships,
       measures: mappedMeasures,
@@ -396,8 +399,9 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
     });
 
     addRecentProject({
-      id: `${summary.sourceType}_${summary.rootPath || summary.projectName}`,
-      name: summary.projectName || projectName || 'Projeto Power BI',
+      id: JSON.stringify([summary.sourceType, path || summary.rootPath, selectedReport || null]),
+      name: selectedReport ? `${summary.projectName} — ${selectedReport.replace(/\.Report$/i, '')}` : summary.projectName || projectName || 'Projeto Power BI',
+      report: summary.sourceType === 'pbip' ? selectedReport : undefined,
       type: summary.sourceType === 'pbix' ? 'pbix' : 'pbip',
       path: path || summary.rootPath || undefined,
       openedAt: new Date().toISOString(),

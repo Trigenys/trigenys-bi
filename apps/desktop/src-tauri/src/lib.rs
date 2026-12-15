@@ -129,8 +129,9 @@ fn refresh_table_native(
 fn refresh_pbip_tables(
     state: State<'_, AppState>,
     path: String,
+    selected_report: Option<String>,
 ) -> Result<RefreshPbipResult, String> {
-    let summary = pbi::pbip::open_pbip_project(&PathBuf::from(path), Some(&state.db))?;
+    let summary = pbi::pbip::open_pbip_report(&PathBuf::from(path), Some(&state.db), selected_report.as_deref())?;
     Ok(RefreshPbipResult {
         loaded_tables: summary.loaded_tables,
         warnings: summary.warnings,
