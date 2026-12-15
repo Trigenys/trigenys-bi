@@ -5,7 +5,7 @@ on:
     paths:
       - .github/workflows/dashcraft-qualification.yml
   pull_request:
-    branches: [main, integration/semantic-sql-etl-qualification, work/bi-parallel-wave-70, work/bi-pbip-runtime-integrity]
+    branches: [main, integration/semantic-sql-etl-qualification, work/bi-parallel-wave-70, work/bi-pbip-runtime-integrity, work/bi-native-datatable]
     paths:
       - integrations/dashcraft/inspect.mjs
       - integrations/dashcraft/inspect.test.mjs

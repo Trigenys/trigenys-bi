@@ -34,7 +34,18 @@ pub(super) fn calculate_context_for_args(
         apply_calculate_modifier(e, model, ctx, &mut next_ctx, row_stack, vars)?;
     }
     let mut seen: HashSet<(String, String)> = HashSet::new();
+    let mut seen_membership: HashSet<(String, Vec<String>)> = HashSet::new();
     for e in filters.iter().filter(|e| !removes(e)) {
+        let (candidate, keep) = match e {
+            Expr::Call { name, args } if name.eq_ignore_ascii_case("KEEPFILTERS") && args.len() == 1 => (&args[0], true),
+            _ => (e, false),
+        };
+        if let Expr::Call { name, args } = candidate {
+            if name.eq_ignore_ascii_case("CONTAINSROW") {
+                apply_membership_filter(args, model, ctx, &mut next_ctx, row_stack, vars, keep, &mut seen_membership)?;
+                continue;
+            }
+        }
         let key = match e {
             Expr::Binary { .. } | Expr::InList { .. } | Expr::Unary { .. } =>
                 find_primary_table_col(e).map(|(t, c)| (t.to_lowercase(), c.to_lowercase())),
@@ -206,6 +217,64 @@ pub(super) fn eval_first_last_nonblank(
     Ok(DaxValue::Blank)
 }
 
+// DashCraft's same-table predicate-to-tuple contract, adapted to the
+// existing native filter context. Evaluate the source once in the caller's
+// context and keep exact membership rather than independent column sets.
+fn apply_membership_filter(
+    args: &[Expr], model: &DaxModel, outer_ctx: &FilterContext,
+    next_ctx: &mut FilterContext, row_stack: &[RowContext<'_>], vars: &VarScope,
+    keep: bool, seen: &mut HashSet<(String, Vec<String>)>,
+) -> Result<(), String> {
+    let Some(Expr::TableColRef { table, .. }) = args.get(1) else {
+        return Err("CALCULATE membership requires direct model column references".into());
+    };
+    let target = model.get_table(table).ok_or("Unknown membership target table")?;
+    let mut positions = Vec::new();
+    for arg in &args[1..] {
+        let Expr::TableColRef { table: t, column } = arg else {
+            return Err("CALCULATE membership requires direct model column references".into());
+        };
+        if !t.eq_ignore_ascii_case(table) {
+            return Err("CALCULATE membership requires columns from one table".into());
+        }
+        let idx = target.get_col_idx(column).ok_or("Unknown membership target column")?;
+        if positions.contains(&idx) { return Err("Duplicate membership target column".into()); }
+        positions.push(idx);
+    }
+    let (source, indices, _) = eval_table_expr(&args[0], model, outer_ctx, row_stack, vars)?;
+    let source = source.as_ref();
+    if source.columns.len() != positions.len() {
+        return Err("CONTAINSROW requires one search value per table column".into());
+    }
+    // Normalize column order so equivalent reordered filters intersect.
+    let mut order: Vec<usize> = (0..positions.len()).collect();
+    order.sort_by_key(|&i| positions[i]);
+    let names: Vec<String> = order.iter().map(|&i| target.columns[positions[i]].to_lowercase()).collect();
+    let table_key = target.name.to_lowercase();
+    let repeated = !seen.insert((table_key.clone(), names.clone()));
+    let mut tuples: HashSet<Vec<ValueKey>> = HashSet::new();
+    for row in &target.rows {
+        if indices.iter().any(|&i| {
+            let other = &source.rows[i];
+            other.len() == positions.len() && positions.iter().zip(other).all(|(&p, v)| row[p].strict_equals(v))
+        }) {
+            tuples.insert(order.iter().map(|&i| row[positions[i]].value_key()).collect());
+        }
+    }
+    if keep || repeated {
+        if let Some(prior) = next_ctx.tuple_filters.iter().find(|tf| tf.table == table_key && tf.columns == names) {
+            tuples.retain(|v| prior.tuples.contains(v));
+        }
+    } else {
+        for name in &names {
+            next_ctx.clear_column(&table_key, name);
+            if let Some(ranges) = next_ctx.range_filters.get_mut(&table_key) { ranges.remove(name); }
+        }
+    }
+    next_ctx.set_tuple_filter(&table_key, &names, tuples);
+    Ok(())
+}
+
 pub(super) fn apply_calculate_modifier(
     expr: &Expr,
     model: &DaxModel,
@@ -214,6 +283,9 @@ pub(super) fn apply_calculate_modifier(
     row_stack: &[RowContext<'_>],
     vars: &VarScope,
 ) -> Result<(), String> {
+    if matches!(expr, Expr::Ident(id) if matches!(vars.get(&id.to_lowercase()), Some(VarValue::Table(_))) || model.get_table(id).is_some() && !vars.contains_key(&id.to_lowercase())) {
+        return apply_table_filter(expr, model, outer_ctx, next_ctx, row_stack, vars, false);
+    }
     if let Expr::Call { name, args } = expr {
         let upper = name.trim().to_uppercase();
         match upper.as_str() {
@@ -330,6 +402,9 @@ pub(super) fn apply_calculate_modifier(
                 }
                 "KEEPFILTERS" => {
                     if let Some(inner) = args.first() {
+                        if matches!(inner, Expr::Ident(id) if matches!(vars.get(&id.to_lowercase()), Some(VarValue::Table(_))) || model.get_table(id).is_some() && !vars.contains_key(&id.to_lowercase())) {
+                            return apply_table_filter(inner, model, outer_ctx, next_ctx, row_stack, vars, true);
+                        }
                         let is_table_filter = matches!(
                             inner,
                             Expr::Call { name, .. } if matches!(
@@ -592,17 +667,28 @@ pub(super) fn apply_treatas(
     keep: bool,
 ) -> Result<(), String> {
     if args.len() < 2 {
-        return Ok(());
+        return Err("TREATAS requires a table and target columns".into());
     }
     let (src_tbl, src_indices, _) = eval_table_expr(&args[0], model, outer_ctx, row_stack, vars)?;
     let src_data = src_tbl.as_ref();
+    if src_data.columns.len() != args.len() - 1 {
+        return Err("TREATAS requires one target column per source column".into());
+    }
+    if src_indices.iter().any(|&i| src_data.rows[i].len() != src_data.columns.len()) {
+        return Err("TREATAS source contains an invalid row width".into());
+    }
     let mut by_table: HashMap<String, Vec<(usize, String)>> = HashMap::new();
+    let mut seen = HashSet::new();
     for (col_pos, col_expr) in args[1..].iter().enumerate() {
-        if let Expr::TableColRef { table, column } = col_expr {
-            if model.get_table(table).is_some() {
-                by_table.entry(table.clone()).or_default().push((col_pos, column.clone()));
-            }
+        let Expr::TableColRef { table, column } = col_expr else {
+            return Err("TREATAS targets must be model columns".into());
+        };
+        let target = model.get_table(table).ok_or("Unknown TREATAS target table")?;
+        let idx = target.get_col_idx(column).ok_or("Unknown TREATAS target column")?;
+        if !seen.insert((target.name.to_lowercase(), idx)) {
+            return Err("Duplicate TREATAS target column".into());
         }
+        by_table.entry(target.name.clone()).or_default().push((col_pos, target.columns[idx].clone()));
     }
     for (table, cols) in by_table {
         if cols.len() == 1 {

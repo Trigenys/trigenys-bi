@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, integration/vetrobi-source, integration/semantic-sql-etl-qualification, work/bi-parallel-wave-70, work/bi-pbip-runtime-integrity]
+    branches: [main, integration/vetrobi-source, integration/semantic-sql-etl-qualification, work/bi-parallel-wave-70, work/bi-pbip-runtime-integrity, work/bi-native-datatable]
   workflow_dispatch:
 permissions:
   contents: read

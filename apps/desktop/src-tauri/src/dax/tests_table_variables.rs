@@ -32,3 +32,37 @@ fn table_return_var_block_supports_calculated_table(){
     assert_eq!(result.rows.len(),1);
     assert_eq!(result.rows[0][0].as_f64(),Some(2.0));
 }
+
+#[test]
+fn calculate_direct_table_variables_and_treatas_validation() {
+    let m = fixture();
+    let c = build_filter_context(&[], &m);
+    assert_eq!(m.evaluate_dax("VAR A = FILTER(ALL(Products[ID]), Products[ID] = 2) RETURN CALCULATE(COUNTROWS(Products), A)", &c).unwrap().as_f64(), Some(1.0));
+    assert_eq!(m.evaluate_dax("VAR A = {2,3} RETURN CALCULATE(COUNTROWS(Products), Products[ID] IN A)", &c).unwrap().as_f64(), Some(2.0));
+    for expr in [
+        "CALCULATE(COUNTROWS(Products), TREATAS({1}, Products[ID], Orders[ID]))",
+        "CALCULATE(COUNTROWS(Products), TREATAS({(1,2)}, Products[ID]))",
+        "CALCULATE(COUNTROWS(Products), TREATAS({1}, Products[Missing]))",
+        "CALCULATE(COUNTROWS(Products), TREATAS({(1,2)}, Products[ID], Products[ID]))",
+    ] { assert!(m.evaluate_dax(expr, &c).is_err(), "{expr}"); }
+}
+
+#[test]
+fn calculate_membership_preserves_tuple_correlation_and_keepfilters() {
+    let mut m = DaxModel::new();
+    m.sync_from_payload(DaxModelSyncPayload {
+        tables: vec![DaxTableInput {
+            name: "Pairs".into(), columns: vec!["A".into(),"B".into()],
+            rows: vec![json!({"A":1,"B":"x"}),json!({"A":1,"B":"y"}),json!({"A":2,"B":"x"}),json!({"A":2,"B":"y"})]
+                .into_iter().map(|r| r.as_object().unwrap().clone()).collect(), ..Default::default()
+        }], relationships:vec![], measures:vec![], functions:vec![],
+    });
+    let c = build_filter_context(&[], &m);
+    let expr = "CALCULATE(COUNTROWS(Pairs), (Pairs[A],Pairs[B]) IN {(1,\"x\"),(2,\"y\")})";
+    assert_eq!(m.evaluate_dax(expr, &c).unwrap().as_f64(), Some(2.0));
+    let restricted = build_filter_context(&[NativeFilterInput{table_id:"Pairs".into(),column:"A".into(),values:vec![json!(1)],..Default::default()}],&m);
+    assert_eq!(m.evaluate_dax(expr, &restricted).unwrap().as_f64(), Some(2.0));
+    assert_eq!(m.evaluate_dax("CALCULATE(COUNTROWS(Pairs), KEEPFILTERS((Pairs[A],Pairs[B]) IN {(1,\"x\"),(2,\"y\")}))",&restricted).unwrap().as_f64(),Some(1.0));
+    assert_eq!(m.evaluate_dax("CALCULATE(COUNTROWS(Pairs), (Pairs[A],Pairs[B]) IN {(1,\"x\"),(2,\"y\")}, (Pairs[B],Pairs[A]) IN {(\"x\",1),(\"x\",2)})",&c).unwrap().as_f64(),Some(1.0));
+    assert!(m.evaluate_dax("CALCULATE(COUNTROWS(Pairs), (Pairs[A],Pairs[B]) IN {1})",&c).is_err());
+}
