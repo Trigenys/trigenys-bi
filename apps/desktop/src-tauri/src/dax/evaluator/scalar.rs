@@ -127,8 +127,14 @@ pub(super) fn eval_divide(
     row_stack: &[RowContext<'_>],
     vars: &HashMap<String, DaxValue>,
 ) -> Result<DaxValue, String> {
-    let num = eval_arg(args, 0, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0);
+    let numerator = eval_arg(args, 0, model, ctx, row_stack, vars)?;
     let den = eval_arg(args, 1, model, ctx, row_stack, vars)?.as_f64().unwrap_or(0.0);
+    // MetricCraft observed case 0034: BLANK numerator takes precedence over
+    // the alternate result, even if the denominator is zero.
+    if numerator.is_blank() {
+        return Ok(DaxValue::Blank);
+    }
+    let num = numerator.as_f64().unwrap_or(0.0);
     if den.abs() < 1e-12 {
         if args.len() >= 3 {
             eval_arg(args, 2, model, ctx, row_stack, vars)
