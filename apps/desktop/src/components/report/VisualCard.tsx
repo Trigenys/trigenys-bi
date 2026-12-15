@@ -92,13 +92,17 @@ const DataVisualCard: React.FC<VisualCardProps> = React.memo(({ visual, isSelect
   const cardRef = useRef<HTMLDivElement>(null);
   const didDragMoveRef = useRef(false);
   const storeFilters = useBiStore(s => s.filters);
-  // Filtros temporários do popover de dica de ferramenta (categoria/legenda do ponto sob o mouse)
-  // se somam aos filtros normais só para esta instância, sem tocar no store.
-  const filters = useMemo(
-    () => (extraFilters && extraFilters.length ? [...storeFilters, ...extraFilters] : storeFilters),
-    [storeFilters, extraFilters]
-  );
   const pages = useBiStore(s => s.pages);
+  const ownerPage = pages.find(p => p.visuals.some(v => v.id === visual.id))?.id;
+  // Imported page/visual scopes must not leak into unrelated queries.
+  const filters = useMemo(() => {
+    const scoped = storeFilters.filter(f => {
+      if (f.level === 'page' && f.visualId && f.id.startsWith('pbi_flt_')) return f.visualId === ownerPage;
+      if (f.level === 'visual' && f.visualId && f.id.startsWith('pbi_visual_flt_')) return f.visualId === visual.id;
+      return true;
+    });
+    return extraFilters?.length ? [...scoped,...extraFilters] : scoped;
+  }, [storeFilters,extraFilters,ownerPage,visual.id]);
   const tables = useBiStore(s => s.tables);
   const measures = useBiStore(s => s.measures);
   const setCrossFilter = useBiStore(s => s.setCrossFilter);

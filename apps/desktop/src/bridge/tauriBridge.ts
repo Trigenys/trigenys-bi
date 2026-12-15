@@ -215,6 +215,7 @@ export interface PbiFunctionMeta {
 }
 
 export interface PbiProjectSummary {
+  reportFilters?: (PbiFilterMeta & { operator: 'in' | 'notIn' })[];
   sourceType: 'pbip' | 'pbix';
   projectName: string;
   rootPath: string;
@@ -237,6 +238,7 @@ export interface ExportPbipFilter {
 }
 
 export interface ExportPbipPayload {
+  reportFilters?: { table: string; column: string; operator: 'in' | 'notIn'; values: string[] }[];
   projectName: string;
   tables: {
     name: string;
