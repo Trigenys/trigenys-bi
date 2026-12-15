@@ -13,11 +13,49 @@ pub(super) fn eval_calculate(
     if args.is_empty() {
         return Err("CALCULATE requer ao menos 1 argumento".to_string());
     }
-    let mut next_ctx = apply_context_transition(model, ctx, row_stack);
-    for filter_expr in &args[1..] {
-        apply_calculate_modifier(filter_expr, model, ctx, &mut next_ctx, row_stack, vars)?;
-    }
+    let next_ctx = calculate_context_for_args(&args[1..], model, ctx, row_stack, vars)?;
     evaluate_ast(&args[0], model, &next_ctx, &[], vars)
+}
+
+/// Scoped adaptation of MetricCraft's modifier-before-filter ordering and
+/// intersection of repeated boolean column filters (observed case 0031).
+/// The caller's filter context still supplies each predicate's evaluation.
+pub(super) fn calculate_context_for_args(
+    filters: &[Expr],
+    model: &DaxModel,
+    ctx: &FilterContext,
+    row_stack: &[RowContext<'_>],
+    vars: &HashMap<String, DaxValue>,
+) -> Result<FilterContext, String> {
+    let mut next_ctx = apply_context_transition(model, ctx, row_stack);
+    let removes = |e: &Expr| matches!(e, Expr::Call { name, .. }
+        if matches!(name.to_ascii_uppercase().as_str(), "ALL" | "ALLEXCEPT" | "REMOVEFILTERS"));
+    for e in filters.iter().filter(|e| removes(e)) {
+        apply_calculate_modifier(e, model, ctx, &mut next_ctx, row_stack, vars)?;
+    }
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    for e in filters.iter().filter(|e| !removes(e)) {
+        let key = match e {
+            Expr::Binary { .. } | Expr::InList { .. } | Expr::Unary { .. } =>
+                find_primary_table_col(e).map(|(t, c)| (t.to_lowercase(), c.to_lowercase())),
+            _ => None,
+        };
+        let prior = key.as_ref().and_then(|(t, c)| {
+            if seen.contains(&(t.clone(), c.clone())) {
+                next_ctx.filters.get(t).and_then(|cols| cols.get(c)).cloned()
+            } else { None }
+        });
+        apply_calculate_modifier(e, model, ctx, &mut next_ctx, row_stack, vars)?;
+        if let Some((t, c)) = key {
+            if let Some(prior) = prior {
+                if let Some(current) = next_ctx.filters.get_mut(&t).and_then(|cols| cols.get_mut(&c)) {
+                    current.retain(|v| prior.contains(v));
+                }
+            }
+            seen.insert((t, c));
+        }
+    }
+    Ok(next_ctx)
 }
 
 /// DAX `SELECTEDVALUE`.
@@ -600,7 +638,7 @@ pub(super) fn apply_treatas(
 /// FILTER's own argument, or any other table-producing call used *directly*
 /// as a CALCULATE modifier (SUMMARIZE/VALUES/ADDCOLUMNS as a filter,
 /// CALCULATETABLE, set ops...). A physical table is filtered through its
-/// first (key) column; a synthetic table filters every column that has model
+/// full row tuples; a synthetic table filters every column that has model
 /// lineage, grouped by source table so that 2+ lineage columns from the SAME
 /// table become one tuple filter instead of independent per-column filters.
 /// `keep`: KEEPFILTERS semantics — intersect with any filter already on the
@@ -619,7 +657,9 @@ pub(super) fn apply_table_filter(
     let tbl = tbl_eval.as_ref();
     let filter_cols: Vec<(usize, String, String)> = match &tbl_eval {
         TableEval::Borrowed(_) => {
-            tbl.columns.first().map(|c| vec![(0, tbl.name.clone(), c.clone())]).unwrap_or_default()
+            // The first column is not necessarily a key. Preserve the actual row
+            // combinations using the existing tuple-filter representation.
+            tbl.columns.iter().enumerate().map(|(i, c)| (i, tbl.name.clone(), c.clone())).collect()
         }
         TableEval::Owned(_) => {
             (0..tbl.columns.len()).filter_map(|i| column_lineage(model, tbl, i).map(|(t, c)| (i, t, c))).collect()

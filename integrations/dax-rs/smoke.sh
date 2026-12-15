@@ -16,3 +16,5 @@ wget -q -T 15 -O /out/models.json http://127.0.0.1:3000/models
 wget -q -T 15 -O /out/tables.json http://127.0.0.1:3000/models/TrigenysSynthetic/tables
 wget -q -T 15 -O /out/valid.json --header='Content-Type: text/plain' --post-data='EVALUATE ROW("Total", [Total Sales])' http://127.0.0.1:3000/models/TrigenysSynthetic/dax/validate
 wget -q -T 15 -O /out/query.json --header='Content-Type: text/plain' --post-data='EVALUATE ROW("Total", [Total Sales], "Rows", COUNTROWS(Sales))' http://127.0.0.1:3000/models/TrigenysSynthetic/dax/evaluate
+wget -q -T 15 -O /out/blank.json --header='Content-Type: text/plain' --post-data='EVALUATE ROW("Blank", BLANK(), "Zero", 0)' http://127.0.0.1:3000/models/TrigenysSynthetic/dax/evaluate
+wget -q -T 15 -O /out/rows.json --header='Content-Type: text/plain' --post-data='EVALUATE Sales ORDER BY Sales[Id]' http://127.0.0.1:3000/models/TrigenysSynthetic/dax/evaluate

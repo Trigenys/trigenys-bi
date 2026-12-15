@@ -1,0 +1,5 @@
+# CALCULATE observed parity increment
+
+Refs #14 and #12. Reuse the ordering and intersection principles from MetricCraft's pinned calculate.rs (46fd30d55b11d1ae14d7b817618ec4ea8d7158c5, MIT notice retained). In the existing VetroBI evaluator, run ALL/ALLEXCEPT/REMOVEFILTERS before the other arguments; intersect repeated boolean predicates on the same primary column within one call; preserve physical table row combinations through the existing tuple filter. Share this path with CALCULATETABLE. Existing RLS masks are not altered.
+
+The full original MetricCraft ROW query 0031 is now a mandatory query-level regression, alongside the 28 scalar characterization cases. No expected values changed. Scope is limited: full expanded-table semantics, tuple marginalization, range filters, complex multi-column predicates and arbitrary modifier combinations remain to qualify. This is not a full port of MetricCraft's evaluator or proof of complete DAX compatibility. CI must pass before merge and issue closure.

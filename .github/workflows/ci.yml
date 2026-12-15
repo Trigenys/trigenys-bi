@@ -91,6 +91,11 @@ jobs:
       - name: Run Rust tests (unit + DAX conformance corpus)
         working-directory: apps/desktop/src-tauri
         run: cargo test --locked --lib --test dax_corpus
+      - name: Verify generated DAX conformance report against native results
+        working-directory: apps/desktop
+        run: |
+          node scripts/dax-conformance-report.mjs
+          git diff --exit-code -- src/data/daxConformance.json docs/DAX_CONFORMANCE.md
       - name: Publish observed DAX parity characterization
         if: always()
         working-directory: apps/desktop/tests/dax-corpus
@@ -160,6 +165,14 @@ jobs:
         run: cargo test --locked --lib --test dax_corpus
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
+      - name: Generate and verify native Trigenys icons
+        shell: pwsh
+        run: |
+          $before = (Get-FileHash src-tauri/icons/icon.ico).Hash
+          pnpm run brand:icons
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $after = (Get-FileHash src-tauri/icons/icon.ico).Hash
+          if ($before -eq $after) { throw "Inherited icon was not replaced" }
       - name: Build Tauri release binary + MSI bundle
         run: pnpm tauri build --bundles msi
   verdict:

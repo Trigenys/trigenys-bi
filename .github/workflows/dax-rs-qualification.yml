@@ -31,6 +31,12 @@ jobs:
           test "$(git rev-parse HEAD)" = "da4f473494a55bf6af20ee0e47c54ff6e75e502e"
           test -f LICENSE
           grep -q 'AGPL-3.0-or-later' Cargo.toml
+      - name: Apply reviewed row-major REST correction to exact upstream source
+        working-directory: .upstream/dax-rs
+        run: |
+          git apply --check "$GITHUB_WORKSPACE/integrations/dax-rs/patches/0001-rest-row-major.patch"
+          git apply "$GITHUB_WORKSPACE/integrations/dax-rs/patches/0001-rest-row-major.patch"
+          git diff --check
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
