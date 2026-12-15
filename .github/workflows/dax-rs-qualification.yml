@@ -1,0 +1,47 @@
+name: dax-rs Enterprise qualification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - integrations/dax-rs/**
+      - .github/workflows/dax-rs-qualification.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dax-rs-qualification-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  synthetic-rest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: daxrs/dax-rs
+          ref: da4f473494a55bf6af20ee0e47c54ff6e75e502e
+          path: .upstream/dax-rs
+          persist-credentials: false
+      - name: Verify source revision and license
+        working-directory: .upstream/dax-rs
+        run: |
+          test "$(git rev-parse HEAD)" = "da4f473494a55bf6af20ee0e47c54ff6e75e502e"
+          test -f LICENSE
+          grep -q 'AGPL-3.0-or-later' Cargo.toml
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate original tiny synthetic fixture
+        run: |
+          python -m pip install duckdb==1.4.3
+          python integrations/dax-rs/fixture.py "$RUNNER_TEMP/dax-fixture"
+          mkdir "$RUNNER_TEMP/dax-out"
+      - name: Build existing server, locked dependencies
+        run: docker build --file integrations/dax-rs/Dockerfile.qualification --tag trigenys-dax-rs-qualification .upstream/dax-rs
+      - name: Run existing server without network access
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp:rw,size=128m --cap-drop ALL --security-opt no-new-privileges --memory 2g --cpus 2 --pids-limit 128 --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/dax-fixture:/fixture:ro" -v "$RUNNER_TEMP/dax-out:/out:rw" -v "$PWD/integrations/dax-rs/smoke.sh:/smoke.sh:ro" trigenys-dax-rs-qualification /bin/sh /smoke.sh
+          python integrations/dax-rs/verify.py "$RUNNER_TEMP/dax-out"
