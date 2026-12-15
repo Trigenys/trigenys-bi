@@ -131,7 +131,7 @@ jobs:
 
   windows:
     needs: impact
-    if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows') }}
+    if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows') || contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
     defaults:
       run:
         working-directory: apps/desktop
@@ -152,10 +152,12 @@ jobs:
           shared-key: windows
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pnpm/action-setup@v4
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'frontend') || contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
         with:
           version: 12
           package_json_file: apps/desktop/package.json
       - uses: actions/setup-node@v4
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'frontend') || contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
         with:
           node-version: 22
           cache: pnpm
@@ -164,8 +166,18 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test --locked --lib --test dax_corpus
       - name: Install frontend dependencies
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'frontend') || contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
         run: pnpm install --frozen-lockfile
+      - name: Check Windows native binary compilation
+        if: ${{ !contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
+        working-directory: apps/desktop/src-tauri
+        run: cargo check --locked --bins
+      - name: Build Windows frontend without packaging
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'frontend') && !contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
+        run: pnpm run build
       - name: Inventory Windows dependencies and declared licenses
+        id: licenses
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -179,6 +191,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Dependency inventory failed" }
           Get-Content (Join-Path $dir 'summary.json') | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
       - name: Upload dependency review evidence (no binaries or raw reports)
+        id: license_evidence
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
         uses: actions/upload-artifact@v4
         with:
           name: windows-dependency-review-${{ github.run_id }}
@@ -188,6 +202,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Generate and verify native Trigenys icons
+        id: icons
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
         shell: pwsh
         run: |
           $before = (Get-FileHash src-tauri/icons/icon.ico).Hash
@@ -196,8 +212,12 @@ jobs:
           $after = (Get-FileHash src-tauri/icons/icon.ico).Hash
           if ($before -eq $after) { throw "Inherited icon was not replaced" }
       - name: Build Tauri release binary + MSI bundle
+        id: build_msi
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
         run: pnpm tauri build --bundles msi
       - name: MSI installation and executable qualification (no artifact publication)
+        id: msi_qualification
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -225,30 +245,49 @@ jobs:
           }
           if ($exe -and (Test-Path -LiteralPath $exe[0])) { throw "Binary remained after uninstall" }
           Write-Host "MSI install, CLI version and uninstall PASS; signature status recorded, not approved."
+      - name: Assert selected installer steps actually ran
+        if: always()
+        shell: pwsh
+        env:
+          PACKAGE_REQUIRED: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
+          LICENSES: ${{ steps.licenses.outcome }}
+          LICENSE_EVIDENCE: ${{ steps.license_evidence.outcome }}
+          ICONS: ${{ steps.icons.outcome }}
+          BUILD_MSI: ${{ steps.build_msi.outcome }}
+          MSI_QUALIFICATION: ${{ steps.msi_qualification.outcome }}
+        run: |
+          $expected = if ($env:PACKAGE_REQUIRED -eq 'true') { 'success' } else { 'skipped' }
+          foreach ($step in @($env:LICENSES, $env:LICENSE_EVIDENCE, $env:ICONS, $env:BUILD_MSI, $env:MSI_QUALIFICATION)) {
+            if ($step -ne $expected) { throw "Installer outcome '$step' differs from '$expected'" }
+          }
+          Write-Host "Installer gate required=$env:PACKAGE_REQUIRED; verified outcome=$expected"
   verdict:
     if: always()
     needs: [impact, frontend, rust, windows]
     runs-on: ubuntu-latest
     steps:
       - name: Verify required gates
-        env:
-          IMPACT: ${{ needs.impact.result }}
-          FRONTEND: ${{ needs.frontend.result }}
-          RUST: ${{ needs.rust.result }}
-          WINDOWS: ${{ needs.windows.result }}
-          GATES: ${{ needs.impact.outputs.gates }}
-        run: |
-          set -euo pipefail
-          test "$IMPACT" = success
-          for gate in frontend rust windows; do
-            case "$gate" in
-              frontend) result="$FRONTEND" ;;
-              rust) result="$RUST" ;;
-              windows) result="$WINDOWS" ;;
-            esac
-            if jq -e --arg gate "$gate" 'index($gate) != null' <<< "$GATES" >/dev/null; then
-              test "$result" = success
-            else
-              test "$result" = skipped
-            fi
-          done
+        uses: EagleFox31/appfactory-project-automation/actions/impact-terminal@b3c652a06e8e8c907dbe8c56a0bfdccd5d35fe64
+        with:
+          needs_json: ${{ toJSON(needs) }}
+          policy_json: '{"impactJob":"impact","gateJobs":{"frontend":["frontend"],"rust":["rust"],"windows":["windows"],"windows-package":["windows"]},"alwaysJobs":[]}'
+      - name: Checkout consumer routing policy for regression tests
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Checkout pinned shared Impact runtime for regression tests
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
+        uses: actions/checkout@v4
+        with:
+          repository: EagleFox31/appfactory-project-automation
+          ref: 20c6b99e8dd063a1cac72a5fc2cfa38829a1b899
+          path: .impact-test-runtime
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
+        with:
+          node-version: '22'
+      - name: Qualify consumer routing with the real shared Impact engine
+        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
+        run: node --test .github/tests/impact-routing.test.mjs
