@@ -124,7 +124,7 @@ impl DuckDbStore {
     }
 }
 
-fn execute_typed(conn:&duckdb::Connection,sql:&str,max_rows:usize,max_cell_bytes:usize,params:&[duckdb::types::Value])->Result<TypedSqlResult,String>{
+pub(crate) fn execute_typed(conn:&duckdb::Connection,sql:&str,max_rows:usize,max_cell_bytes:usize,params:&[duckdb::types::Value])->Result<TypedSqlResult,String>{
         let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
         let stream = stmt.stream_arrow(duckdb::params_from_iter(params.iter())).map_err(|e| e.to_string())?;
         let schema = stream.get_schema();

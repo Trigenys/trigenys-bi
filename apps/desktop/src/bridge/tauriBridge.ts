@@ -1223,6 +1223,10 @@ export async function dbQueryPreview(
   return await invoke<DbPreviewResult>('db_query_preview', { connectionId, sql, limit: limit ?? null });
 }
 
+export async function dbQueryPreviewTyped(connectionId:string,sql:string,limit?:number):Promise<TypedSqlResult>{
+  return validateTypedSqlResult(await invoke<unknown>('db_query_preview_typed',{connectionId,sql,limit:limit??null}));
+}
+
 export async function dbImportTable(
   connectionId: string,
   source: DbImportSource,
