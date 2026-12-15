@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { analyzeImpact } from '../../.impact-test-runtime/src/impact/engine.mjs';
 const config = JSON.parse(readFileSync(new URL('../appfactory-impact.json', import.meta.url), 'utf8'));
-const full = ['frontend','rust','windows','windows-package','sql-analytical'];
+const full = ['frontend','rust','windows','windows-package'];
 const cases = [
-  ['SQL engine', ['apps/desktop/src-tauri/src/engine/typed_sql.rs'], ['rust','windows','sql-analytical']],
+  ['SQL engine', ['apps/desktop/src-tauri/src/engine/typed_sql.rs'], ['rust','windows']],
   ['DAX engine', ['apps/desktop/src-tauri/src/dax/mod.rs'], ['rust','windows']],
-  ['SQL corpus', ['integrations/sql/qualify-tpch.py'], ['rust','sql-analytical']],
+  ['SQL corpus', ['integrations/sql/qualify-tpch.py'], ['rust']],
   ['SQL workflow', ['.github/workflows/sql-tpch.yml'], ['rust']],
   ['Frontend component', ['apps/desktop/src/components/data/DataView.tsx'], ['frontend','windows']],
   ['DAX fixtures', ['apps/desktop/tests/dax-corpus/example.json'], ['frontend','rust','windows']],

@@ -45,7 +45,7 @@ jobs:
 
   rust:
     needs: impact
-    if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'rust') || contains(fromJSON(needs.impact.outputs.gates), 'sql-analytical') }}
+    if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'rust') }}
     defaults:
       run:
         working-directory: apps/desktop
@@ -128,59 +128,6 @@ jobs:
       - name: Verify Tauri binary compilation
         working-directory: apps/desktop/src-tauri
         run: cargo check --locked --bins
-
-      - uses: actions/checkout@v4
-        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'sql-analytical') }}
-        with:
-          repository: duckdb/duckdb
-          ref: 8d78114e90a53823803660bf821f6073ac87da8c
-          path: .upstream/duckdb
-          persist-credentials: false
-          sparse-checkout: |
-            extension/tpch/dbgen
-            extension/tpcds/dsdgen
-      - uses: actions/setup-python@v5
-        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'sql-analytical') }}
-        with:
-          python-version: '3.12'
-      - name: Build typed application adapter once
-        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'sql-analytical') }}
-        working-directory: apps/desktop/src-tauri
-        run: cargo build --locked --example sql_tpch_bridge
-      - name: Install version-matched fixture generator
-        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'sql-analytical') }}
-        run: python -m pip install --only-binary=:all: duckdb==2.0.1
-      - name: Compare both original upstream corpora
-        id: analytical_results
-        if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'sql-analytical') }}
-        working-directory: ${{ github.workspace }}
-        run: |
-          set -eo pipefail
-          test "$(git -C .upstream/duckdb rev-parse HEAD)" = 8d78114e90a53823803660bf821f6073ac87da8c
-          result=0
-          for benchmark in tpch tpcds; do
-            source=extension/tpch/dbgen
-            if [[ "$benchmark" == tpcds ]]; then source=extension/tpcds/dsdgen; fi
-            python integrations/sql/qualify-tpch.py --benchmark "$benchmark" --root ".upstream/duckdb/$source" --bridge apps/desktop/src-tauri/target/debug/examples/sql_tpch_bridge --database "$RUNNER_TEMP/$benchmark.duckdb" 2>&1 | tee "$RUNNER_TEMP/$benchmark-evidence.log" || result=1
-          done
-          exit "$result"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sql-analytical-evidence
-          path: |
-            ${{ runner.temp }}/tpch-evidence.log
-            ${{ runner.temp }}/tpcds-evidence.log
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Assert selected analytical comparisons ran
-        if: always()
-        working-directory: ${{ github.workspace }}
-        env:
-          REQUIRED: ${{ contains(fromJSON(needs.impact.outputs.gates), 'sql-analytical') }}
-          OUTCOME: ${{ steps.analytical_results.outcome }}
-        run: |
-          if [[ "$REQUIRED" == true ]]; then test "$OUTCOME" = success; else test "$OUTCOME" = skipped; fi
 
   windows:
     needs: impact
@@ -323,7 +270,7 @@ jobs:
         uses: EagleFox31/appfactory-project-automation/actions/impact-terminal@b3c652a06e8e8c907dbe8c56a0bfdccd5d35fe64
         with:
           needs_json: ${{ toJSON(needs) }}
-          policy_json: '{"impactJob":"impact","gateJobs":{"frontend":["frontend"],"rust":["rust"],"windows":["windows"],"windows-package":["windows"],"sql-analytical":["rust"]},"alwaysJobs":[]}'
+          policy_json: '{"impactJob":"impact","gateJobs":{"frontend":["frontend"],"rust":["rust"],"windows":["windows"],"windows-package":["windows"]},"alwaysJobs":[]}'
       - name: Checkout consumer routing policy for regression tests
         if: ${{ contains(fromJSON(needs.impact.outputs.gates), 'windows-package') }}
         uses: actions/checkout@v4

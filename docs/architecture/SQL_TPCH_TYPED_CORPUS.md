@@ -14,3 +14,6 @@ Second trigger correction: no specialized run appeared even after moving jobs in
 
 
 Provider run 49547321814 failed before allocating any jobs; detailed validation annotation was not accessible. The analytical steps now reuse the existing Linux Rust job and its checkout/toolchain/cache, preserve the verdict identity, and assert selected comparisons actually succeeded. Main synchronized with the qualified DataFusion NULL fix. Actual benchmarks remain pending.
+
+
+Third trigger correction: run 49548570323 again failed before job allocation in main CI. Instead of changing the AppFactory consumer contract further without provider validation details, restore main CI/Impact unchanged and extend the already proven native upstream workflow with analytical steps and matching path triggers. This keeps FinOps intact and reuses the same cache and runner as DuckDB/DataFusion/Babelfish qualification. The existing specialized workflow's result must be green before merging; no claim that its gate is branch-required. The shared workflow must be reconciled with #43/#54 before merge. No benchmark results yet.

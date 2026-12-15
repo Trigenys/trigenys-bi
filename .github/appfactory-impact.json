@@ -58,8 +58,7 @@
         "frontend",
         "rust",
         "windows",
-        "windows-package",
-        "sql-analytical"
+        "windows-package"
       ]
     },
     "sqlQualification": {
@@ -100,20 +99,7 @@
         "frontend",
         "rust",
         "windows",
-        "windows-package",
-        "sql-analytical"
-      ]
-    },
-    "analytical": {
-      "paths": [
-        "apps/desktop/src-tauri/src/engine/typed_sql.rs",
-        "apps/desktop/src-tauri/src/engine/duckdb_store.rs",
-        "apps/desktop/src-tauri/examples/sql_tpch_bridge.rs",
-        "integrations/sql/qualify-tpch.py",
-        "apps/desktop/src-tauri/Cargo.*"
-      ],
-      "gates": [
-        "sql-analytical"
+        "windows-package"
       ]
     }
   }

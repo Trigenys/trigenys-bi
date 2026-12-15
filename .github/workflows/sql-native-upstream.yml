@@ -4,6 +4,9 @@ on:
     branches: [main]
     paths:
       - integrations/sql/sqllogictest-bridge.rs
+      - integrations/sql/qualify-tpch.py
+      - apps/desktop/src-tauri/examples/sql_tpch_bridge.rs
+      - apps/desktop/src-tauri/Cargo.lock
       - integrations/sql/qualify-babelfish.py
       - apps/desktop/src-tauri/examples/sql_corpus_bridge.rs
       - apps/desktop/src-tauri/src/engine/**
@@ -35,6 +38,8 @@ jobs:
           path: .upstream/duckdb
           persist-credentials: false
           sparse-checkout: |
+            extension/tpch/dbgen
+            extension/tpcds/dsdgen
             test/sql/setops
             test/sql/window
             test/sql/pivot
@@ -100,6 +105,21 @@ jobs:
           test "$(git -C .upstream/babelfish rev-parse HEAD)" = b55c6fb9fb3ae3d3b363f583b3a7a16c76802664
           test "$(git -C .upstream/sqlglot rev-parse HEAD)" = 98782638dd6dbdedebad0e6ff6edc6e69598b81e
           python3 integrations/sql/qualify-babelfish.py --root .upstream/babelfish/test/JDBC --bridge apps/desktop/src-tauri/target/debug/examples/sql_corpus_bridge 2>&1 | tee "$RUNNER_TEMP/sql-babelfish.log"
+      - name: Build analytical adapter using existing Rust cache
+        working-directory: apps/desktop/src-tauri
+        run: cargo build --locked --example sql_tpch_bridge
+      - name: Install DuckDB fixture generator
+        run: python3 -m pip install --only-binary=:all: duckdb==2.0.1
+      - name: Qualify both unchanged analytical corpora
+        run: |
+          set -eo pipefail
+          result=0
+          for benchmark in tpch tpcds; do
+            source=extension/tpch/dbgen
+            if [[ "$benchmark" == tpcds ]]; then source=extension/tpcds/dsdgen; fi
+            python3 integrations/sql/qualify-tpch.py --benchmark "$benchmark" --root ".upstream/duckdb/$source" --bridge apps/desktop/src-tauri/target/debug/examples/sql_tpch_bridge --database "$RUNNER_TEMP/$benchmark.duckdb" 2>&1 | tee "$RUNNER_TEMP/$benchmark-evidence.log" || result=1
+          done
+          exit "$result"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -107,5 +127,7 @@ jobs:
           path: |
             ${{ runner.temp }}/sql-native-upstream.log
             ${{ runner.temp }}/sql-babelfish.log
+            ${{ runner.temp }}/tpch-evidence.log
+            ${{ runner.temp }}/tpcds-evidence.log
           if-no-files-found: warn
           retention-days: 7
