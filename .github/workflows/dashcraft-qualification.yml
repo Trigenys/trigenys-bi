@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - integrations/dashcraft/**
+      - apps/desktop/src-tauri/tests/dashcraft_exchange.rs
       - .github/workflows/dashcraft-qualification.yml
   workflow_dispatch:
 permissions:
@@ -22,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test integrations/dashcraft/inspect.test.mjs
+      - run: node --test integrations/dashcraft/*.test.mjs
   upstream-smoke:
     needs: adapter
     runs-on: ubuntu-latest
@@ -58,3 +59,38 @@ jobs:
           node-version: 22
       - name: Inspect synthetic Acme PBIP via adapter
         run: node integrations/dashcraft/smoke.mjs .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters/AcmeOutfitters.pbip
+      - name: Stage synthetic model metadata and Parquet
+        run: node integrations/dashcraft/stage-smoke.mjs .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters "$RUNNER_TEMP/trigenys-dashcraft-stage"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-dashcraft-stage
+          path: ${{ runner.temp }}/trigenys-dashcraft-stage/
+          if-no-files-found: error
+          retention-days: 1
+  native-ingestion:
+    needs: upstream-smoke
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-dashcraft-stage
+          path: ${{ runner.temp }}/trigenys-dashcraft-stage
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+          shared-key: linux
+          save-if: false
+      - name: Install existing Tauri Linux prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Run existing native importer against real synthetic DashCraft output
+        working-directory: apps/desktop/src-tauri
+        env:
+          TRIGENYS_DASHCRAFT_STAGE: ${{ runner.temp }}/trigenys-dashcraft-stage
+        run: cargo test --locked --test dashcraft_exchange -- --ignored --nocapture
