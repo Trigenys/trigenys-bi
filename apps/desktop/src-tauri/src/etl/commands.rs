@@ -6,7 +6,7 @@ use super::m_to::query_to_m;
 use super::model::{EtlQuery, EtlSource};
 use super::raw::{load_raw, visible_columns, EtlColumn, RawLoadResult};
 use super::sql::{clean_err, compile, quote_ident, Compiled, ROW_IDX};
-use crate::engine::duckdb_store::{build_table_payload_pub, execute_select_query, DuckDbStore, ImportedTablePayload};
+use crate::engine::duckdb_store::{build_table_payload_unversioned, bump_table_version, execute_select_query, DuckDbStore, ImportedTablePayload};
 use crate::AppState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as JsonValue};
@@ -200,7 +200,7 @@ fn etl_apply_with_policy(db: &DuckDbStore, query: &EtlQuery, target_table: &str,
             query.name, target_table
         ));
     }
-    let conn = lock(db)?;
+    let mut conn = lock(db)?;
     ensure_raw(&conn, query)?;
     let compiled = compile(&conn, query, None)?;
     if let Some((i, msg)) = &compiled.failed {
@@ -216,14 +216,48 @@ fn etl_apply_with_policy(db: &DuckDbStore, query: &EtlQuery, target_table: &str,
     let body = compiled
         .chain
         .select(&select_visible(&compiled), &format!("ORDER BY {}", quote_ident(ROW_IDX)));
-    conn.execute_batch(&format!("CREATE OR REPLACE TABLE {} AS {}", quote_ident(target_table), body))
-        .map_err(|e| format!("Erro ao aplicar a consulta '{}': {}", query.name, clean_err(&e.to_string())))?;
-    let mut payload = build_table_payload_pub(&conn, target_table, &query.name)?;
+    let mut payload = replace_target_atomically(&mut conn,target_table,&body, |tx| {
+        build_table_payload_unversioned(tx,target_table,&query.name)
+    }).map_err(|e|format!("Erro ao aplicar a consulta '{}': {}",query.name,e))?;
+    bump_table_version(target_table);
     payload.table_name = target_table.to_string();
     payload.original_name = query.name.clone();
     payload.source_path = query.source.path.clone();
     payload.sheet_name = query.source.sheet.clone();
     Ok(Some(payload))
+}
+
+/// Keep replacement and payload validation in one native transaction.
+/// DuckDB rolls back on drop, including on early error or unwinding.
+fn replace_target_atomically<T>(conn:&mut duckdb::Connection,target:&str,body:&str,
+    validate:impl FnOnce(&duckdb::Connection)->Result<T,String>) -> Result<T,String> {
+    let tx=conn.transaction().map_err(|e|clean_err(&e.to_string()))?;
+    tx.execute_batch(&format!("CREATE OR REPLACE TABLE {} AS {}",quote_ident(target),body))
+        .map_err(|e|clean_err(&e.to_string()))?;
+    let value=validate(&tx)?;
+    tx.commit().map_err(|e|clean_err(&e.to_string()))?;
+    Ok(value)
+}
+
+#[cfg(test)]
+mod atomic_target_tests {
+    use super::*;
+    #[test]
+    fn target_replacement_rolls_back_after_payload_failure() {
+        let db=DuckDbStore::new_in_memory().unwrap();
+        let mut conn=lock(&db).unwrap();
+        conn.execute_batch("CREATE TABLE model_fact AS SELECT 10 AS amount").unwrap();
+        let read=|c:&duckdb::Connection|c.query_row("SELECT amount FROM model_fact",[],|row|row.get::<_,i64>(0)).unwrap();
+        let result=replace_target_atomically(&mut conn,"model_fact","SELECT 999 AS amount",|tx|{
+            assert_eq!(read(tx),999);
+            Err::<(),String>("injected payload validation failure".into())
+        });
+        assert!(result.is_err());
+        assert_eq!(read(&conn),10);
+        let result=replace_target_atomically(&mut conn,"model_fact","SELECT 42 AS amount",|tx|Ok(read(tx))).unwrap();
+        assert_eq!(result,42);
+        assert_eq!(read(&conn),42);
+    }
 }
 
 pub fn etl_apply_impl(db: &DuckDbStore, query: &EtlQuery, target_table: &str) -> Result<ImportedTablePayload, String> {
