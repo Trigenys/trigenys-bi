@@ -234,6 +234,9 @@ fn translate_value_filter(
     if f.values.is_empty() {
         return Ok(None);
     }
+    if f.operator.as_deref() == Some("notIn") {
+        return Err("notIn requires native DAX filter semantics".into());
+    }
     let tbl = model
         .get_table(&f.table_id)
         .ok_or_else(|| format!("filtro em tabela desconhecida '{}'", f.table_id))?;
