@@ -3,7 +3,12 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - integrations/dashcraft/**
+      - integrations/dashcraft/inspect.mjs
+      - integrations/dashcraft/inspect.test.mjs
+      - integrations/dashcraft/smoke.mjs
+      - integrations/dashcraft/stage-smoke.mjs
+      - integrations/dashcraft/convert-isolated.sh
+      - apps/desktop/src-tauri/tests/dashcraft_conversion.rs
       - apps/desktop/src-tauri/tests/dashcraft_exchange.rs
       - apps/desktop/src-tauri/src/pbi/dashcraft.rs
       - .github/workflows/dashcraft-qualification.yml
@@ -27,7 +32,7 @@ jobs:
       - run: node --test integrations/dashcraft/*.test.mjs
   upstream-smoke:
     needs: adapter
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +55,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: .upstream/dashcraft -> target
-          shared-key: dashcraft-31343b2
+          shared-key: dashcraft-31343b2-ubuntu24
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build existing DashCraft CLI
         working-directory: .upstream/dashcraft
@@ -64,6 +69,8 @@ jobs:
         run: node integrations/dashcraft/stage-smoke.mjs .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters "$RUNNER_TEMP/trigenys-dashcraft-stage"
       - name: Save actual synthetic DashCraft inspection schema
         run: .upstream/dashcraft/target/debug/dashcraft inspect .upstream/dashcraft/reference/examples/acme-outfitters/AcmeOutfitters.pbip --json --no-expressions > "$RUNNER_TEMP/trigenys-dashcraft-stage/inspection.json"
+      - name: Convert synthetic PBIP in isolated Linux runtime
+        run: bash integrations/dashcraft/convert-isolated.sh .upstream/dashcraft/target/debug/dashcraft .upstream/dashcraft/reference/examples/acme-outfitters "$RUNNER_TEMP/trigenys-dashcraft-stage"
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-dashcraft-stage
@@ -96,4 +103,4 @@ jobs:
         working-directory: apps/desktop/src-tauri
         env:
           TRIGENYS_DASHCRAFT_STAGE: ${{ runner.temp }}/trigenys-dashcraft-stage
-        run: cargo test --locked --test dashcraft_exchange -- --ignored --nocapture
+        run: cargo test --locked --test dashcraft_exchange --test dashcraft_conversion -- --ignored --nocapture
