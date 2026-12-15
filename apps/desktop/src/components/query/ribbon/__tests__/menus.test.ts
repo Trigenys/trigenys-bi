@@ -72,6 +72,15 @@ describe('Home tab: direct-step actions produce the exact contract JSON', () => 
     expect(ctx.addStep).toHaveBeenCalledWith({ op: 'keepTopRows', count: 50, name: 'Linhas Superiores Mantidas' });
   });
 
+  it('removeRange collects nonnegative zero-based offset and count', () => {
+    const ctx = makeCtx();
+    run(findInTab(homeTabDef(), 'removeRange'), ctx);
+    const [, fields, onSubmit] = ctx.openParamDialog.mock.calls[0];
+    expect(fields.map((f: {key:string;min:number}) => [f.key,f.min])).toEqual([['offset',0],['count',0]]);
+    onSubmit({offset:2,count:4});
+    expect(ctx.addStep).toHaveBeenCalledWith({op:'removeRange',offset:2,count:4,name:'Intervalo de Linhas Removido'});
+  });
+
   it('removeAlternate collects offset/remove/keep and emits removeAlternateRows', () => {
     const ctx = makeCtx();
     run(findInTab(homeTabDef(), 'removeAlternate'), ctx);

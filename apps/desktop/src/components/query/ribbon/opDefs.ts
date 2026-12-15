@@ -12,6 +12,7 @@ export interface ParamFieldSpec {
   label: string;
   type: 'text' | 'number' | 'integer';
   defaultValue?: string | number;
+  min?: number;
 }
 
 export interface OpDef {

@@ -5,3 +5,5 @@ Adapt the pinned DashCraft M evaluator’s leading/trailing selection algorithm 
 ## Contiguous range removal and bounds
 
 DashCraft's newer native M row splice reference (f34a818531a9fdd71a7acaf5f534fa0791fff14c, crates/pbi-m/src/stdlib/table_rows.rs) implements RemoveRows with default count one, clamped boundaries and stable retained order. Adapt it to the existing DuckDB row_number window used by KeepRange. Optional Range count maps to Skip with equivalent remaining rows. Preserve existing project JSON; new removeRange uses offset/count, canonical M output. Saturating end avoids overflow, alternate cycle uses checked arithmetic, and split expansion rejects more than 4096 output names before allocation. Tests cover optional counts, zero/out-of-range/maximum counts and pathological inputs. Exact CI pending.
+
+RemoveRange is also available from the existing Power Query ribbon (Remove Rows → Range of Rows). Shared parameter dialog rejects missing, nonfinite, fractional or unsafe integers and nonnegative constraints before IPC. Menu and dialog regression tests included.
