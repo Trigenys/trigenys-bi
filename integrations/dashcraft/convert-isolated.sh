@@ -12,7 +12,7 @@ mkdir "$out"
 name="trigenys-dashcraft-convert-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
 cleanup() { docker rm -f "$name" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
-# Ubuntu 24.04 matches ubuntu-latest build environment. CI-only boundary.
+# Ubuntu 24.04 matches the explicitly pinned ubuntu-24.04 build runner. CI-only boundary.
 docker pull ubuntu:24.04
 timeout --kill-after=10s 180s docker run --rm --name "$name" \
   --network none --read-only --cap-drop ALL --security-opt no-new-privileges \

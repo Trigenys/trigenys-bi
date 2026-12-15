@@ -1,3 +1,4 @@
+pub mod dashcraft;
 pub mod m_loader;
 pub mod pbip;
 pub mod pbip_writer;
