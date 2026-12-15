@@ -610,6 +610,10 @@ export async function queryDuckDbNative(sql: string): Promise<NativeSqlQueryResu
   return await invoke<NativeSqlQueryResult>('query_duckdb', { sql });
 }
 
+export async function inspectPowerBiProject(path: string): Promise<PbiProjectSummary> {
+  return await invoke<PbiProjectSummary>('inspect_power_bi_project', { path });
+}
+
 export async function openPbipProject(path: string): Promise<PbiProjectSummary> {
   return await invoke<PbiProjectSummary>('open_pbip_project', { path });
 }

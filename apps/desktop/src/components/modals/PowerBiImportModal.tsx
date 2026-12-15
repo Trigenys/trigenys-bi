@@ -14,6 +14,7 @@ import {
 import {
   PbiProjectSummary,
   isTauriRuntime,
+  inspectPowerBiProject,
   openPbipProject,
   openPbixFile,
   pickPowerBiFile,
@@ -51,6 +52,8 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [manualPath, setManualPath] = useState('');
+  const [inspectedPath, setInspectedPath] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'measures' | 'pages' | 'm'>('overview');
 
   React.useEffect(() => {
@@ -65,12 +68,13 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
   const inspectPath = async (path: string) => {
     setLoading(true);
     setError(null);
+    setSummary(null);
+    setInspectedPath(null);
+    setConfirmed(false);
     try {
-      const lower = path.toLowerCase();
-      const res = lower.endsWith('.pbix')
-        ? await openPbixFile(path)
-        : await openPbipProject(path);
+      const res = await inspectPowerBiProject(path);
       setSummary(res);
+      setInspectedPath(path);
       setActiveTab('overview');
     } catch (err: any) {
       setError(err?.message || String(err));
@@ -81,7 +85,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
 
   const handlePickNative = async () => {
     if (!isTauriRuntime()) {
-      setError('Abertura direta de .pbip/.pbix requer o app desktop VetroBI (Tauri).');
+      setError('Opening .pbip/.pbix files requires the Trigenys BI desktop application.');
       return;
     }
     const picked = await pickPowerBiFile();
@@ -91,8 +95,25 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
     }
   };
 
-  const handleApplyToModel = () => {
-    if (!summary) return;
+  const handleApplyToModel = async () => {
+    if (!summary || !inspectedPath || inspectedPath !== manualPath.trim() || !confirmed || loading) return;
+    const path = inspectedPath;
+    setLoading(true);
+    setError(null);
+    try {
+      const imported = path.toLowerCase().endsWith('.pbix')
+        ? await openPbixFile(path)
+        : await openPbipProject(path);
+      applyImportedModel(imported, path);
+    } catch (err: any) {
+      setError(err?.message || String(err));
+      setConfirmed(false);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const applyImportedModel = (summary: PbiProjectSummary, path: string) => {
 
     const loadedMap = new Map(
       (summary.loadedTables || []).map(lt => [lt.tableName.toLowerCase(), lt])
@@ -324,7 +345,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
     loadStateFromProject({
       version: String(CURRENT_ENGINE_VERSION),
       projectName: summary.projectName || projectName,
-      sourcePbipPath: manualPath.trim() || summary.rootPath || null,
+      sourcePbipPath: path || summary.rootPath || null,
       tables: mappedTables,
       relationships: mappedRelationships,
       measures: mappedMeasures,
@@ -360,7 +381,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
       id: `${summary.sourceType}_${summary.rootPath || summary.projectName}`,
       name: summary.projectName || projectName || 'Projeto Power BI',
       type: summary.sourceType === 'pbix' ? 'pbix' : 'pbip',
-      path: manualPath.trim() || summary.rootPath || undefined,
+      path: path || summary.rootPath || undefined,
       openedAt: new Date().toISOString(),
     });
     setShowWelcomeScreen(false);
@@ -385,12 +406,13 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
                 Abrir Projeto Power BI (.pbip / .pbix)
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Parser nativo em Rust para TMDL, PBIR, Report/Layout, DataModelSchema e Power Query (M).
+                Preview model metadata, then explicitly import using the existing native engine.
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
+            disabled={loading}
             className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-sm font-bold p-1 cursor-pointer"
           >
             ✕
@@ -411,7 +433,14 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
           <input
             type="text"
             value={manualPath}
-            onChange={(e) => setManualPath(e.target.value)}
+            disabled={loading}
+            onChange={(e) => {
+              setManualPath(e.target.value);
+              setSummary(null);
+              setInspectedPath(null);
+              setConfirmed(false);
+              setError(null);
+            }}
             placeholder="/caminho/para/projeto.pbip ou relatorio.pbix"
             className="flex-1 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-800 dark:text-slate-100"
           />
@@ -440,7 +469,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
                 Selecione um arquivo .pbip (recomendado) ou .pbix
               </p>
               <p className="text-[11px] max-w-md mx-auto">
-                Projetos <strong>.pbip</strong> (TMDL + PBIR) preservam 100% das tabelas, colunas, relacionamentos, medidas DAX, scripts Power Query e layout de visuais.
+                Projects <strong>.pbip</strong> (TMDL + PBIR) can preserve model and report metadata. Import fidelity depends on supported features and accessible data sources. Review the preview before importing.
               </p>
             </div>
           ) : (
@@ -487,6 +516,15 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
                   ))}
                 </div>
               )}
+
+              <div className="p-3 rounded-xl border border-slate-300 dark:border-slate-700 space-y-2" role="status">
+                <p className="font-bold">Migration preview — metadata only</p>
+                <p>Data, calculations and visual fidelity have not been verified. DashCraft enhanced migration is not yet available in the desktop application.</p>
+                <label className="flex items-start gap-2">
+                  <input type="checkbox" checked={confirmed} disabled={loading} onChange={e => setConfirmed(e.target.checked)} />
+                  <span>I understand that importing replaces the current project and may read the sources referenced by this file. I will verify the imported results before using them.</span>
+                </label>
+              </div>
 
               {/* Sub-tabs */}
               <div className="flex gap-1.5 border-b border-slate-200 dark:border-slate-800 pb-2">
@@ -627,6 +665,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
             <button
               type="button"
               onClick={onClose}
+            disabled={loading}
               className="px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer"
             >
               Fechar
@@ -634,11 +673,11 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
             <button
               type="button"
               onClick={handleApplyToModel}
-              disabled={!summary}
+              disabled={!summary || !confirmed || loading || inspectedPath !== manualPath.trim()}
               className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Carregar no VetroBI</span>
+              <span>Import into Trigenys BI</span>
             </button>
           </div>
         </div>

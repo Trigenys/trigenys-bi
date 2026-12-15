@@ -1,0 +1,5 @@
+# Migration UI — preview before import
+
+Reuse PowerBiImportModal, existing Rust PBIP/PBIX parsers and existing project mapping. The new inspect command calls PBIP parsing with no DuckDbStore, so preview does not load M data or synchronize the active model. The actual existing import is invoked only after explicit user confirmation. Editing the path invalidates the preview; controls are disabled during processing; an unsupported extension fails. Remove the unsupported 100% fidelity claim. No new frontend or parser.
+
+This increment is not a DashCraft runtime integration. The separately qualified DashCraft stage still requires a packaged trusted sidecar, constrained input/output policy, semantic mapping and staged atomic commit. The legacy actual import may mutate native state before successful frontend application; full transactional rollback, file change between preview/import, modal lifecycle/race qualification, localization of the new controls and security review remain open. No automatic external refresh should be introduced. CI qualification pending.
