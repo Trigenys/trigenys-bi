@@ -322,7 +322,18 @@ impl ConnectionManager {
         source: ImportSource,
         target_table_name: &str,
     ) -> Result<crate::engine::ImportedTablePayload, String> {
+        self.import_table_bound(db, connection_id, source, target_table_name, &[])
+    }
+
+    /// Same transactional import and catalog policy, with native prepared bindings.
+    pub(crate) fn import_table_bound(
+        &self, db: &DuckDbStore, connection_id: &str, source: ImportSource,
+        target_table_name: &str, params: &[duckdb::types::Value],
+    ) -> Result<crate::engine::ImportedTablePayload, String> {
         let (alias, kind) = self.get_alias(connection_id)?;
+        if params.len() > 256 || (!params.is_empty() && (!matches!(&source, ImportSource::Sql(_)) || kind == ConnectorKind::ParquetGlob)) {
+            return Err("SQL parameters require an attached-catalog SQL query and at most 256 values".into());
+        }
         let safe_name = sanitize_identifier(target_table_name);
 
         // SQL do usuário roda com o banco conectado como catálogo padrão
@@ -368,7 +379,7 @@ impl ConnectionManager {
             select_sql
         );
         let run = |c: &duckdb::Connection| {
-            c.execute(&create_sql, [])
+            c.execute(&create_sql, duckdb::params_from_iter(params.iter()))
                 .map(|_| ())
                 .map_err(|e| format!("Erro ao importar dados: {}", e))
         };
@@ -598,6 +609,31 @@ mod tests {
             .query_preview(&app_db, &info.connection_id, "SELECT 1 AS ok", 1)
             .unwrap();
         assert_eq!(again.rows[0]["ok"], serde_json::json!(1));
+    }
+
+    #[test]
+    fn bound_import_refresh_and_failed_binding_are_atomic() {
+        use duckdb::types::Value;
+        let app_db = DuckDbStore::new_in_memory().unwrap();
+        let (_guard, fixture) = make_fixture_duckdb_file();
+        let mgr = ConnectionManager::new();
+        let cfg = ConnectorConfig::DuckdbFile { path: fixture.to_string_lossy().into_owned() };
+        let info = mgr.connect(&app_db, cfg.clone()).unwrap();
+        let query = "SELECT id, CAST($2 AS VARCHAR) AS label, CAST($3 AS BIGINT) AS exact FROM clientes WHERE id = CAST($1 AS INTEGER)";
+        let source = || ImportSource::Sql(query.into());
+        let params = [Value::BigInt(1), Value::Text("a'; DROP TABLE clientes; --".into()), Value::BigInt(9007199254740993)];
+        let name = "bound_import";
+        let imported = mgr.import_table_bound(&app_db, &info.connection_id, source(), name, &params).unwrap();
+        assert_eq!(imported.total_rows, 1);
+        mgr.disconnect(&app_db, &info.connection_id).unwrap();
+        let info = mgr.connect(&app_db, cfg).unwrap();
+        let next = [Value::BigInt(2), Value::Text("refreshed".into()), Value::BigInt(9007199254740995)];
+        mgr.import_table_bound(&app_db, &info.connection_id, source(), name, &next).unwrap();
+        assert!(mgr.import_table_bound(&app_db, &info.connection_id, source(), name, &next[..1]).is_err());
+        assert!(mgr.import_table_bound(&app_db, &info.connection_id, ImportSource::Sql("SELECT $1; DROP TABLE clientes".into()), name, &next[..1]).is_err());
+        let conn = app_db.connection().lock().unwrap();
+        let row: (i64, String, i64) = conn.query_row("SELECT id,label,exact FROM bound_import", [], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        assert_eq!(row,(2,"refreshed".into(),9007199254740995));
     }
 
     #[test]

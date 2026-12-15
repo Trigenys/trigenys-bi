@@ -54,6 +54,9 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
   const [mode, setMode] = useState<'browse' | 'sql'>('browse');
   const [sql, setSql] = useState('SELECT * FROM ');
   const [params,setParams]=useState<SqlPreviewParameter[]>([]);
+  const [consentedParameters,setConsentedParameters]=useState<string|null>(null);
+  const parameterSignature=JSON.stringify([sql,params]);
+  const canPersistParameters=consentedParameters===parameterSignature;
   const [targetTableName, setTargetTableName] = useState('');
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -68,6 +71,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
     }
     setConnection(null);
     setParams([]);
+    setConsentedParameters(null);
     setSchemas([]);
     setSelectedSchema(undefined);
     setTables([]);
@@ -153,7 +157,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
 
   const handleLoad = async () => {
     if (!connection) return;
-    if(mode==='sql'&&params.length){setConnectError('Consultas parametrizadas estão disponíveis apenas para pré-visualização.');return;}
+    if(mode==='sql'&&params.length&&!canPersistParameters){setConnectError('Confirme que os parâmetros não contêm segredos antes de salvar.');return;}
     const name = targetTableName.trim();
     if (!name) {
       setConnectError('Informe um nome para a tabela a ser criada.');
@@ -163,7 +167,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
     setConnectError(null);
     try {
       const source = mode === 'sql'
-        ? ({ mode: 'sql', sql } as const)
+        ? ({ mode: 'sql', sql, ...(params.length?{params:params.map(p=>({...p}))}:{}) } as const)
         : selectedTable
         ? ({ mode: 'table', schema: selectedTable.schema, table: selectedTable.name } as const)
         : null;
@@ -291,7 +295,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
             <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
               <CheckCircle2 size={14} /> Conectado ({DB_CONNECTOR_LABELS[connection.kind]})
             </span>
-            <button onClick={resetConnection} className="text-xs text-slate-500 hover:underline cursor-pointer">
+            <button onClick={resetConnection} disabled={busy||connecting} className="text-xs text-slate-500 hover:underline cursor-pointer">
               Desconectar
             </button>
           </div>
@@ -369,7 +373,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
                 value={sql}
                 onChange={e => { setSql(e.target.value); setPreview(null); setTypedPreview(null); }}
               />
-              <div className="space-y-1">
+              {connection.kind!=='parquet_glob'&&<div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
                   <span>Parâmetros posicionais ($1, $2…)</span>
                   <button disabled={busy||params.length>=256} onClick={()=>{setParams(p=>[...p,{kind:'text',value:''}]);setTypedPreview(null);}} className="underline">Adicionar parâmetro</button>
@@ -385,8 +389,11 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
                     p.kind!=='null'?<input disabled={busy} aria-label={`Valor do parâmetro ${i+1}`} value={p.value} onChange={e=>{setParams(old=>old.map((v,j)=>j===i?{kind:p.kind,value:e.target.value}:v));setTypedPreview(null);}} className="flex-1 border rounded px-2 py-1 bg-transparent"/>:null}
                   <button disabled={busy} onClick={()=>{setParams(old=>old.filter((_,j)=>j!==i));setTypedPreview(null);}} aria-label={`Remover parâmetro ${i+1}`}>×</button>
                 </div>)}
-                {params.length>0&&<p className="text-xs text-slate-500">Apenas pré-visualização; os valores não são persistidos.</p>}
-              </div>
+                {params.length>0&&<label className="flex items-start gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  <input type="checkbox" disabled={busy} checked={canPersistParameters} onChange={e=>setConsentedParameters(e.target.checked?parameterSignature:null)}/>
+                  Salvar estes valores no projeto para atualizar os dados. Não inclua senhas, tokens ou outros segredos.
+                </label>}
+              </div>}
               <div className="flex gap-2">
                 <button
                   onClick={handleRunSql}
@@ -446,7 +453,7 @@ export const NativeDbConnectorPanel: React.FC<{ onImported?: () => void }> = ({ 
 
           <button
             onClick={handleLoad}
-            disabled={busy||(mode==='sql'&&params.length>0)}
+            disabled={busy||(mode==='sql'&&params.length>0&&!canPersistParameters)}
             className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm cursor-pointer disabled:opacity-60"
           >
             Carregar no modelo

@@ -596,7 +596,16 @@ fn db_query_preview_typed(state:State<'_,AppState>,connection_id:String,sql:Stri
 #[serde(tag = "mode")]
 enum DbImportSourcePayload {
     Table { schema: String, table: String },
-    Sql { sql: String },
+    Sql { sql: String, #[serde(default)] params: Vec<engine::typed_sql::PreviewParameter> },
+}
+
+impl DbImportSourcePayload {
+    fn into_bound(self) -> Result<(ImportSource, Vec<duckdb::types::Value>), String> {
+        match self {
+            Self::Table { schema, table } => Ok((ImportSource::Table { schema, table }, Vec::new())),
+            Self::Sql { sql, params } => Ok((ImportSource::Sql(sql), engine::typed_sql::bind_preview_parameters(&params)?)),
+        }
+    }
 }
 
 #[tauri::command]
@@ -608,13 +617,10 @@ fn db_import_table(
 ) -> Result<ImportedTablePayload, String> {
     let roles = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
     engine::sql_route::require_raw_preview(!roles.active_roles.is_empty())?;
-    let source = match source {
-        DbImportSourcePayload::Table { schema, table } => ImportSource::Table { schema, table },
-        DbImportSourcePayload::Sql { sql } => ImportSource::Sql(sql),
-    };
+    let (source, params) = source.into_bound()?;
     state
         .connections
-        .import_table(&state.db, &connection_id, source, &target_table_name)
+        .import_table_bound(&state.db, &connection_id, source, &target_table_name, &params)
 }
 
 #[tauri::command]
@@ -640,17 +646,15 @@ fn db_refresh_import(
         Some(key) => state.credentials.get(key)?,
         None => None,
     };
+    let (source, params) = source.into_bound()?;
     let full_config = config.with_password(password);
     let info = state.connections.connect(&state.db, full_config)?;
-    let source = match source {
-        DbImportSourcePayload::Table { schema, table } => ImportSource::Table { schema, table },
-        DbImportSourcePayload::Sql { sql } => ImportSource::Sql(sql),
-    };
-    let result = state.connections.import_table(
+    let result = state.connections.import_table_bound(
         &state.db,
         &info.connection_id,
         source,
         &target_table_name,
+        &params,
     );
     let _ = state.connections.disconnect(&state.db, &info.connection_id);
     result
