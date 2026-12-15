@@ -1,4 +1,4 @@
-"""Compare the actual Trigenys typed adapter to unchanged DuckDB TPC-H answers."""
+"""Compare the actual Trigenys typed adapter to unchanged DuckDB TPC-H / TPC-DS answers."""
 import argparse
 import csv
 import datetime
@@ -22,27 +22,40 @@ def equal(actual, expected, encoding):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--benchmark", choices=("tpch", "tpcds"), default="tpch")
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--bridge", type=Path, required=True)
     parser.add_argument("--database", type=Path, required=True)
     args = parser.parse_args()
     if args.database.exists():
         raise RuntimeError("fresh synthetic database required")
+    extension, generator, count, prefix = {
+        "tpch": ("tpch", "dbgen", 22, "q"),
+        "tpcds": ("tpcds", "dsdgen", 99, ""),
+    }[args.benchmark]
+    label = {"tpch": "TPC-H", "tpcds": "TPC-DS"}[args.benchmark]
+    expected_tables = {"tpch": 8, "tpcds": 24}[args.benchmark]
     with duckdb.connect(str(args.database)) as con:
-        con.execute("INSTALL tpch; LOAD tpch; CALL dbgen(sf=0.01)")
+        con.execute(f"INSTALL {extension}; LOAD {extension}; CALL {generator}(sf=0.01)")
         print("Fixture DuckDB:", con.execute("SELECT version()").fetchone()[0], flush=True)
-        for table in ("customer","lineitem","nation","orders","part","partsupp","region","supplier"):
-            print(table, con.execute(f"SELECT count(*) FROM {table}").fetchone()[0], flush=True)
+        tables = con.execute("SELECT table_name FROM information_schema.tables WHERE table_schema = 'main' AND table_type = 'BASE TABLE' ORDER BY table_name").fetchall()
+        if len(tables) != expected_tables:
+            raise AssertionError(f"Expected {expected_tables} tables, got {len(tables)}")
+        for (table,) in tables:
+            identifier = '"' + table.replace('"', '""') + '"'
+            print(table, con.execute(f"SELECT count(*) FROM {identifier}").fetchone()[0], flush=True)
     failures = []
-    for i in range(1, 23):
-        name = f"q{i:02}"
+    for i in range(1, count + 1):
+        name = f"{prefix}{i:02}"
         try:
             sql = (args.root / "queries" / f"{name}.sql").read_text()
             with (args.root / "answers" / "sf0.01" / f"{name}.csv").open(newline="", encoding="utf-8") as f:
                 records = list(csv.reader(f, delimiter="|", quoting=csv.QUOTE_NONE))
             expected_header, *expected = records
             run = subprocess.run([str(args.bridge), str(args.database)], input=json.dumps(sql)+"\n",
-                                 text=True, capture_output=True, timeout=90, check=True)
+                                 text=True, capture_output=True, timeout=90, check=False)
+            if run.returncode:
+                raise RuntimeError(f"bridge exit={run.returncode}: {run.stderr[-4000:]}")
             data = json.loads(run.stdout)
             cols = data["columns"]
             rows = data["rows"]
@@ -58,11 +71,11 @@ def main():
                 for k, (value, exp, col) in enumerate(zip(row, want, cols)):
                     if not equal(value, exp, col["encoding"]):
                         raise AssertionError(f"row {j} col {k}: {value!r} != {exp!r} ({col['encoding']})")
-            print(f"TPC-H {name}: PASS rows={len(rows)}", flush=True)
+            print(f"{label} {name}: PASS rows={len(rows)}", flush=True)
         except Exception as exc:
             failures.append(name)
-            print(f"TPC-H {name}: FAIL {exc}", flush=True)
-    print(f"TPC-H typed result qualification: {22-len(failures)}/22", flush=True)
+            print(f"{label} {name}: FAIL {exc}", flush=True)
+    print(f"{label} typed result qualification: {count-len(failures)}/{count}", flush=True)
     if failures:
         raise SystemExit("Failed: " + ", ".join(failures))
 

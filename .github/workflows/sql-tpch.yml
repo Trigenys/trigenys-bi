@@ -1,4 +1,4 @@
-name: SQL TPC-H typed result corpus
+name: SQL TPC analytical typed result corpus
 on:
   pull_request:
     paths:
@@ -12,6 +12,14 @@ permissions:
   contents: read
 jobs:
   qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - benchmark: tpch
+            source: extension/tpch/dbgen
+          - benchmark: tpcds
+            source: extension/tpcds/dsdgen
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
@@ -25,7 +33,7 @@ jobs:
           path: .upstream/duckdb
           persist-credentials: false
           sparse-checkout: |
-            extension/tpch/dbgen
+            ${{ matrix.source }}
       - uses: dtolnay/rust-toolchain@stable
       - uses: actions/setup-python@v5
         with:
@@ -48,11 +56,11 @@ jobs:
         run: |
           set -o pipefail
           test "$(git -C .upstream/duckdb rev-parse HEAD)" = 8d78114e90a53823803660bf821f6073ac87da8c
-          python integrations/sql/qualify-tpch.py --root .upstream/duckdb/extension/tpch/dbgen --bridge apps/desktop/src-tauri/target/debug/examples/sql_tpch_bridge --database "$RUNNER_TEMP/tpch.duckdb" 2>&1 | tee "$RUNNER_TEMP/tpch-evidence.log"
+          python integrations/sql/qualify-tpch.py --benchmark "${{ matrix.benchmark }}" --root ".upstream/duckdb/${{ matrix.source }}" --bridge apps/desktop/src-tauri/target/debug/examples/sql_tpch_bridge --database "$RUNNER_TEMP/${{ matrix.benchmark }}.duckdb" 2>&1 | tee "$RUNNER_TEMP/${{ matrix.benchmark }}-evidence.log"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tpch-typed-evidence
-          path: ${{ runner.temp }}/tpch-evidence.log
+          name: ${{ matrix.benchmark }}-typed-evidence
+          path: ${{ runner.temp }}/${{ matrix.benchmark }}-evidence.log
           if-no-files-found: warn
           retention-days: 7
