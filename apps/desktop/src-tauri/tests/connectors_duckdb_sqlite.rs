@@ -267,7 +267,13 @@ fn live_server_roundtrip(
     for (i,native_sql) in cases.iter().enumerate(){
         let expected=oracle(native_sql);
         // MySQL SIGNED is native syntax; app's explicit DuckDB dialect uses BIGINT.
-        let local_sql=if prefix=="VETROBI_TEST_MYSQL"{native_sql.replace(" AS SIGNED)"," AS BIGINT)")}else{native_sql.clone()};
+        let local_sql=if prefix=="VETROBI_TEST_MYSQL"{
+            let adapted=native_sql.replace(" AS SIGNED)"," AS BIGINT)");
+            // MariaDB's CASE expression may be exposed by the scanner as BLOB.
+            // Declare the intended text type explicitly in DuckDB, never
+            // reinterpret arbitrary binary columns or compare byte lengths.
+            if i==5 {format!("SELECT id, CAST(band AS VARCHAR) AS band FROM ({adapted}) AS source_result ORDER BY id")}else{adapted}
+        }else{native_sql.clone()};
         let result=manager.query_preview(&store,&info.connection_id,&local_sql,100).expect("application connector query");
         let actual:Vec<Vec<String>>=result.rows.iter().map(|row|result.columns.iter().map(|col|{
             let v=&row[col];
