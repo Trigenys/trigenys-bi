@@ -175,6 +175,34 @@ jobs:
           if ($before -eq $after) { throw "Inherited icon was not replaced" }
       - name: Build Tauri release binary + MSI bundle
         run: pnpm tauri build --bundles msi
+      - name: MSI installation and executable qualification (no artifact publication)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installers = @(Get-ChildItem src-tauri/target/release/bundle/msi -File -Filter '*.msi')
+          if ($installers.Count -ne 1) { throw "Expected one MSI, got $($installers.Count)" }
+          $msi = $installers[0].FullName
+          $quoted = '"' + $msi + '"'
+          $hash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash
+          $signature = (Get-AuthenticodeSignature -FilePath $msi).Status
+          Write-Host "MSI sha256=$hash; signature=$signature"
+          $install = Start-Process msiexec.exe -ArgumentList @('/i', $quoted, '/qn', '/norestart') -Wait -PassThru
+          if ($install.ExitCode -notin @(0,3010)) { throw "Install failed: $($install.ExitCode)" }
+          try {
+            $roots = @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'), "$env:LOCALAPPDATA\Programs") | Where-Object { $_ }
+            $exe = @($roots | ForEach-Object { Join-Path $_ 'Trigenys BI\trigenys-bi.exe' } | Sort-Object -Unique | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+            if ($exe.Count -ne 1) { throw "Expected one installed Trigenys binary: $($exe.Count)" }
+            $out = Join-Path $env:RUNNER_TEMP 'trigenys-bi-version.txt'
+            $proc = Start-Process -FilePath $exe[0] -ArgumentList '--version' -RedirectStandardOutput $out -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "CLI version smoke failed" }
+            $actual = (Get-Content $out -Raw).Trim()
+            if ($actual -ne 'trigenys-bi 0.1.0-alpha.1') { throw "Unexpected executable version: $actual" }
+          } finally {
+            $uninstall = Start-Process msiexec.exe -ArgumentList @('/x', $quoted, '/qn', '/norestart') -Wait -PassThru
+            if ($uninstall.ExitCode -notin @(0,3010)) { throw "Uninstall failed: $($uninstall.ExitCode)" }
+          }
+          if ($exe -and (Test-Path -LiteralPath $exe[0])) { throw "Binary remained after uninstall" }
+          Write-Host "MSI install, CLI version and uninstall PASS; signature status recorded, not approved."
   verdict:
     if: always()
     needs: [impact, frontend, rust, windows]

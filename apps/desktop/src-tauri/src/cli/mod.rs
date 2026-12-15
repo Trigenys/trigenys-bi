@@ -36,7 +36,7 @@ pub enum CliAction {
     Exit(i32),
 }
 
-const BIN_NAME: &str = "vetrobi";
+const BIN_NAME: &str = "trigenys-bi";
 
 pub fn dispatch(args: &[String]) -> CliAction {
     let Some(first) = args.first() else {
@@ -85,14 +85,14 @@ Ver docs/CLI.md para exemplos completos (en/pt-BR também no README).",
 // ---------------------------------------------------------------------
 
 #[derive(Parser, Debug)]
-#[command(name = "vetrobi refresh", version, about = "Recarrega as fontes e reaplica o Power Query de um projeto .pbip, sem abrir janela.")]
+#[command(name = "trigenys-bi refresh", version, about = "Recarrega as fontes e reaplica o Power Query de um projeto .pbip, sem abrir janela.")]
 struct RefreshArgs {
     /// Caminho do .pbip (ou da pasta do projeto).
     project: PathBuf,
 }
 
 fn run_refresh(args: &[String]) -> i32 {
-    let parsed = match RefreshArgs::try_parse_from(arg_iter("vetrobi-refresh", args)) {
+    let parsed = match RefreshArgs::try_parse_from(arg_iter("trigenys-bi-refresh", args)) {
         Ok(p) => p,
         Err(e) => {
             print_clap_error(&e);
@@ -119,7 +119,7 @@ fn run_refresh(args: &[String]) -> i32 {
 // ---------------------------------------------------------------------
 
 #[derive(Parser, Debug)]
-#[command(name = "vetrobi export", version, about = "Exporta uma tabela do projeto para CSV, XLSX ou Parquet, sem abrir janela.")]
+#[command(name = "trigenys-bi export", version, about = "Exporta uma tabela do projeto para CSV, XLSX ou Parquet, sem abrir janela.")]
 struct ExportArgs {
     /// Caminho do .pbip (ou da pasta do projeto).
     project: PathBuf,
@@ -135,7 +135,7 @@ struct ExportArgs {
 }
 
 fn run_export(args: &[String]) -> i32 {
-    let parsed = match ExportArgs::try_parse_from(arg_iter("vetrobi-export", args)) {
+    let parsed = match ExportArgs::try_parse_from(arg_iter("trigenys-bi-export", args)) {
         Ok(p) => p,
         Err(e) => {
             print_clap_error(&e);
@@ -164,7 +164,7 @@ fn run_export(args: &[String]) -> i32 {
 // ---------------------------------------------------------------------
 
 #[derive(Parser, Debug)]
-#[command(name = "vetrobi query", version, about = "Executa uma consulta DAX Query View contra o projeto, sem abrir janela.")]
+#[command(name = "trigenys-bi query", version, about = "Executa uma consulta DAX Query View contra o projeto, sem abrir janela.")]
 struct QueryArgs {
     /// Caminho do .pbip (ou da pasta do projeto).
     project: PathBuf,
@@ -180,7 +180,7 @@ struct QueryArgs {
 }
 
 fn run_query(args: &[String]) -> i32 {
-    let parsed = match QueryArgs::try_parse_from(arg_iter("vetrobi-query", args)) {
+    let parsed = match QueryArgs::try_parse_from(arg_iter("trigenys-bi-query", args)) {
         Ok(p) => p,
         Err(e) => {
             print_clap_error(&e);

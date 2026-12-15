@@ -1,0 +1,25 @@
+name: Alpha MSI qualification (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      approve_artifact_distribution:
+        description: Confirm license review and approval to make unsigned Alpha workflow artifact downloadable
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+jobs:
+  qualify:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.approve_artifact_distribution }}
+    uses: EagleFox31/appfactory-project-automation/.github/workflows/release-tauri-desktop.yml@84c102cf33255bf177657da062e9c9471928ed41
+    with:
+      product-name: Trigenys-BI
+      working-directory: apps/desktop
+      node-version: "22"
+      package-manager: pnpm
+      pnpm-version: "12"
+      qualification-only: true
+      qualification-version: "0.1.0-alpha.1"
