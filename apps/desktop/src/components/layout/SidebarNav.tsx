@@ -17,6 +17,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { useBiStore } from '../../store/useBiStore';
 import { ActiveView } from '../../types/bi';
 import { useTranslation } from '../../i18n';
+import { useUiPrefs } from '../../store/useUiPrefs';
+import { showNavigationView } from '../../lib/workspaceMode';
 
 export const SidebarNav: React.FC = React.memo(() => {
   const { activeView, setActiveView, setLimitationsModalOpen, isDarkMode, toggleThemeMode } = useBiStore(useShallow(s => ({
@@ -27,6 +29,7 @@ export const SidebarNav: React.FC = React.memo(() => {
     toggleThemeMode: s.toggleThemeMode,
   })));
   const { t } = useTranslation();
+  const mode = useUiPrefs(s => s.workspaceMode);
 
   const navItems: { view: ActiveView; label: string; icon: any }[] = [
     { view: 'report', label: t.nav.report, icon: BarChart3 },
@@ -44,7 +47,7 @@ export const SidebarNav: React.FC = React.memo(() => {
     <div className="w-14 bg-slate-900 border-r border-slate-800 flex flex-col items-center justify-between py-2 select-none z-20">
       {/* Top Icons */}
       <div className="flex flex-col items-center gap-1.5 w-full">
-        {navItems.map(item => {
+        {navItems.filter(item => showNavigationView(mode, item.view, activeView)).map(item => {
           const Icon = item.icon;
           const isActive = activeView === item.view;
           return (
@@ -52,6 +55,8 @@ export const SidebarNav: React.FC = React.memo(() => {
               key={item.view}
               onClick={() => setActiveView(item.view)}
               title={item.label}
+              aria-label={item.label}
+              aria-current={isActive ? 'page' : undefined}
               className={`relative w-10 h-10 flex items-center justify-center rounded-lg transition-all ${
                 isActive
                   ? 'bg-amber-400 text-slate-950 font-bold shadow-md shadow-amber-400/20'
