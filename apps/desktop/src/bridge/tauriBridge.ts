@@ -602,8 +602,8 @@ export async function refreshTableNative(
   return await invoke<NativeImportedTable>('refresh_table_native', { request });
 }
 
-export async function refreshPbipTables(path: string): Promise<RefreshPbipResult> {
-  return await invoke<RefreshPbipResult>('refresh_pbip_tables', { path });
+export async function refreshPbipTables(path: string, selectedReport?: string | null): Promise<RefreshPbipResult> {
+  return await invoke<RefreshPbipResult>('refresh_pbip_tables', { path, selectedReport: selectedReport ?? null });
 }
 
 export async function queryDuckDbNative(sql: string): Promise<NativeSqlQueryResult> {

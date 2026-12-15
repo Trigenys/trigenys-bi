@@ -51,6 +51,7 @@ export const WelcomeScreen: React.FC = () => {
   const canReplace = () => !useBiStore.getState().hasUnsavedChanges() || window.confirm(copy.discard);
   const [pbiModalOpen, setPbiModalOpen] = useState(false);
   const [pbiInitialPath, setPbiInitialPath] = useState<string | null>(null);
+  const [pbiInitialReport, setPbiInitialReport] = useState<string | null>(null);
   const [lastSavedSession, setLastSavedSession] = useState<ProjectState | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -117,6 +118,7 @@ export const WelcomeScreen: React.FC = () => {
   const handleOpenRecent = (entry: (typeof recentProjects)[number]) => {
     if ((entry.type === 'pbip' || entry.type === 'pbix') && entry.path) {
       setPbiInitialPath(entry.path);
+      setPbiInitialReport(entry.report || null);
       setPbiModalOpen(true);
     } else if (entry.type === 'insight') {
       fileInputRef.current?.click();
@@ -208,6 +210,7 @@ export const WelcomeScreen: React.FC = () => {
               type="button"
               onClick={() => {
                 setPbiInitialPath(null);
+                setPbiInitialReport(null);
                 setPbiModalOpen(true);
               }}
               className="group text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-emerald-500 dark:hover:border-emerald-500 shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-4"
@@ -363,9 +366,11 @@ export const WelcomeScreen: React.FC = () => {
       <PowerBiImportModal
         isOpen={pbiModalOpen}
         initialPath={pbiInitialPath}
+        initialReport={pbiInitialReport}
         onClose={() => {
           setPbiModalOpen(false);
           setPbiInitialPath(null);
+          setPbiInitialReport(null);
         }}
         onLoaded={() => setShowWelcomeScreen(false)}
       />

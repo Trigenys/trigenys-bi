@@ -363,6 +363,7 @@ export interface ProjectSlice {
   pendingExternalOpenPath: string | null;
   setPendingExternalOpenPath: (path: string | null) => void;
   sourcePbipPath: string | null;
+  sourcePbipReport: string | null;
   isRefreshingData: boolean;
   refreshStatus: { type: 'success' | 'warning' | 'error'; message: string; timestamp: string } | null;
   setRefreshStatus: (status: { type: 'success' | 'warning' | 'error'; message: string; timestamp: string } | null) => void;

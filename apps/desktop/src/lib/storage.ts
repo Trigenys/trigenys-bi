@@ -29,6 +29,7 @@ export interface ProjectState {
   projectId?: string;
   projectName: string;
   sourcePbipPath?: string | null;
+  sourcePbipReport?: string | null;
   tables: Table[];
   relationships: Relationship[];
   measures: Measure[];
