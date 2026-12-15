@@ -472,3 +472,35 @@ fn dax_corpus_rust_engine() {
     );
     assert!(regressions.is_empty(), "regressões no motor Rust:\n{}", regressions.join("\n"));
 }
+
+#[test]
+fn metriccraft_observed_calculate_row_0031() {
+    // Exact upstream ROW query; adapted synthetic Sales fixture from MetricCraft
+    // case 0031 (MIT notice retained), observed Power BI Desktop 2.158.1304.0.
+    use vetrobi_lib::dax::query_view::{execute_query, DaxQueryOptions};
+    let fixture: CorpusModel = serde_json::from_str(&fs::read_to_string(corpus_dir().join("models/metriccraft_sales.json")).unwrap()).unwrap();
+    let model = build_model(&fixture);
+    let result = execute_query(&model, r#"EVALUATE
+ROW(
+    "InnerWins",      CALCULATE(CALCULATE(SUM(Sales[Qty]), Sales[Region] = "North"), Sales[Region] = "South"),
+    "TwoArgs",        CALCULATE(SUM(Sales[Qty]), Sales[Region] = "South", Sales[Qty] > 1),
+    "OrSameColumn",   CALCULATE(SUM(Sales[Qty]), Sales[Region] = "North" || Sales[Region] = "West"),
+    "FilterTable",    CALCULATE(SUM(Sales[Amount]), FILTER(Sales, Sales[Qty] >= 2)),
+    "FilterRows",     COUNTROWS(FILTER(Sales, Sales[Amount] > 0)),
+    "AllRows",        CALCULATE(COUNTROWS(Sales), Sales[Region] = "North", ALL(Sales)),
+    "AllColumn",      CALCULATE(CALCULATE(SUM(Sales[Qty]), ALL(Sales[Region])), Sales[Region] = "North"),
+    "AllExcept",      CALCULATE(CALCULATE(SUM(Sales[Qty]), ALLEXCEPT(Sales, Sales[Region])), Sales[Region] = "South", Sales[Product] = "Apple"),
+    "AllOtherColumn", CALCULATE(CALCULATE(SUM(Sales[Qty]), ALL(Sales[Product])), Sales[Region] = "South", Sales[Product] = "Apple"),
+    "NoMatch",        CALCULATE(SUM(Sales[Qty]), Sales[Region] = "North", Sales[Region] = "South")
+)"#, &DaxQueryOptions::default());
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert_eq!(result.result_sets.len(), 1);
+    let rows = &result.result_sets[0].rows;
+    assert_eq!(rows.len(), 1);
+    let expected = [5.0, 5.0, 5.0, 7.5, 3.0, 2.0, 11.0, 6.0, 6.0];
+    assert_eq!(rows[0].len(), 10);
+    for (cell, wanted) in rows[0].iter().zip(expected) {
+        assert_eq!(cell.as_f64(), Some(wanted), "actual cell: {cell}");
+    }
+    assert!(rows[0][9].is_null(), "NoMatch: {}", rows[0][9]);
+}
