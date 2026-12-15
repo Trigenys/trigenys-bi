@@ -1,0 +1,3 @@
+# Independent upstream semantic gate
+
+Refs #41 #69. Adopt existing pinned DashCraft CLI measures command (uses pbi-m, pbi-engine, pbi-dax) for the exact Acme synthetic fixture, offline blob map only; 33 measures × four report contexts = 132 comparisons against the checked-in Python-generated independent expected.json. Strict numeric tolerances and explicit errors; no output from either engine becomes the oracle. Preserve diagnostics even when DashCraft fails; enforce the upstream evidence after the native gate so both are observable. This qualifies the candidate for selective adoption, not a production-sidecar execution route. No new dependencies. Full RLS and calculation-item parity remain native gates.
