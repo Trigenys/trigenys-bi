@@ -91,6 +91,16 @@ jobs:
       - name: Run Rust tests (unit + DAX conformance corpus)
         working-directory: apps/desktop/src-tauri
         run: cargo test --locked --lib --test dax_corpus
+      - name: Publish observed DAX parity characterization
+        if: always()
+        working-directory: apps/desktop/tests/dax-corpus
+        run: |
+          if [ ! -f .report-rust.json ]; then
+            echo "No corpus report available"
+            exit 0
+          fi
+          jq '[.results[] | select(.category == "metriccraft")] | {total: length, passed: ([.[] | select(.pass)] | length), failures: [.[] | select(.pass | not)]}' .report-rust.json | tee metriccraft-characterization.json
+          cat metriccraft-characterization.json >> "$GITHUB_STEP_SUMMARY"
       - name: Connector integration tests (live PostgreSQL + MariaDB services)
         working-directory: apps/desktop/src-tauri
         env:
