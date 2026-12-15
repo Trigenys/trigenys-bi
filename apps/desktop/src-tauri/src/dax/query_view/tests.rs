@@ -345,3 +345,22 @@ fn define_function_direct_recursion_errors() {
     );
     assert!(r.error.is_some(), "expected a recursion error, got {:?}", r.result_sets);
 }
+
+#[test]
+fn metriccraft_observed_divide_row_0034() {
+    // MetricCraft 0034, Power BI Desktop 2.158.1304.0, en-GB, 2026-10-14.
+    // MIT notice: docs/licenses/MetricCraft-MIT.txt.
+    let model = base_model();
+    let result = run(&model, r#"EVALUATE ROW("Normal", DIVIDE(7, 2), "Integers", DIVIDE(6, 3), "ZeroDen", ISBLANK(DIVIDE(1, 0)), "ZeroZero", ISBLANK(DIVIDE(0, 0)), "BlankDen", ISBLANK(DIVIDE(1, BLANK())), "BlankNum", ISBLANK(DIVIDE(BLANK(), 2)), "BlankNumAlt", ISBLANK(DIVIDE(BLANK(), 0, -1)), "AltText", DIVIDE(1, 0, "none"), "Negative", DIVIDE(-1, 4))"#);
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert_eq!(result.result_sets.len(), 1);
+    let row = &result.result_sets[0].display_rows[0];
+    assert_eq!(row.len(), 9);
+    assert_eq!(row[0].parse::<f64>().unwrap(), 3.5);
+    assert_eq!(row[1].parse::<f64>().unwrap(), 2.0);
+    for value in &row[2..7] {
+        assert_eq!(value.to_ascii_lowercase(), "true");
+    }
+    assert_eq!(row[7], "none");
+    assert_eq!(row[8].parse::<f64>().unwrap(), -0.25);
+}
