@@ -51,6 +51,7 @@ pub struct AppState {
     // Preview-only single session; no orphan persistent OS credentials.
     sqlserver_credentials: connectors::InMemoryCredentialStore,
     etl_batch_phase: std::sync::atomic::AtomicU8,
+    etl_batch_interrupt: Mutex<Option<std::sync::Arc<duckdb::InterruptHandle>>>,
     sqlserver_epoch: std::sync::atomic::AtomicU64,
     sqlserver_busy: std::sync::atomic::AtomicBool,
 }
@@ -768,6 +769,7 @@ pub fn run() {
             credentials: Box::new(NativeKeyringStore::new()),
             sqlserver_credentials: connectors::InMemoryCredentialStore::new(),
             etl_batch_phase: std::sync::atomic::AtomicU8::new(0),
+            etl_batch_interrupt: Mutex::new(None),
             sqlserver_epoch: std::sync::atomic::AtomicU64::new(0),
             sqlserver_busy: std::sync::atomic::AtomicBool::new(false),
         })
@@ -807,6 +809,7 @@ pub fn run() {
             sqlserver_ipc::sqlserver_forget_profile,
             sqlserver_ipc::sqlserver_list_tables,
             sqlserver_ipc::sqlserver_preview_table,
+            sqlserver_ipc::sqlserver_import_table,
             db_connect,
             db_list_schemas,
             db_list_tables,

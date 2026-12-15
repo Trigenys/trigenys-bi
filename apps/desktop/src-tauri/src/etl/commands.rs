@@ -264,7 +264,7 @@ mod atomic_target_tests {
 /// destination replacement. The caller must supply only explicitly approved
 /// local source queries. No partial cache version is published.
 pub fn etl_refresh_batch_impl(db:&DuckDbStore, queries:&[EtlQuery], pbip_root:Option<&Path>)->Result<Vec<ImportedTablePayload>,String>{
-    etl_refresh_batch_controlled(db,queries,pbip_root,None)
+    etl_refresh_batch_controlled(db,queries,pbip_root,None,None)
 }
 
 // 0 idle, 1 running, 2 cancel requested, 3 commit has started.
@@ -284,7 +284,18 @@ fn begin_commit(phase:Option<&AtomicU8>)->Result<(),String>{
     if let Some(p)=phase {p.compare_exchange(1,3,Ordering::SeqCst,Ordering::SeqCst).map_err(|_|"ETL transaction cancelled before commit".to_string())?;}
     Ok(())
 }
-fn etl_refresh_batch_controlled(db:&DuckDbStore,queries:&[EtlQuery],pbip_root:Option<&Path>,phase:Option<&AtomicU8>)->Result<Vec<ImportedTablePayload>,String>{
+type InterruptSlot=std::sync::Mutex<Option<std::sync::Arc<duckdb::InterruptHandle>>>;
+struct RegisteredInterrupt<'a>(&'a InterruptSlot);
+impl<'a> RegisteredInterrupt<'a>{
+    fn register(slot:&'a InterruptSlot,handle:std::sync::Arc<duckdb::InterruptHandle>)->Result<Self,String>{
+        *slot.lock().map_err(|_|"ETL interrupt lock failed")?=Some(handle);
+        Ok(Self(slot))
+    }
+}
+impl Drop for RegisteredInterrupt<'_>{
+    fn drop(&mut self){if let Ok(mut slot)=self.0.lock(){*slot=None;}}
+}
+fn etl_refresh_batch_controlled(db:&DuckDbStore,queries:&[EtlQuery],pbip_root:Option<&Path>,phase:Option<&AtomicU8>,interrupt:Option<&InterruptSlot>)->Result<Vec<ImportedTablePayload>,String>{
     use super::model::{SourceKind,StepKind};
     use std::collections::{HashMap,HashSet};
     if queries.is_empty() || queries.len()>256 { return Err("Invalid ETL batch size (1..256)".into()); }
@@ -312,7 +323,13 @@ fn etl_refresh_batch_controlled(db:&DuckDbStore,queries:&[EtlQuery],pbip_root:Op
         if before==ordered.len(){return Err("Cyclic ETL batch dependencies".into());}
     }
     let mut conn=lock(db)?;
+    check_cancel(phase)?;
+    let handle=conn.interrupt_handle();
     let tx=conn.transaction().map_err(|e|clean_err(&e.to_string()))?;
+    // Registration is declared after the transaction, so it is cleared
+    // BEFORE rollback and before any unrelated command can acquire the DB.
+    let _registration=interrupt.map(|slot|RegisteredInterrupt::register(slot,handle)).transpose()?;
+    check_cancel(phase)?;
     let mut payloads=Vec::with_capacity(queries.len());
     for i in ordered {
         check_cancel(phase)?;
@@ -350,6 +367,17 @@ mod atomic_batch_tests {
         let _guard=BatchPhase::acquire(&phase).unwrap();
         begin_commit(Some(&phase)).unwrap();
         assert!(phase.compare_exchange(1,2,Ordering::SeqCst,Ordering::SeqCst).is_err());
+    }
+    #[test]
+    fn interrupt_registration_is_scoped_to_batch_connection(){
+        let db=DuckDbStore::new_in_memory().unwrap();
+        let slot=InterruptSlot::new(None);
+        let conn=lock(&db).unwrap();
+        let registration=RegisteredInterrupt::register(&slot,conn.interrupt_handle()).unwrap();
+        assert!(slot.lock().unwrap().is_some());
+        drop(registration);
+        assert!(slot.lock().unwrap().is_none());
+        assert_eq!(conn.query_row("SELECT 42",[],|row|row.get::<_,i64>(0)).unwrap(),42);
     }
     #[test]
     fn refresh_batch_rolls_back_raw_and_target_on_late_failure(){
@@ -415,14 +443,17 @@ fn run_batch_command(state:&AppState,queries:Vec<EtlQuery>,pbip_root:Option<Stri
     let model=state.dax_model.lock().map_err(|_|"Model lock failed")?;
     crate::engine::sql_route::require_raw_preview(!model.active_roles.is_empty())?;
     let root=pbip_root.filter(|s|!s.trim().is_empty()).map(PathBuf::from);
-    let result=etl_refresh_batch_controlled(&state.db,&queries,root.as_deref(),Some(&state.etl_batch_phase))?;
+    let result=etl_refresh_batch_controlled(&state.db,&queries,root.as_deref(),Some(&state.etl_batch_phase),Some(&state.etl_batch_interrupt))?;
     state.sqlserver_epoch.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
     Ok(result)
 }
 
 #[tauri::command]
 pub fn etl_cancel_batch(state:State<'_,AppState>)->bool{
-    state.etl_batch_phase.compare_exchange(1,2,Ordering::SeqCst,Ordering::SeqCst).is_ok()
+    let Ok(slot)=state.etl_batch_interrupt.lock() else{return false;};
+    if state.etl_batch_phase.compare_exchange(1,2,Ordering::SeqCst,Ordering::SeqCst).is_err(){return false;}
+    if let Some(handle)=slot.as_ref(){handle.interrupt();}
+    true
 }
 
 #[tauri::command]

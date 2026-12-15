@@ -61,6 +61,15 @@ describe('SQL Server catalog candidate',()=>{
     expect(screen.queryByText('private-value')).toBeNull();
     expect(screen.getByRole('alert')).toBeTruthy();
   });
+  it('imports only an explicitly selected qualified table after preview',async()=>{
+    const onImport=vi.fn(async()=>{});
+    render(<SqlServerCatalogPreview connectionKey="profile" rawAccessAllowed catalog={catalog} preview={async()=>result('1')} onImport={onImport}/>);
+    expect(onImport).not.toHaveBeenCalled();
+    fireEvent.change(await screen.findByLabelText('Tabela SQL Server'),{target:{value:'a.b'}});
+    fireEvent.click(await screen.findByRole('button',{name:'Importar snapshot completo'}));
+    await waitFor(()=>expect(onImport).toHaveBeenCalledWith('dbo','a.b'));
+    expect(await screen.findByText('Tabela importada.')).toBeTruthy();
+  });
   it('fails closed on malformed preview and supports a retry',async()=>{
     const preview=vi.fn().mockResolvedValueOnce({version:1,columns:[],rows:[[42]],rowCount:1}).mockResolvedValueOnce(result('recovered'));
     render(<SqlServerCatalogPreview connectionKey="profile" rawAccessAllowed catalog={catalog} preview={preview}/>);

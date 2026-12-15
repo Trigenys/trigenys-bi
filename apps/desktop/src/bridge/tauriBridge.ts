@@ -1692,3 +1692,7 @@ export async function listSqlServerTables(profile:SqlServerProfile):Promise<unkn
 export async function previewSqlServerTable(profile:SqlServerProfile,schema:string,table:string,limit=500):Promise<TypedSqlResult>{
   return validateTypedSqlResult(await invoke<unknown>('sqlserver_preview_table',{profile,schema,table,limit}));
 }
+
+export async function importSqlServerTable(profile:SqlServerProfile,schema:string,table:string):Promise<NativeImportedTable>{
+  return invoke<NativeImportedTable>('sqlserver_import_table',{profile,schema,table});
+}

@@ -75,7 +75,7 @@ fn to_batch(schema:SchemaRef,rows:&[Vec<ColumnValues>])->Result<RecordBatch,Stri
     if b.get_array_memory_size()>MAX_BATCH_BYTES{return Err("Arrow batch budget exceeded".into());}
     Ok(b)
 }
-struct Staged{file:File,schema:SchemaRef,rows:usize}
+pub(crate) struct Staged{file:File,schema:SchemaRef,rows:usize}
 async fn stage(c:&Config,schema:&str,table:&str,max_rows:usize)->Result<Staged,String>{
     if max_rows==0||max_rows>MAX_ROWS{return Err("Invalid source row budget".into());}
     if !tables(c).await?.iter().any(|(s,t)|s==schema&&t==table){return Err("SQL Server base table not found".into());}
@@ -132,6 +132,17 @@ async fn stage(c:&Config,schema:&str,table:&str,max_rows:usize)->Result<Staged,S
         file.seek(SeekFrom::Start(0)).map_err(|_|"Staging seek failed")?;
         Ok(Staged{file,schema,rows:count})
     }).await.map_err(|_|"SQL Server snapshot timeout".to_string())?
+}
+pub(crate) async fn stage_table(p:&PreparedSqlServer,schema:&str,table:&str)->Result<Staged,String>{
+    stage(&config(p),schema,table,MAX_ROWS).await
+}
+pub(crate) fn materialize_payload(db:&DuckDbStore,target:&str,label:&str,s:Staged)->Result<crate::engine::ImportedTablePayload,String>{
+    let reader=FileReader::try_new(s.file,None).map_err(|e|e.to_string())?;
+    db.import_arrow_batches_with(target,s.schema,s.rows,reader.map(|b|b.map_err(|e|e.to_string())),ArrowImportBudget::default(),|conn,receipt|{
+        let payload=crate::engine::duckdb_store::build_table_payload_unversioned(conn,target,label)?;
+        if payload.total_rows!=receipt.row_count||payload.columns.len()!=receipt.column_count{return Err("Imported payload mismatch".into());}
+        Ok(payload)
+    })
 }
 fn materialize(db:&DuckDbStore,target:&str,s:Staged)->Result<TypedImportReceipt,String>{
     let reader=FileReader::try_new(s.file,None).map_err(|e|e.to_string())?;

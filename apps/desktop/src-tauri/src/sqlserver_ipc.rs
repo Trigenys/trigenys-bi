@@ -1,4 +1,4 @@
-//! Read-only native SQL Server IPC. No SQL string, password read-back or import endpoint.
+//! Native SQL Server IPC. Read-only remote access, create-only local snapshots.
 use crate::{AppState, engine::{self, TypedSqlResult}, connectors::{sqlserver_native,sqlserver_profile::{SqlServerProfile,PreparedSqlServer}}};
 use std::sync::atomic::{AtomicBool,Ordering};
 use tauri::State;
@@ -61,6 +61,25 @@ pub(crate) async fn sqlserver_preview_table(state:State<'_,AppState>,profile:Sql
     let (prepared,epoch)=prepare(&state,&profile)?;
     let result=sqlserver_native::preview_table(&prepared,&schema,&table,limit.unwrap_or(500)).await;
     finish(&state,epoch,result)
+}
+#[tauri::command]
+pub(crate) async fn sqlserver_import_table(app:tauri::AppHandle,profile:SqlServerProfile,schema:String,table:String)->Result<engine::ImportedTablePayload,String>{
+    use tauri::Manager;
+    let state=app.state::<AppState>();
+    let _operation=Operation::acquire(&state.sqlserver_busy)?;
+    if schema.is_empty()||table.is_empty()||schema.encode_utf16().count()>128||table.encode_utf16().count()>128{return Err("Invalid SQL Server identifier".into());}
+    let (prepared,epoch)=prepare(&state,&profile)?;
+    let staged=crate::connectors::sqlserver_arrow::stage_table(&prepared,&schema,&table).await?;
+    // Only the anonymous local file crosses the blocking worker boundary.
+    // Recheck the epoch under the model lock and hold it through commit.
+    let handle=app.clone();
+    tauri::async_runtime::spawn_blocking(move||{
+        let state=handle.state::<AppState>();
+        let guard=state.dax_model.lock().map_err(|_|"Model lock failed")?;
+        check_epoch(!guard.active_roles.is_empty(),epoch,state.sqlserver_epoch.load(Ordering::SeqCst))?;
+        let target=format!("sqlserver_{}",uuid::Uuid::new_v4().simple());
+        crate::connectors::sqlserver_arrow::materialize_payload(&state.db,&target,&format!("{schema}.{table}"),staged)
+    }).await.map_err(|_|"SQL Server import worker failed".to_string())?
 }
 #[cfg(test)]
 mod tests{
