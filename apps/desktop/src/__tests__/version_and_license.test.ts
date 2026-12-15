@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { APP_VERSION, APP_BUILD_DATE, LICENSE_NAME } from '../version';
+import { APP_VERSION, APP_NAME, APP_BUILD_DATE, LICENSE_NAME } from '../version';
 import pkg from '../../package.json';
 import fs from 'fs';
 import path from 'path';
@@ -7,7 +7,11 @@ import path from 'path';
 describe('Version & License Integrity', () => {
   it('APP_VERSION strictly matches package.json.version dynamically', () => {
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(APP_VERSION).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+    expect(APP_NAME).toBe('Trigenys BI');
+    const config = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'src-tauri/tauri.conf.json'), 'utf8'));
+    expect(config.version).toBe(APP_VERSION);
+    expect(config.identifier).toBe('com.trigenys.bi');
   });
 
   it('APP_BUILD_DATE is a valid ISO date', () => {

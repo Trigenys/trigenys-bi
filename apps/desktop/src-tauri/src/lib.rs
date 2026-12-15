@@ -6,7 +6,9 @@ pub mod etl;
 pub mod migrate_legacy;
 pub mod pbi;
 pub mod project_store;
-pub mod updater;
+// Preserve inherited updater as test-only reference; no upstream trust in production binary.
+#[cfg(test)]
+mod updater;
 // v0.13 Rodada 2, Frente D (docs/V013.md §D): exportação de dados de
 // visual (CSV/XLSX), PNG de visual e PDF do relatório.
 pub mod export;
@@ -40,9 +42,6 @@ use tauri::State;
 pub struct AppState {
     pub db: DuckDbStore,
     pub dax_model: Mutex<DaxModel>,
-    /// Pacote de atualização já verificado (assinatura + SHA). O frontend só
-    /// pode pedir para instalar este, nunca uma URL arbitrária.
-    pub pending_update: Mutex<Option<updater::PendingUpdate>>,
     /// Conexões de banco de dados ativas (ATTACH), ver `connectors::manager`.
     pub connections: ConnectionManager,
     /// Credenciais (senhas de conexão + chave de IA), nunca enviadas ao
@@ -457,46 +456,6 @@ fn dax_validate(
     Ok(dax::query_view::validate_expression(&guard, &expression, ctx, table.as_deref()))
 }
 
-#[tauri::command]
-fn check_for_updates(
-    state: State<'_, AppState>,
-    current_version: String,
-) -> Result<updater::UpdateCheckResult, String> {
-    let (result, pending) = updater::check_for_updates(&current_version)?;
-    *state
-        .pending_update
-        .lock()
-        .map_err(|_| "Lock do updater corrompido".to_string())? = pending;
-    Ok(result)
-}
-
-#[tauri::command]
-fn download_and_install_update(
-    app: tauri::AppHandle,
-    state: State<'_, AppState>,
-) -> Result<updater::UpdateInstallResult, String> {
-    let pending = state
-        .pending_update
-        .lock()
-        .map_err(|_| "Lock do updater corrompido".to_string())?
-        .clone()
-        .ok_or_else(|| {
-            "Nenhuma atualização verificada pendente. Verifique atualizações novamente.".to_string()
-        })?;
-    let result = updater::download_and_install_update(&pending)?;
-    // No Windows, o `.msi` precisa que o app saia para o instalador
-    // substituir os arquivos em uso; dá tempo do frontend mostrar a
-    // mensagem antes de fechar.
-    if cfg!(windows) && result.installed && result.needs_restart {
-        let handle = app.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(800));
-            handle.exit(0);
-        });
-    }
-    Ok(result)
-}
-
 // ---------------------------------------------------------------------
 // Conectores nativos de banco de dados (v0.8.0) — ver connectors::manager
 // ---------------------------------------------------------------------
@@ -731,7 +690,6 @@ pub fn run() {
         .manage(AppState {
             db,
             dax_model: Mutex::new(DaxModel::new()),
-            pending_update: Mutex::new(None),
             connections: ConnectionManager::new(),
             credentials: Box::new(NativeKeyringStore::new()),
         })
