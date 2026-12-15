@@ -132,7 +132,7 @@ impl DuckDbStore {
             for index in 0..batch.num_rows() {
                 let mut row = Vec::with_capacity(columns.len());
                 for (array, formatter) in batch.columns().iter().zip(&formatters) {
-                    if array.is_null(index) {
+                    if matches!(array.data_type(), DataType::Null) || array.is_null(index) {
                         row.push(None);
                         continue;
                     }
@@ -185,6 +185,13 @@ mod tests {
         assert_eq!(result.columns[6].encoding, "epoch-days");
         let json = serde_json::to_string(&result).unwrap();
         assert_eq!(serde_json::from_str::<TypedSqlResult>(&json).unwrap(), result);
+    }
+
+    #[test]
+    fn untyped_null_is_not_empty_text() {
+        let db = DuckDbStore::new_in_memory().unwrap();
+        let r = db.query_sql_typed("SELECT NULL AS n, COALESCE(NULL,NULL) AS c, NULLIF(NULL,NULL) AS x, '' AS e").unwrap();
+        assert_eq!(r.rows[0], vec![None,None,None,Some(String::new())]);
     }
 
     #[test]

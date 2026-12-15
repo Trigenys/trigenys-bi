@@ -1,0 +1,9 @@
+# DataFusion upstream portability corpus
+
+Reuse Apache DataFusion (Apache-2.0) at immutable commit 2f8a6cf49b6690a35dff45b656878c7a1766a0ee, the pinned SQLLogicTest parser/runner already used for DuckDB, and the actual Trigenys typed scalar adapter. No new dependency or runtime engine. Five source files contain 260 SQL records; this initial reviewed subset selects 42 records (35 query comparisons, 7 setup/cleanup records), omitting 218. Explicit ordinal inventory and exact execution counts prevent silent skips. Source SQL and oracles are not rewritten. Existing DuckDB tests retain legacy mode and strict-family gate unchanged. The typed mode permits duplicate labels and exact scalar text. DataFusion-specific plan strings, Arrow functions, settings, error messages, external file access and dialect-dependent coercion are outside the subset. Some selected syntax may still differ (e.g. typed CTAS), or unordered rows may differ; discrepancies must be classified before promotion. This is cross-engine portability qualification, not a claim of full DataFusion compatibility or a production routing engine. Pending CI. No external access by the bridge.
+
+
+First CI: 11/42 passed. Five typed CREATE TABLE AS VALUES statements failed in DuckDB, causing dependent missing-table errors. Two scalar untyped NULL results were incorrectly empty strings. The correction handles Arrow Null explicitly and adds a regression test. The test-only adapter translates only five reviewed table names' typed CTAS into transactional CREATE + INSERT, retaining schema and data. Original result SQL and oracles are unchanged. Requalification required; no production dialect translation claim.
+
+
+Second native CI run 49546309174: 42/42 selected records, 3/3 runner tests passed. Reconciled with merged Babelfish #52; combined CI pending on exact new head.
