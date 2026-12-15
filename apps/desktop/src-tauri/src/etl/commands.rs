@@ -364,6 +364,17 @@ pub fn etl_load_raw(
 }
 
 #[tauri::command]
+pub fn etl_refresh_batch(state:State<'_,AppState>,queries:Vec<EtlQuery>,pbip_root:Option<String>)->Result<Vec<ImportedTablePayload>,String>{
+    // Same lock order as native query paths: model before DuckDB.
+    let model=state.dax_model.lock().map_err(|_|"Model lock failed")?;
+    crate::engine::sql_route::require_raw_preview(!model.active_roles.is_empty())?;
+    let root=pbip_root.filter(|s|!s.trim().is_empty()).map(PathBuf::from);
+    let result=etl_refresh_batch_impl(&state.db,&queries,root.as_deref())?;
+    state.sqlserver_epoch.fetch_add(1,std::sync::atomic::Ordering::SeqCst);
+    Ok(result)
+}
+
+#[tauri::command]
 pub fn etl_preview(
     state: State<'_, AppState>,
     query: EtlQuery,

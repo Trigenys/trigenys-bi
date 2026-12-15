@@ -15,9 +15,10 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 //       real da "amplificação" que nunca terminava num tempo razoável).
 const loadRaw = vi.fn();
 const apply = vi.fn();
+const batch = vi.fn();
 vi.mock('../../services/etl/etlClient', async importOriginal => {
   const actual = await importOriginal<typeof import('../../services/etl/etlClient')>();
-  return { ...actual, etlLoadRaw: (...a: unknown[]) => loadRaw(...a), etlApply: (...a: unknown[]) => apply(...a) };
+  return { ...actual, etlLoadRaw: (...a: unknown[]) => loadRaw(...a), etlApply: (...a: unknown[]) => apply(...a), etlRefreshBatch: (...a: unknown[]) => batch(...a) };
 });
 const syncModel = vi.fn();
 let inFlightSync = 0;
@@ -64,7 +65,7 @@ function setup() {
 
 describe('refreshAllData com dados novos (xlsx editado fora do app) nunca entra em laço de sync', () => {
   beforeEach(() => {
-    [loadRaw, apply, syncModel].forEach(f => f.mockReset());
+    [loadRaw, apply, batch, syncModel].forEach(f => f.mockReset());
     inFlightSync = 0;
     maxConcurrentSync = 0;
     loadRaw.mockResolvedValue({ rawTable: 'raw__t', columns: [], rowCount: 1 });
@@ -88,6 +89,7 @@ describe('refreshAllData com dados novos (xlsx editado fora do app) nunca entra 
         truncated: true,
       };
     });
+    batch.mockImplementation(async ({queries}:any)=>Promise.all(queries.map((query:any)=>apply({query}))));
     // Sync "real": demora um pouco (microtask) para dar chance de uma
     // SEGUNDA chamada concorrente aparecer se `skipSync` não existisse.
     syncModel.mockImplementation(async () => {

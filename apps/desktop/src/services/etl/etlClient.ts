@@ -42,3 +42,9 @@ export async function etlStepM(args: { query: EtlQuery; index: number }): Promis
   if (!isTauriRuntime()) requireTauri('etlStepM');
   return invoke('etl_step_m', args);
 }
+
+/** One native transaction. Do not retry via per-table imports on failure. */
+export async function etlRefreshBatch(args: { queries: EtlQuery[]; pbipRoot?: string }): Promise<ImportedTablePayload[]> {
+  if (!isTauriRuntime()) requireTauri('etlRefreshBatch');
+  return invoke('etl_refresh_batch', args);
+}
