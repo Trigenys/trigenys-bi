@@ -1127,8 +1127,8 @@ fn eval_datatable(args:&[Expr])->Result<DaxTableData,String>{
         let(Expr::Text(name),Expr::Ident(kind))=(&pair[0],&pair[1]) else{return Err("DATATABLE requires literal column names and type keywords".into());};
         if name.is_empty()||name.len()>512||col_index.insert(name.to_lowercase(),columns.len()).is_some(){return Err("Invalid or duplicate DATATABLE column".into());}
         let kind=match kind.to_ascii_uppercase().as_str(){
-            "INTEGER"|"INT64"=>ColumnType::Integer,"DOUBLE"=>ColumnType::Decimal,"STRING"=>ColumnType::Text,
-            "BOOLEAN"=>ColumnType::Boolean,"CURRENCY"|"DECIMAL"=>ColumnType::Currency,"DATETIME"=>ColumnType::Date,
+            "INTEGER"=>ColumnType::Integer,"DOUBLE"=>ColumnType::Decimal,"STRING"=>ColumnType::Text,
+            "BOOLEAN"=>ColumnType::Boolean,"CURRENCY"=>ColumnType::Currency,"DATETIME"=>ColumnType::Date,
             _=>return Err("Unsupported DATATABLE type".into()),
         };
         columns.push(name.clone());types.push(kind);
@@ -1156,6 +1156,18 @@ mod datatable_regression{
         assert_eq!(table.rows[0],vec![DaxValue::Integer(1),DaxValue::Text("a,b".into()),DaxValue::Boolean(true),DaxValue::Currency(123456),DaxValue::DateTime(functions::civil_to_serial(2025,6,9))]);
         assert_eq!(table.rows[1][1],DaxValue::Blank);
         assert_eq!(table.rows[1][3],DaxValue::Currency(-12500));
+    }
+    #[test]
+    fn native_model_sync_and_table_variables_use_datatable(){
+        let mut model=DaxModel::new();
+        model.sync_from_payload(crate::dax::DaxModelSyncPayload{
+            tables:vec![crate::dax::DaxTableInput{name:"Lookup".into(),is_calculated:true,
+                expression:Some(r#"DATATABLE("Id",INTEGER,{{1},{2}})"#.into()),..Default::default()}],
+            relationships:vec![],measures:vec![],functions:vec![]
+        });
+        assert!(model.calculated_errors.is_empty(),"{:?}",model.calculated_errors);
+        assert_eq!(model.evaluate_dax("SUM(Lookup[Id])",&FilterContext::default()).unwrap().as_f64(),Some(3.0));
+        assert_eq!(model.evaluate_dax(r#"VAR T=DATATABLE("Id",INTEGER,{{1},{2}}) RETURN COUNTROWS(T)"#,&FilterContext::default()).unwrap().as_f64(),Some(2.0));
     }
     #[test]
     fn rejects_bad_width_duplicate_names_and_nonconstant_expressions(){

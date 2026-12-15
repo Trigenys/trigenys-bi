@@ -284,7 +284,7 @@ fn pbip_model_payload(summary:&PbiProjectSummary)->DaxModelSyncPayload{
                 sort_by_columns:t.columns.iter().filter_map(|c|c.sort_by_column.as_ref().map(|v|(c.name.clone(),v.clone()))).collect(),
                 column_format_strings:t.columns.iter().filter_map(|c|c.format_string.as_ref().map(|v|(c.name.clone(),v.clone()))).collect(),
                 is_calculated:t.is_calculated&&loaded.is_none()&&t.calculation_group.is_none(),
-                expression:t.partitions.iter().find(|p|p.source_type.eq_ignore_ascii_case("calculated")).map(|p|p.expression.clone()),
+                expression:if t.partitions.len()==1{t.partitions.first().filter(|p|p.source_type.eq_ignore_ascii_case("calculated")).map(|p|p.expression.clone())}else{None},
                 calculated_columns:t.columns.iter().filter(|c|c.is_calculated).filter_map(|c|c.expression.as_ref().map(|e|(c.name.clone(),e.clone()))).collect(),
                 calculation_group,
             }

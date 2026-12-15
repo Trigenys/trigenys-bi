@@ -212,7 +212,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
         originalName: t.name,
         sourceConfig,
         isCalculated: t.isCalculated && !t.calculationGroup,
-        expression: t.isCalculated ? t.partitions.find(p=>p.sourceType.toLowerCase()==='calculated')?.expression : undefined,
+        expression: t.isCalculated && t.partitions.length===1 ? t.partitions.find(p=>p.sourceType.toLowerCase()==='calculated')?.expression : undefined,
         isHidden: t.isHidden,
         x: 80 + (idx % 3) * 280,
         y: 80 + Math.floor(idx / 3) * 240,
