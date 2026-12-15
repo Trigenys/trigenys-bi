@@ -25,6 +25,7 @@ fn sql_type(t:&DataType)->Result<String,String>{
         UInt8=>"UTINYINT",UInt16=>"USMALLINT",UInt32=>"UINTEGER",UInt64=>"UBIGINT",
         Float32=>"FLOAT",Float64=>"DOUBLE",
         Utf8|LargeUtf8=>"VARCHAR",Binary|LargeBinary=>"BLOB",Date32=>"DATE",
+        Time64(TimeUnit::Nanosecond)=>"TIME_NS",
         Timestamp(TimeUnit::Second,None)=>"TIMESTAMP_S",
         Timestamp(TimeUnit::Millisecond,None)=>"TIMESTAMP_MS",
         Timestamp(TimeUnit::Microsecond,None)=>"TIMESTAMP",
