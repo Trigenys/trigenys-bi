@@ -48,3 +48,5 @@ export async function etlRefreshBatch(args: { queries: EtlQuery[]; pbipRoot?: st
   if (!isTauriRuntime()) requireTauri('etlRefreshBatch');
   return invoke('etl_refresh_batch', args);
 }
+
+export async function etlCancelBatch():Promise<boolean>{return invoke('etl_cancel_batch');}

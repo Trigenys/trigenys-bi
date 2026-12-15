@@ -20,7 +20,7 @@ fn check_epoch(active:bool,started:u64,current:u64)->Result<(),String>{
 }
 fn prepare(state:&AppState,profile:&SqlServerProfile)->Result<(PreparedSqlServer,u64),String>{
     let guard=state.dax_model.lock().map_err(|_|"Model lock failed")?;
-    let prepared=state.connections.prepare_sqlserver(profile,state.sqlserver_credentials.as_ref(),!guard.active_roles.is_empty())?;
+    let prepared=state.connections.prepare_sqlserver(profile,&state.sqlserver_credentials,!guard.active_roles.is_empty())?;
     Ok((prepared,state.sqlserver_epoch.load(Ordering::SeqCst)))
 }
 fn finish<T>(state:&AppState,epoch:u64,result:Result<T,String>)->Result<T,String>{
@@ -33,15 +33,16 @@ pub(crate) fn sqlserver_create_profile(state:State<'_,AppState>,host:String,port
     let guard=state.dax_model.lock().map_err(|_|"Model lock failed")?;
     engine::sql_route::require_raw_preview(!guard.active_roles.is_empty())?;
     let p=SqlServerProfile::new(host,port,database,user)?;
-    p.remember(state.sqlserver_credentials.as_ref(),&password)?;
+    state.sqlserver_credentials.clear()?;
+    p.remember(&state.sqlserver_credentials,&password)?;
     state.sqlserver_epoch.fetch_add(1,Ordering::SeqCst);
     Ok(p)
 }
 #[tauri::command]
 pub(crate) fn sqlserver_forget_profile(state:State<'_,AppState>,profile:SqlServerProfile)->Result<(),String>{
-    let guard=state.dax_model.lock().map_err(|_|"Model lock failed")?;
-    engine::sql_route::require_raw_preview(!guard.active_roles.is_empty())?;
-    profile.forget(state.sqlserver_credentials.as_ref())?;
+    let _guard=state.dax_model.lock().map_err(|_|"Model lock failed")?;
+    // Deletion remains permitted during role simulation.
+    profile.forget(&state.sqlserver_credentials)?;
     state.sqlserver_epoch.fetch_add(1,Ordering::SeqCst);
     Ok(())
 }

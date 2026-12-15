@@ -48,8 +48,9 @@ pub struct AppState {
     /// Credenciais (senhas de conexão + chave de IA), nunca enviadas ao
     /// frontend; ver `connectors::keyring_store`.
     pub credentials: Box<dyn CredentialStore>,
-    // Separate OS keyring service; not accessible via generic credential commands.
-    sqlserver_credentials: Box<dyn CredentialStore>,
+    // Preview-only single session; no orphan persistent OS credentials.
+    sqlserver_credentials: connectors::InMemoryCredentialStore,
+    etl_batch_phase: std::sync::atomic::AtomicU8,
     sqlserver_epoch: std::sync::atomic::AtomicU64,
     sqlserver_busy: std::sync::atomic::AtomicBool,
 }
@@ -394,6 +395,7 @@ fn set_rls_roles(state: State<'_, AppState>, roles: Vec<dax::DaxRoleInput>) -> R
 fn set_active_roles(state: State<'_, AppState>, roles: Vec<String>) -> Result<(), String> {
     let mut guard = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
     guard.active_roles = roles;
+    state.sqlserver_credentials.clear()?;
         state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }
@@ -764,7 +766,8 @@ pub fn run() {
             dax_model: Mutex::new(DaxModel::new()),
             connections: ConnectionManager::new(),
             credentials: Box::new(NativeKeyringStore::new()),
-            sqlserver_credentials: Box::new(NativeKeyringStore::for_sqlserver()),
+            sqlserver_credentials: connectors::InMemoryCredentialStore::new(),
+            etl_batch_phase: std::sync::atomic::AtomicU8::new(0),
             sqlserver_epoch: std::sync::atomic::AtomicU64::new(0),
             sqlserver_busy: std::sync::atomic::AtomicBool::new(false),
         })
@@ -820,6 +823,7 @@ pub fn run() {
             etl::commands::etl_preview,
             etl::commands::etl_apply,
             etl::commands::etl_refresh_batch,
+            etl::commands::etl_cancel_batch,
             etl::commands::etl_to_m,
             etl::commands::etl_from_m,
             etl::commands::etl_step_m,

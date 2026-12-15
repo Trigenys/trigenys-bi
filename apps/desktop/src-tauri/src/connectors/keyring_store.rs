@@ -81,6 +81,10 @@ pub struct InMemoryCredentialStore {
 }
 
 impl InMemoryCredentialStore {
+    pub(crate) fn clear(&self)->Result<(),String>{
+        self.data.lock().map_err(|_|"Credential session lock failed".to_string())?.clear();
+        Ok(())
+    }
     pub fn new() -> Self {
         Self {
             data: Mutex::new(HashMap::new()),

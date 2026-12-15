@@ -24,7 +24,7 @@ import {
 } from '../../bridge/tauriBridge';
 import { getSampleDatasets } from '../../data/sampleDatasets';
 import { hasEtlQuery } from '../helpers/etlQuery';
-import { etlRefreshBatch } from '../../services/etl/etlClient';
+import { etlRefreshBatch, etlCancelBatch } from '../../services/etl/etlClient';
 import { withTimeout, REFRESH_ALL_CEILING_MS } from '../helpers/async';
 import { rewriteTableRefsInDax } from '../helpers/daxRefs';
 import { mergeRefreshedColumns, nativePayloadToColumns, inferColumnsFromJsonRows } from '../helpers/tableData';
@@ -464,6 +464,9 @@ export const createModelSlice: StateCreator<BiState, [], [], ModelSlice> = (set,
         return hasEtlQuery(query) ? [{ tbl, query }] : [];
       });
       const etlTableIds = new Set(etlTables.map(x => x.tbl.id));
+      if(etlTables.length && currentTables.some(t=>!etlTableIds.has(t.id)&&t.sourceConfig&&(t.sourceConfig.type==='db'||t.sourceConfig.type==='rest'||!!t.sourceConfig.filePath))){
+        warnings.push('Atualização mista: apenas o lote Power Query usa transação global; outras fontes são independentes.');
+      }
       if (etlTables.length) {
         currentStep.label = 'Power Query (transação de todas as consultas)';
         const roots = new Set(etlTables.map(({tbl}) => tbl.sourceConfig?.pbipRoot || pbipPath || undefined));
@@ -669,7 +672,8 @@ export const createModelSlice: StateCreator<BiState, [], [], ModelSlice> = (set,
     const ceiling = new Promise<{ refreshedTables: string[]; warnings: string[]; error?: string }>(resolve => {
       ceilingTimer = setTimeout(() => {
         if (nativeBatchInFlight) {
-          set({ refreshStatus: { type:'warning', message:'Transação Power Query ainda em execução. Não inicie outra atualização.', timestamp:new Date().toLocaleTimeString('pt-BR') } });
+          set({ refreshStatus: { type:'warning', message:'Tempo máximo atingido. Solicitando cancelamento seguro da transação.', timestamp:new Date().toLocaleTimeString('pt-BR') } });
+          void etlCancelBatch().catch(()=>false);
           return;
         }
         set({

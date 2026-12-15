@@ -266,6 +266,8 @@ impl DaxModel {
         self.column_format_strings = new_format_strings;
         self.calc_groups = new_calc_groups;
         self.relationships = payload.relationships;
+        // Calculated partitions must never see the relationship orientation of a previous model.
+        self.relationship_from_is_one = self.compute_relationship_cardinality_sides();
         self.measures.clear();
         for m in payload.measures {
             self.measures.insert(m.name.to_lowercase(), m);
