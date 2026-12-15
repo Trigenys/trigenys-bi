@@ -1,0 +1,3 @@
+# Parallel qualification and additive role isolation
+
+Each role is evaluated independently with AND for same-role predicates, security graph propagation, then OR of the resulting visibility masks. Missing table mask denotes unrestricted for that role. Unknown roles, missing permission tables and conflicting relationship-security metadata fail closed; an active role removed from its definitions cannot silently become admin. Role simulation only, not enterprise authorization. Add regression cases. CI, SQL native and DashCraft compatibility workflows now accept stacked PRs against the exact canonical integration branch; separate concurrency groups keep #69's current run intact. Do not merge overlapping changes or treat an unqualified work branch as a release.

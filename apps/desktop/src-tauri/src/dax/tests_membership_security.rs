@@ -64,3 +64,27 @@ fn explicit_security_direction_is_independent_of_visual_direction(){
     m.set_relationship_security(vec![policy("none")]);
     assert_eq!(m.evaluate_dax("COUNTROWS(Region)",&build_filter_context(&[],&m)).unwrap().as_f64(),Some(2.0));
 }
+
+#[test]
+fn separate_role_propagation_is_additive_and_unknown_role_denies(){
+    let mut m=fixture();
+    m.roles.push(DaxRoleInput{name:"Other".into(),model_permission:"read".into(),table_permissions:vec![DaxRoleTablePermission{table:"Sales".into(),filter_expression:"Sales[Amount] = 999".into()}]});
+    m.active_roles=vec!["Allowed".into(),"Other".into()];
+    let ctx=build_filter_context(&[],&m);
+    assert_eq!(m.get_visible_row_indices("Sales",&ctx).len(),2);
+    assert_eq!(m.get_visible_row_indices("Region",&ctx).len(),2);
+    m.active_roles=vec!["not-defined".into()];
+    let ctx=build_filter_context(&[],&m);
+    assert!(m.get_visible_row_indices("Sales",&ctx).is_empty());
+    assert!(m.get_visible_row_indices("Region",&ctx).is_empty());
+}
+#[test]
+fn conflicting_relationship_security_metadata_denies_role_view(){
+    let mut m=fixture();
+    let policy=|direction:&str|crate::dax::RelationshipSecurityInput{from_table:"Sales".into(),from_column:"RegionID".into(),to_table:"Region".into(),to_column:"ID".into(),direction:direction.into()};
+    m.set_relationship_security(vec![policy("single"),policy("none")]);
+    m.active_roles=vec!["Allowed".into()];
+    let ctx=build_filter_context(&[],&m);
+    assert!(m.get_visible_row_indices("Sales",&ctx).is_empty());
+    assert!(m.get_visible_row_indices("Region",&ctx).is_empty());
+}

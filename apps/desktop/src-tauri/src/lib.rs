@@ -383,11 +383,8 @@ fn sync_model_to_rust(
 fn set_rls_roles(state: State<'_, AppState>, roles: Vec<dax::DaxRoleInput>) -> Result<(), String> {
     let mut guard = state.dax_model.lock().map_err(|_| "Lock DaxModel corrompido".to_string())?;
     guard.roles = roles;
-    // Dropping active roles no longer defined avoids a stale "visualizar
-    // como papel" silently keeping an old filter active.
-    let known: std::collections::HashSet<String> =
-        guard.roles.iter().map(|r| r.name.to_lowercase()).collect();
-    guard.active_roles.retain(|r| known.contains(&r.to_lowercase()));
+    // A deleted/unknown active role remains denied until an explicit
+    // role-selection command changes it. Never silently become admin.
         state.sqlserver_epoch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     Ok(())
 }

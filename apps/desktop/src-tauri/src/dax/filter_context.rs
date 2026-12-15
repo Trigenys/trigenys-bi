@@ -94,8 +94,8 @@ pub fn build_filter_context(filters: &[NativeFilterInput], model: &DaxModel) -> 
     // predicate per table, evaluated once per row here (not removable by
     // ALL/REMOVEFILTERS/ALLSELECTED later — those only touch `ctx.filters`,
     // never `rls_row_masks` — mirroring how real RLS can't be bypassed by DAX).
-    if !model.active_roles.is_empty() && !model.roles.is_empty() {
-        ctx.rls_row_masks = model.expand_security_masks(build_rls_row_masks(model));
+    if !model.active_roles.is_empty() {
+        ctx.rls_row_masks = build_effective_rls_masks(model);
     }
     // §2.3/§3: ALLSELECTED restores this query's starting ("visual") filter
     // state, not the model's unfiltered state (that's ALL/REMOVEFILTERS).
@@ -111,30 +111,49 @@ pub fn build_filter_context(filters: &[NativeFilterInput], model: &DaxModel) -> 
 /// predicates are plain per-row expressions, not CALCULATE chains). A
 /// predicate that fails to parse/evaluate fails CLOSED (the row is hidden,
 /// never silently exposed) and is reported on stderr.
-fn build_rls_row_masks(model: &DaxModel) -> HashMap<String, Arc<Vec<bool>>> {
+fn denied_model(model:&DaxModel)->HashMap<String,Arc<Vec<bool>>>{
+    model.tables.iter().map(|(name,table)|(name.clone(),Arc::new(vec![false;table.rows.len()]))).collect()
+}
+
+/// Roles are additive, but relationship propagation belongs to each role
+/// individually. OR-ing direct masks before propagation can change the
+/// meaning of roles that constrain different tables.
+fn build_effective_rls_masks(model:&DaxModel)->HashMap<String,Arc<Vec<bool>>>{
+    if !model.security_policy_valid{return denied_model(model);}
+    let mut union:Option<HashMap<String,Arc<Vec<bool>>>>=None;
+    for name in &model.active_roles{
+        let Some(role)=model.roles.iter().find(|r|r.name.eq_ignore_ascii_case(name)) else{return denied_model(model);};
+        let next=if role.table_permissions.iter().any(|p|model.get_table(&p.table).is_none()){
+            denied_model(model)
+        }else{model.expand_security_masks(build_rls_row_masks(model,role))};
+        if let Some(acc)=union.as_mut(){
+            // Missing mask means this role grants every row in that table.
+            acc.retain(|table,mask|{
+                let Some(other)=next.get(table) else{return false;};
+                if mask.len()!=other.len(){*mask=Arc::new(vec![false;mask.len()]);return true;}
+                let joined=mask.iter().zip(other.iter()).map(|(a,b)|*a||*b).collect();
+                *mask=Arc::new(joined);
+                true
+            });
+        }else{union=Some(next);}
+    }
+    union.unwrap_or_else(||denied_model(model))
+}
+
+fn build_rls_row_masks(model: &DaxModel, role:&super::DaxRoleInput) -> HashMap<String, Arc<Vec<bool>>> {
     use crate::dax::evaluator::{evaluate_ast, RowContext};
     use crate::dax::parser::parse_dax;
 
-    // table_lower -> Vec<filter_expression> contributed by active roles.
     let mut by_table: HashMap<String, Vec<String>> = HashMap::new();
-    let active: HashSet<String> = model.active_roles.iter().map(|r| r.to_lowercase()).collect();
-    for role in &model.roles {
-        if !active.contains(&role.name.to_lowercase()) {
-            continue;
-        }
-        for perm in &role.table_permissions {
-            by_table
-                .entry(perm.table.to_lowercase())
-                .or_default()
-                .push(perm.filter_expression.clone());
-        }
+    for perm in &role.table_permissions {
+        by_table.entry(perm.table.to_lowercase()).or_default().push(perm.filter_expression.clone());
     }
 
     let empty_ctx = FilterContext::default();
     let mut out = HashMap::new();
     for (tkey, exprs) in by_table {
         let Some(tbl) = model.tables.get(&tkey) else { continue };
-        let mut mask = vec![false; tbl.rows.len()];
+        let mut mask = vec![true; tbl.rows.len()];
         for expr_src in &exprs {
             let parsed = match parse_dax(expr_src) {
                 Ok(p) => p,
@@ -143,20 +162,17 @@ fn build_rls_row_masks(model: &DaxModel) -> HashMap<String, Arc<Vec<bool>>> {
                         "aviso RLS: expressão de tablePermission inválida em '{}': {} ({})",
                         tkey, e, expr_src
                     );
-                    continue;
+                    mask.fill(false);
+                    break;
                 }
             };
             for (row_idx, visible_flag) in mask.iter_mut().enumerate().take(tbl.rows.len()) {
-                if *visible_flag {
-                    continue; // already visible via another role (OR)
-                }
+                if !*visible_flag {continue;}
                 let row_stack = [RowContext { table: tbl, row_idx }];
                 let visible = evaluate_ast(&parsed, model, &empty_ctx, &row_stack, &HashMap::new())
                     .map(|v| v.as_bool())
                     .unwrap_or(false);
-                if visible {
-                    *visible_flag = true;
-                }
+                *visible_flag=visible;
             }
         }
         out.insert(tkey, Arc::new(mask));

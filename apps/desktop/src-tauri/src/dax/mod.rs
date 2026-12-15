@@ -104,6 +104,7 @@ pub struct DaxModel {
     /// contagem de distintos custa caro em tabelas grandes).
     relationship_from_is_one: Vec<bool>,
     relationship_security: HashMap<RelationshipIdentity,String>,
+    pub(crate) security_policy_valid:bool,
     /// v0.13 Frente B: UDF library, parsed from the sync payload's
     /// `functions` field (or from TMDL `functions.tmdl` on project open).
     /// Keyed by uppercase name for case-insensitive lookup, matching every
@@ -142,6 +143,7 @@ impl DaxModel {
             simulated_user: String::new(),
             relationship_from_is_one: Vec::new(),
             relationship_security:HashMap::new(),
+            security_policy_valid:true,
             udfs: HashMap::new(),
             udf_errors: HashMap::new(),
         }
@@ -280,6 +282,7 @@ impl DaxModel {
         self.calc_groups = new_calc_groups;
         self.relationships = payload.relationships;
         self.relationship_security.clear();
+        self.security_policy_valid=true;
         // Calculated partitions must never see the relationship orientation of a previous model.
         self.relationship_from_is_one = self.compute_relationship_cardinality_sides();
         self.measures.clear();
@@ -363,13 +366,19 @@ impl DaxModel {
     /// it and default to oneDirection, never visual bidirectionality.
     pub fn set_relationship_security(&mut self,policies:Vec<RelationshipSecurityInput>){
         self.relationship_security.clear();
+        self.security_policy_valid=true;
         for p in policies {
             let key=relationship_identity(&p.from_table,&p.from_column,&p.to_table,&p.to_column);
-            if self.relationships.iter().any(|r|relationship_identity(&r.from_table,&r.from_column,&r.to_table,&r.to_column)==key){
-                let direction=match p.direction.as_str(){"both"=>"both","none"=>"none",_=>"single"};
-                // Duplicate conflicting metadata is narrowed to none, not broadened.
-                self.relationship_security.entry(key).and_modify(|prior|{if prior.as_str()!=direction{*prior="none".into();}}).or_insert_with(||direction.into());
+            if !self.relationships.iter().any(|r|relationship_identity(&r.from_table,&r.from_column,&r.to_table,&r.to_column)==key)
+                || !matches!(p.direction.as_str(),"both"|"none"|"single"){
+                self.security_policy_valid=false;
+                continue;
             }
+            if self.relationship_security.get(&key).is_some_and(|prior|prior!=&p.direction){
+                self.security_policy_valid=false;
+                continue;
+            }
+            self.relationship_security.insert(key,p.direction);
         }
     }
 

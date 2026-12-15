@@ -5,7 +5,7 @@ on:
     paths:
       - .github/workflows/dashcraft-qualification.yml
   pull_request:
-    branches: [main]
+    branches: [main, integration/semantic-sql-etl-qualification]
     paths:
       - integrations/dashcraft/inspect.mjs
       - integrations/dashcraft/inspect.test.mjs
