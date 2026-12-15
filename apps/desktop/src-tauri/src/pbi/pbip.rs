@@ -145,7 +145,7 @@ pub fn open_pbip_report(input_path: &Path, db: Option<&DuckDbStore>, selected_re
     if let Some(rep_dir) = &report_dir {
         let pbir_pages_dir = rep_dir.join("definition").join("pages");
         if pbir_pages_dir.is_dir() {
-            pages = parse_pbir_pages(&pbir_pages_dir);
+            pages = parse_pbir_pages(&pbir_pages_dir, &mut warnings);
         } else {
             let legacy_report = rep_dir.join("report.json");
             if legacy_report.is_file() {
@@ -319,7 +319,7 @@ fn discover_pbip_folders(
     Ok((reports, model))
 }
 
-fn parse_pbir_pages(pages_dir: &Path) -> Vec<PbiPageMeta> {
+fn parse_pbir_pages(pages_dir: &Path, warnings: &mut Vec<String>) -> Vec<PbiPageMeta> {
     let mut pages = Vec::new();
     let Ok(entries) = fs::read_dir(pages_dir) else {
         return pages;
@@ -364,6 +364,7 @@ fn parse_pbir_pages(pages_dir: &Path) -> Vec<PbiPageMeta> {
         let page_filters = extract_pbir_filters(&pj);
 
         let mut visuals = Vec::new();
+        let mut omitted = std::collections::BTreeMap::<&'static str, usize>::new();
         let visuals_dir = pdir.join("visuals");
         if visuals_dir.is_dir() {
             if let Ok(v_entries) = fs::read_dir(&visuals_dir) {
@@ -380,6 +381,13 @@ fn parse_pbir_pages(pages_dir: &Path) -> Vec<PbiPageMeta> {
                         if let Ok(vj) = serde_json::from_str::<JsonValue>(&vraw) {
                             if let Some(vmeta) = parse_pbir_visual_json(&vj, &id, v_idx) {
                                 visuals.push(vmeta);
+                            } else {
+                                let kind = match vj.pointer("/visual/visualType").and_then(JsonValue::as_str).map(str::to_ascii_lowercase).as_deref() {
+                                    Some("shape" | "basicshape") => "shape",
+                                    Some("image") => "image",
+                                    _ => "other",
+                                };
+                                *omitted.entry(kind).or_default() += 1;
                             }
                         }
                     }
@@ -387,6 +395,9 @@ fn parse_pbir_pages(pages_dir: &Path) -> Vec<PbiPageMeta> {
             }
         }
 
+        for (kind, count) in omitted {
+            warnings.push(format!("PBIR: page {id}: {count} omitted visual record(s) ({kind}); not imported."));
+        }
         pages.push(PbiPageMeta {
             id,
             name,
@@ -1418,6 +1429,35 @@ mod drill_import_tests;
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn pbir_reports_omitted_visuals_without_creating_placeholders() {
+        let dir = tempdir().unwrap();
+        let p = dir.path().join("page1");
+        fs::create_dir_all(&p).unwrap();
+        fs::write(p.join("page.json"), r#"{"name":"page1","displayName":"Overview"}"#).unwrap();
+        for (id, raw) in [
+            ("s", r#"{"name":"s","visual":{"visualType":"shape"}}"#),
+            ("b", r#"{"name":"b","visual":{"visualType":"basicShape"}}"#),
+            ("i", r#"{"name":"i","visual":{"visualType":"image"}}"#),
+            ("g", r#"{"name":"g"}"#),
+            ("c", r#"{"name":"c","visual":{"visualType":"card"}}"#),
+        ] {
+            let v = p.join("visuals").join(id);
+            fs::create_dir_all(&v).unwrap();
+            fs::write(v.join("visual.json"), raw).unwrap();
+        }
+        let mut warnings = Vec::new();
+        let pages = parse_pbir_pages(dir.path(), &mut warnings);
+        assert_eq!(pages.len(), 1);
+        assert_eq!(pages[0].visuals.len(), 1);
+        assert_eq!(pages[0].visuals[0].id, "c");
+        assert_eq!(warnings, vec![
+            "PBIR: page page1: 1 omitted visual record(s) (image); not imported.".to_string(),
+            "PBIR: page page1: 1 omitted visual record(s) (other); not imported.".to_string(),
+            "PBIR: page page1: 2 omitted visual record(s) (shape); not imported.".to_string(),
+        ]);
+    }
 
     #[test]
     fn test_open_pbip_project_tmdl_and_pbir() {
