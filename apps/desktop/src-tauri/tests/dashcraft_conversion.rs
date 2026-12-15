@@ -61,6 +61,7 @@ fn synthetic_converted_pbip_metadata() {
         assert_eq!(native.tables.iter().map(|t|t.name.clone()).collect::<BTreeSet<_>>(),expected_tables);
         assert_eq!(native.relationships.len(),8);
         let mut report_visuals = 0;
+        let mut expected_omission_warnings = BTreeSet::new();
         for (page_id, page_name, count) in pages {
             let page = native.pages.iter().find(|p| p.id==page_id).expect("Original page ID preserved");
             assert_eq!(page.name,page_name);
@@ -88,9 +89,16 @@ fn synthetic_converted_pbip_metadata() {
             source_total += count;
             native_total += actual.len();
             skipped_total += skipped.len();
+            if !skipped.is_empty() {
+                // The pinned Acme fixture excludes only shape/basicShape records.
+                assert!(skipped.iter().all(|(_, kind)| matches!(kind.to_ascii_lowercase().as_str(), "shape" | "basicshape")));
+                expected_omission_warnings.insert(format!("PBIR: page {page_id}: {} omitted visual record(s) (shape); not imported.", skipped.len()));
+            }
             report_visuals += actual.len();
             println!("ACME page {}: {}",page_name,serde_json::json!({"source":count,"native":actual.len(),"excluded":skipped}));
         }
+        let actual_omission_warnings: BTreeSet<_> = native.warnings.iter().filter(|w| w.starts_with("PBIR: page ") && w.contains("omitted visual record(s)")).cloned().collect();
+        assert_eq!(actual_omission_warnings, expected_omission_warnings, "{name}: omission warnings");
         println!("ACME report {}: {} native visuals",name,report_visuals);
     }
     assert_eq!(source_total,81);
