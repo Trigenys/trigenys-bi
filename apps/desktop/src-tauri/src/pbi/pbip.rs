@@ -10,21 +10,41 @@ use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
 pub fn open_pbip_project(input_path: &Path, db: Option<&DuckDbStore>) -> Result<PbiProjectSummary, String> {
-    let pbip_file = resolve_pbip_file(input_path)?;
-    let root_dir = pbip_file
-        .parent()
-        .ok_or_else(|| "Diretório pai do .pbip inválido".to_string())?;
-    let project_name = pbip_file
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("Projeto Power BI")
-        .to_string();
+    open_pbip_report(input_path, db, None)
+}
 
-    let pbip_raw = fs::read_to_string(&pbip_file)
-        .map_err(|e| format!("Erro ao ler '{}': {}", pbip_file.display(), e))?;
-    let pbip_json: JsonValue = serde_json::from_str(&pbip_raw).unwrap_or(JsonValue::Null);
+/// Read-only report selection uses the same discovery as the importer.
+pub fn list_pbip_reports(input_path: &Path) -> Result<Vec<String>, String> {
+    let (file, root, name, json) = pbip_context(input_path)?;
+    let _ = file;
+    let (reports, _) = discover_pbip_folders(&root, &name, &json)?;
+    reports.iter().map(|p| report_key(&root, p)).collect()
+}
 
-    let (report_dir, semantic_dir) = discover_pbip_folders(root_dir, &project_name, &pbip_json);
+fn pbip_context(input_path: &Path) -> Result<(PathBuf, PathBuf, String, JsonValue), String> {
+    let file = resolve_pbip_file(input_path)?.canonicalize().map_err(|e| e.to_string())?;
+    let root = file.parent().ok_or("Missing PBIP parent")?.to_path_buf();
+    let name = file.file_stem().and_then(|s| s.to_str()).unwrap_or("Power BI").to_string();
+    let json = serde_json::from_str(&fs::read_to_string(&file).map_err(|e| e.to_string())?)
+        .map_err(|_| "Invalid PBIP manifest".to_string())?;
+    Ok((file, root, name, json))
+}
+
+fn report_key(root: &Path, report: &Path) -> Result<String, String> {
+    report.strip_prefix(root).map_err(|_| "Report outside project root".to_string())?
+        .to_str().map(str::to_owned).ok_or("Invalid report name".into())
+}
+
+pub fn open_pbip_report(input_path: &Path, db: Option<&DuckDbStore>, selected_report: Option<&str>) -> Result<PbiProjectSummary, String> {
+    let (_file, root, project_name, pbip_json) = pbip_context(input_path)?;
+    let root_dir = root.as_path();
+    let (report_dirs, semantic_dir) = discover_pbip_folders(root_dir, &project_name, &pbip_json)?;
+    let report_dir = match selected_report {
+        Some(key) => Some(report_dirs.iter().find(|p| report_key(root_dir, p).as_deref() == Ok(key))
+            .ok_or("Selected report no longer exists in this project")?.clone()),
+        None if report_dirs.len() > 1 => return Err("Multiple reports found; explicitly select one before opening".into()),
+        None => report_dirs.first().cloned(),
+    };
 
     let mut tables = Vec::new();
     let mut relationships = Vec::new();
@@ -178,74 +198,114 @@ fn resolve_pbip_file(path: &Path) -> Result<PathBuf, String> {
     Err(format!("Nenhum arquivo .pbip encontrado em '{}'", path.display()))
 }
 
+// Artifact paths are resolved only within the selected project's canonical root.
+// This is an artifact boundary, not a sandbox for the later legacy data loader.
+fn project_artifact(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    let rel = Path::new(rel);
+    if rel.as_os_str().is_empty() || !rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+        return Err("Invalid project artifact path".into());
+    }
+    let dir = root.join(rel).canonicalize().map_err(|_| "Missing project artifact directory")?;
+    if !dir.starts_with(root) || !dir.is_dir() {
+        return Err("Project artifact outside root or not a directory".into());
+    }
+    Ok(dir)
+}
+
+fn report_binding(root: &Path, report: &Path) -> Result<Option<PathBuf>, String> {
+    let file = report.join("definition.pbir");
+    if !file.exists() { return Ok(None); }
+    let file = file.canonicalize().map_err(|e| e.to_string())?;
+    if !file.starts_with(root) { return Err("Report definition outside project root".into()); }
+    let json: JsonValue = serde_json::from_str(&fs::read_to_string(file).map_err(|e| e.to_string())?)
+        .map_err(|_| "Invalid report definition".to_string())?;
+    let Some(path) = json.pointer("/datasetReference/byPath/path").and_then(JsonValue::as_str) else {
+        return Ok(None);
+    };
+    if Path::new(path).is_absolute() { return Err("Absolute semantic model reference".into()); }
+    let target = report.join(path).canonicalize().map_err(|_| "Missing report semantic model")?;
+    if !target.starts_with(root) || !target.is_dir() {
+        return Err("Report semantic model outside project root".into());
+    }
+    Ok(Some(target))
+}
+
 fn discover_pbip_folders(
     root_dir: &Path,
     project_name: &str,
     pbip_json: &JsonValue,
-) -> (Option<PathBuf>, Option<PathBuf>) {
-    let mut report_dir = None;
-    let mut semantic_dir = None;
-
+) -> Result<(Vec<PathBuf>, Option<PathBuf>), String> {
+    let mut reports = Vec::new();
+    let mut models = Vec::new();
+    let push_unique = |list: &mut Vec<PathBuf>, p: PathBuf| {
+        if !list.contains(&p) { list.push(p); }
+    };
     if let Some(artifacts) = pbip_json.get("artifacts").and_then(|v| v.as_array()) {
         for art in artifacts {
-            if let Some(rp) = art.get("report").and_then(|r| r.get("path")).and_then(|v| v.as_str()) {
-                let cand = root_dir.join(rp);
-                if cand.is_dir() {
-                    report_dir = Some(cand);
-                }
+            if let Some(rp) = art.pointer("/report/path").and_then(JsonValue::as_str) {
+                push_unique(&mut reports, project_artifact(root_dir, rp)?);
             }
-            if let Some(sp) = art
-                .get("semanticModel")
-                .and_then(|r| r.get("path"))
-                .and_then(|v| v.as_str())
-            {
-                let cand = root_dir.join(sp);
-                if cand.is_dir() {
-                    semantic_dir = Some(cand);
-                }
+            if let Some(sp) = art.pointer("/semanticModel/path").and_then(JsonValue::as_str) {
+                push_unique(&mut models, project_artifact(root_dir, sp)?);
             }
         }
     }
-
-    if report_dir.is_none() {
-        let default_rep = root_dir.join(format!("{}.Report", project_name));
-        if default_rep.is_dir() {
-            report_dir = Some(default_rep);
-        }
+    let mut siblings: Vec<_> = fs::read_dir(root_dir).map_err(|e| e.to_string())?
+        .filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    siblings.sort();
+    // Prefer a model explicitly declared or bound to a manifest report. Never
+    // silently select between distinct bound models.
+    for report in &reports {
+        if let Some(model) = report_binding(root_dir, report)? { push_unique(&mut models, model); }
     }
-    if semantic_dir.is_none() {
-        let default_sem = root_dir.join(format!("{}.SemanticModel", project_name));
-        if default_sem.is_dir() {
-            semantic_dir = Some(default_sem);
-        } else {
-            let legacy_dataset = root_dir.join(format!("{}.Dataset", project_name));
-            if legacy_dataset.is_dir() {
-                semantic_dir = Some(legacy_dataset);
-            }
+    if models.is_empty() {
+        for suffix in ["SemanticModel", "Dataset"] {
+            let name = format!("{project_name}.{suffix}");
+            if root_dir.join(&name).is_dir() { push_unique(&mut models, project_artifact(root_dir, &name)?); }
         }
-    }
-
-    // Fallback: scan directory for *.Report / *.SemanticModel / *.Dataset
-    if report_dir.is_none() || semantic_dir.is_none() {
-        if let Ok(entries) = fs::read_dir(root_dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if !p.is_dir() {
-                    continue;
-                }
-                let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                if report_dir.is_none() && name.ends_with(".Report") {
-                    report_dir = Some(p);
-                } else if semantic_dir.is_none()
-                    && (name.ends_with(".SemanticModel") || name.ends_with(".Dataset"))
-                {
-                    semantic_dir = Some(p);
+        if models.is_empty() {
+            for p in &siblings {
+                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if name.ends_with(".SemanticModel") || name.ends_with(".Dataset") {
+                    push_unique(&mut models, project_artifact(root_dir, name)?);
                 }
             }
         }
     }
-
-    (report_dir, semantic_dir)
+    if models.len() > 1 { return Err("Multiple semantic models are not supported; select a single-model project".into()); }
+    let model = models.pop();
+    if reports.is_empty() {
+        let name = format!("{project_name}.Report");
+        if root_dir.join(&name).is_dir() { push_unique(&mut reports, project_artifact(root_dir, &name)?); }
+    }
+    // A standard PBIP may declare only its primary report. Discover sibling
+    // reports only when explicitly bound to the same resolved semantic model.
+    for p in &siblings {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if !name.ends_with(".Report") { continue; }
+        let Ok(report) = project_artifact(root_dir, name) else { continue; };
+        if reports.contains(&report) { continue; }
+        if let Ok(Some(binding)) = report_binding(root_dir, &report) {
+            if model.as_ref() == Some(&binding) { push_unique(&mut reports, report); }
+        }
+    }
+    if reports.is_empty() {
+        let candidates: Vec<_> = siblings.iter().filter_map(|p| {
+            let name = p.file_name()?.to_str()?;
+            if !name.ends_with(".Report") { return None; }
+            project_artifact(root_dir, name).ok()
+        }).collect();
+        if candidates.len() > 1 { return Err("Ambiguous unbound reports in project".into()); }
+        reports = candidates;
+    }
+    if reports.len() > 1 {
+        for report in &reports {
+            if report_binding(root_dir, report)?.as_ref() != model.as_ref() || model.is_none() {
+                return Err("Cannot verify all reports use the same local semantic model".into());
+            }
+        }
+    }
+    Ok((reports, model))
 }
 
 fn parse_pbir_pages(pages_dir: &Path) -> Vec<PbiPageMeta> {
@@ -1664,5 +1724,48 @@ mod tests {
             Some("Olá, VetroBI!\nSegunda linha")
         );
         assert_eq!(extract_pbir_textbox_text(&serde_json::json!({})), None);
+    }
+}
+
+#[cfg(test)]
+mod explicit_report_tests {
+    use super::*;
+    #[test]
+    fn select_bound_sibling_reports_without_silent_loss() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let pbip = root.join("Test.pbip");
+        fs::write(&pbip, r#"{"artifacts":[{"report":{"path":"A.Report"}}]}"#).unwrap();
+        fs::create_dir_all(root.join("Test.SemanticModel/definition/tables")).unwrap();
+        fs::write(root.join("Test.SemanticModel/definition/tables/Sales.tmdl"),
+            "table Sales\n\tcolumn Amount\n\t\tdataType: double\n").unwrap();
+        for name in ["A", "B", "C"] {
+            let report = root.join(format!("{name}.Report"));
+            let page = report.join("definition/pages/same-id");
+            fs::create_dir_all(&page).unwrap();
+            fs::write(report.join("definition.pbir"), r#"{"datasetReference":{"byPath":{"path":"../Test.SemanticModel"}}}"#).unwrap();
+            fs::write(page.join("page.json"), serde_json::json!({"name":"same-id","displayName":name,"width":1280,"height":720}).to_string()).unwrap();
+        }
+        fs::create_dir_all(root.join("Unrelated.Report")).unwrap();
+        assert_eq!(list_pbip_reports(&pbip).unwrap(), vec!["A.Report","B.Report","C.Report"]);
+        assert!(open_pbip_project(&pbip,None).is_err());
+        assert!(open_pbip_report(&pbip,None,Some("../outside")).is_err());
+        for name in ["A","B","C"] {
+            let result = open_pbip_report(&pbip,None,Some(&format!("{name}.Report"))).unwrap();
+            assert_eq!(result.pages.len(),1);
+            assert_eq!(result.pages[0].name,name);
+            assert_eq!(result.tables[0].name,"Sales");
+            assert!(result.loaded_tables.is_empty());
+        }
+    }
+    #[test]
+    fn reject_manifest_traversal_before_reading_report() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(dir.path().join("Outside.Report")).unwrap();
+        let pbip = root.join("Test.pbip");
+        fs::write(&pbip,r#"{"artifacts":[{"report":{"path":"../Outside.Report"}}]}"#).unwrap();
+        assert!(list_pbip_reports(&pbip).is_err());
     }
 }

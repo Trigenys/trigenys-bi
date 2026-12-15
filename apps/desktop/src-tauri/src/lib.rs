@@ -164,21 +164,27 @@ fn parse_dashcraft_inspection(raw: String) -> Result<pbi::dashcraft::DashcraftIn
 /// Metadata preview only: do not materialize M sources or mutate the active
 /// DuckDB/DAX model. The user must explicitly request the existing import.
 #[tauri::command]
-fn inspect_power_bi_project(path: String) -> Result<PbiProjectSummary, String> {
+fn inspect_power_bi_project(path: String, selected_report: Option<String>) -> Result<PbiProjectSummary, String> {
     let path = PathBuf::from(path);
     match path.extension().and_then(|ext| ext.to_str()).map(str::to_ascii_lowercase).as_deref() {
         Some("pbix") => pbi::pbix::open_pbix_file(&path),
-        Some("pbip") => pbi::pbip::open_pbip_project(&path, None),
+        Some("pbip") => pbi::pbip::open_pbip_report(&path, None, selected_report.as_deref()),
         _ => Err("Expected a .pbip or .pbix file".to_string()),
     }
+}
+
+#[tauri::command]
+fn list_pbip_reports(path: String) -> Result<Vec<String>, String> {
+    pbi::pbip::list_pbip_reports(&PathBuf::from(path))
 }
 
 #[tauri::command]
 fn open_pbip_project(
     state: State<'_, AppState>,
     path: String,
+    selected_report: Option<String>,
 ) -> Result<PbiProjectSummary, String> {
-    let summary = pbi::pbip::open_pbip_project(&PathBuf::from(path), Some(&state.db))?;
+    let summary = pbi::pbip::open_pbip_report(&PathBuf::from(path), Some(&state.db), selected_report.as_deref())?;
     // Sync loaded tables, relationships, and measures into native Rust DaxModel
     if !summary.loaded_tables.is_empty() {
         let sync_payload = DaxModelSyncPayload {
@@ -723,6 +729,7 @@ pub fn run() {
             list_duckdb_tables,
             get_table_preview,
             parse_dashcraft_inspection,
+            list_pbip_reports,
             inspect_power_bi_project,
             open_pbip_project,
             open_pbix_file,
