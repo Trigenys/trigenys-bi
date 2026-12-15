@@ -1,7 +1,7 @@
 name: SQL native upstream result corpus
 on:
   pull_request:
-    branches: [main, integration/semantic-sql-etl-qualification]
+    branches: [main, integration/semantic-sql-etl-qualification, work/bi-parallel-wave-70]
     paths:
       - integrations/sql/sqllogictest-bridge.rs
       - integrations/sql/qualify-tpch.py

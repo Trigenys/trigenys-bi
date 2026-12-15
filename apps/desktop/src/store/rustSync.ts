@@ -56,7 +56,7 @@ export async function pushModelToRustAsync(
         ),
         // v0.12 Frente A2: grupos de cálculo (ver `Table.calculationGroup`).
         calculationGroup: t.calculationGroup,
-        isCalculated: t.isCalculated,
+        isCalculated: t.isCalculated && !t.duckdbTable,
         expression: t.expression,
         calculatedColumns:Object.fromEntries(t.columns.filter(c=>c.isCalculated && c.expression).map(c=>[c.name,c.expression!])),
       })),

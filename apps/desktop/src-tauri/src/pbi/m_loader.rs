@@ -72,13 +72,22 @@ pub fn materialize_pbip_tables(
 
     // Reuse the native M parser and its dependency manifest. Only fresh
     // materializations from this import may satisfy a model dependency.
-    let mut ready:HashSet<String>=loaded.iter().map(|p|p.table_name.to_lowercase()).collect();
+    let fresh:HashSet<String>=loaded.iter().map(|p|p.table_name.to_ascii_lowercase()).collect();
+    let mut ready=fresh.clone();
+    let mut ordered_queries=Vec::new();
     let mut pending=Vec::new();
     for (table,expr) in m_tables {
         match crate::etl::m_from::query_from_m(&table.name,expr){
             Ok(parsed)=>{
-                let deps=parsed.query.referenced_queries().into_iter().map(|d|d.to_lowercase()).collect::<HashSet<_>>();
-                pending.push((table,expr,deps));
+                use crate::etl::model::{SourceKind,StepKind};
+                let q=parsed.query;
+                if matches!(q.source.kind,SourceKind::Db|SourceKind::OpaqueM)||q.steps.iter().any(|s|matches!(s.kind,StepKind::OpaqueM{..})){
+                    unavailable.insert(table.name.to_ascii_lowercase());
+                    warnings.push(format!("Importação de '{}' recusada: fonte ou etapa M não suportada.",table.name));
+                    continue;
+                }
+                let deps=q.referenced_queries().into_iter().map(|d|d.to_ascii_lowercase()).collect::<HashSet<_>>();
+                pending.push((table,q,deps));
             }
             Err(e)=>{
                 unavailable.insert(table.name.to_lowercase());
@@ -93,23 +102,29 @@ pub fn materialize_pbip_tables(
             let blocked=pending[i].2.iter().any(|d|unavailable.contains(d));
             let complete=pending[i].2.iter().all(|d|ready.contains(d));
             if !blocked&&!complete{i+=1;continue;}
-            let(table,expr,_)=pending.remove(i);
-            let name=table.name.to_lowercase();
+            let(table,query,_)=pending.remove(i);
+            let name=table.name.to_ascii_lowercase();
             if blocked{
                 unavailable.insert(name);
                 warnings.push(format!("Importação de '{}' recusada: dependência indisponível.",table.name));
                 continue;
             }
-            match materialize_via_etl(table,expr,pbip_root,db){
-                Ok(Some(payload))=>{ready.insert(name);loaded.push(payload);}
-                Ok(None)=>{unavailable.insert(name);}
-                Err(e)=>{unavailable.insert(name);warnings.push(format!("Importação de '{}' recusada: {e}",table.name));}
-            }
+            ready.insert(name);
+            ordered_queries.push(query);
         }
         if pending.len()==before{
             for(table,_,_) in pending.drain(..){
                 warnings.push(format!("Importação de '{}' recusada: dependência ausente ou ciclo.",table.name));
             }
+        }
+    }
+    // All supported M targets and raw staging commit together. Unsupported
+    // independent metadata remains inspectable; a runtime failure rolls
+    // back every selected M target rather than returning a partial batch.
+    if !ordered_queries.is_empty(){
+        match crate::etl::commands::etl_import_batch_impl(db,&ordered_queries,pbip_root,&fresh){
+            Ok(mut payloads)=>loaded.append(&mut payloads),
+            Err(e)=>warnings.push(format!("Importação transacional Power Query revertida: {e}")),
         }
     }
     loaded
@@ -1158,6 +1173,29 @@ in
         assert!(warnings.iter().any(|w|w.contains("Fact")));
         assert!(warnings.iter().any(|w|w.contains("Dependent")));
         assert_eq!(db.query_sql_typed("SELECT Amount FROM Fact").unwrap().rows,vec![vec![Some("10".into())]]);
+    }
+    #[test]
+    fn supported_m_batch_rolls_back_all_targets_if_second_source_is_missing(){
+        let tmp=tempfile::tempdir().unwrap();
+        let db=DuckDbStore::new_in_memory().unwrap();
+        db.connection().lock().unwrap().execute_batch("CREATE TABLE First AS SELECT 10 AS Amount; CREATE TABLE Second AS SELECT 20 AS Amount").unwrap();
+        let make=|name:&str,expr:&str|crate::pbi::PbiTableMeta{
+            name:name.into(),columns:vec![],measures:vec![],is_calculated:false,is_hidden:false,calculation_group:None,
+            partitions:vec![crate::pbi::PbiPartitionMeta{name:name.into(),mode:"import".into(),source_type:"m".into(),expression:expr.into()}]
+        };
+        let first=make("First","let Source = #table({\"Amount\"}, {{999}}) in Source");
+        let second=make("Second","let Source = Csv.Document(File.Contents(\"does-not-exist.csv\")) in Source");
+        // Verify these are actually parsed into supported native sources.
+        for t in [&first,&second] {
+            let q=crate::etl::m_from::query_from_m(&t.name,&t.partitions[0].expression).unwrap().query;
+            assert_ne!(q.source.kind,crate::etl::model::SourceKind::OpaqueM);
+        }
+        let mut warnings=Vec::new();
+        let loaded=materialize_pbip_tables(&[first,second],tmp.path(),&db,&mut warnings);
+        assert!(loaded.is_empty());
+        assert!(warnings.iter().any(|w|w.contains("revertida")));
+        assert_eq!(db.query_sql_typed("SELECT Amount FROM First").unwrap().rows,vec![vec![Some("10".into())]]);
+        assert_eq!(db.query_sql_typed("SELECT Amount FROM Second").unwrap().rows,vec![vec![Some("20".into())]]);
     }
     #[test]
     fn test_refresh_single_table_csv_preserves_target_name() {
