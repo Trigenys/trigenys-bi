@@ -256,6 +256,12 @@ pub enum StepKind {
     FilterRows {
         condition: Cond,
     },
+    /// Keep or remove the contiguous matching prefix/suffix, not every matching row.
+    SelectWhile {
+        condition: Cond,
+        from_end: bool,
+        remove: bool,
+    },
     RemoveBlankRows,
     RemoveRowsWithErrors {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -416,6 +422,7 @@ impl StepKind {
             StepKind::SelectColumns { .. } => "selectColumns",
             StepKind::DuplicateColumn { .. } => "duplicateColumn",
             StepKind::FilterRows { .. } => "filterRows",
+            StepKind::SelectWhile { .. } => "selectWhile",
             StepKind::RemoveBlankRows => "removeBlankRows",
             StepKind::RemoveRowsWithErrors { .. } => "removeRowsWithErrors",
             StepKind::KeepTopRows { .. } => "keepTopRows",
@@ -463,6 +470,7 @@ impl StepKind {
             StepKind::SelectColumns { .. } => "Removed Other Columns",
             StepKind::DuplicateColumn { .. } => "Duplicated Column",
             StepKind::FilterRows { .. } => "Filtered Rows",
+            StepKind::SelectWhile { .. } => "Selected Contiguous Rows",
             StepKind::RemoveBlankRows => "Removed Blank Rows",
             StepKind::RemoveRowsWithErrors { .. } => "Removed Errors",
             StepKind::KeepTopRows { .. } => "Kept First Rows",

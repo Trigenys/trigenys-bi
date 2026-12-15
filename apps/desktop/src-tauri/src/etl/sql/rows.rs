@@ -10,6 +10,16 @@ pub(super) fn compile_rows_step(_ctx: &mut CompileCtx<'_>, chain: &Chain, p: Str
             &format!("WHERE COALESCE({}, FALSE)", cond_sql(chain, condition)?),
         ),
 
+        StepKind::SelectWhile { condition, from_end, remove } => {
+            // bool_and over the ordered prefix stops matching after the first false.
+            // Traverse descending for the suffix, preserve original row order in output.
+            let predicate=cond_sql(chain,condition)?;
+            let direction=if *from_end{"DESC"}else{"ASC"};
+            let negate=if *remove{"NOT "}else{""};
+            sel(&chain.passthrough(),&p,&format!(
+                "QUALIFY {negate}bool_and(COALESCE({predicate}, FALSE)) OVER (ORDER BY {} {direction} ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",qi(ROW_IDX)))
+        }
+
         StepKind::RemoveBlankRows => {
             if vis.is_empty() {
                 return Ok(sel(&chain.passthrough(), &p, ""));

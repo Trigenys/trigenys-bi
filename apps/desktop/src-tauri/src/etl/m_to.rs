@@ -253,6 +253,13 @@ pub fn m_step_expr(kind: &StepKind, prev: &str) -> Result<String, String> {
             quote_m_string(new_column)
         ),
         StepKind::FilterRows { condition } => format!("Table.SelectRows({}, each {})", prev, m_cond(condition)?),
+        StepKind::SelectWhile { condition, from_end, remove } => {
+            let fun = match (*from_end,*remove) {
+                (false,false)=>"Table.FirstN", (false,true)=>"Table.Skip",
+                (true,false)=>"Table.LastN", (true,true)=>"Table.RemoveLastN",
+            };
+            format!("{fun}({prev}, each {})",m_cond(condition)?)
+        },
         StepKind::RemoveBlankRows => format!(
             "Table.SelectRows({}, each not List.IsEmpty(List.RemoveMatchingItems(Record.FieldValues(_), {{\"\", null}})))",
             prev

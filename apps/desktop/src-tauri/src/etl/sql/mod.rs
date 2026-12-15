@@ -818,6 +818,7 @@ fn compile_step(ctx: &mut CompileCtx<'_>, chain: &Chain, kind: &StepKind) -> Res
 
         // linhas
         StepKind::FilterRows { .. }
+        | StepKind::SelectWhile { .. }
         | StepKind::RemoveBlankRows
         | StepKind::RemoveRowsWithErrors { .. }
         | StepKind::KeepTopRows { .. }

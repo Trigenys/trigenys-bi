@@ -1318,6 +1318,7 @@ export type NativeEtlStep = { id: string; name: string } & (
   | { op: 'selectColumns'; columns: string[] }
   | { op: 'duplicateColumn'; column: string; newColumn: string }
   | { op: 'filterRows'; condition: NativeEtlCond }
+  | { op: 'selectWhile'; condition: NativeEtlCond; fromEnd: boolean; remove: boolean }
   | { op: 'removeBlankRows' }
   | { op: 'removeRowsWithErrors'; columns?: string[] }
   | { op: 'keepTopRows' | 'removeTopRows' | 'keepBottomRows' | 'removeBottomRows'; count: number }

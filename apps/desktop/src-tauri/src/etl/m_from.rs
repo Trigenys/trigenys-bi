@@ -1307,6 +1307,15 @@ impl<'a> Converter<'a> {
             ("Table.RemoveRowsWithErrors", [c]) => StepKind::RemoveRowsWithErrors {
                 columns: Some(text_list(c)?),
             },
+            ("Table.FirstN" | "Table.LastN" | "Table.Skip" | "Table.RemoveFirstN" | "Table.RemoveLastN", [pred])
+                if matches!(&pred.unparen().kind, ExprKind::Each(_)) => {
+                let ExprKind::Each(body) = &pred.unparen().kind else { return None; };
+                StepKind::SelectWhile {
+                    condition: cond_of(body)?,
+                    from_end: matches!(f,"Table.LastN" | "Table.RemoveLastN"),
+                    remove: matches!(f,"Table.Skip" | "Table.RemoveFirstN" | "Table.RemoveLastN"),
+                }
+            }
             ("Table.FirstN", [n]) => StepKind::KeepTopRows { count: u64_of(n)? },
             ("Table.Skip", [n]) | ("Table.RemoveFirstN", [n]) => StepKind::RemoveTopRows { count: u64_of(n)? },
             ("Table.LastN", [n]) => StepKind::KeepBottomRows { count: u64_of(n)? },

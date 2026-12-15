@@ -564,3 +564,26 @@ fn merge_transform_tab_m_matches_power_bi_and_round_trips() {
     assert!(m.contains("Combiner.CombineTextByDelimiter(\"-\", QuoteStyle.None)"), "{}", m);
     round_trips(&q);
 }
+
+#[test]
+fn conditional_row_prefix_and_suffix_stop_at_the_first_false() {
+    let src=text_source(&["id","v"],&[&[Some("1"),Some("a")],&[Some("2"),Some("a")],&[Some("3"),Some("x")],&[Some("4"),Some("a")],&[Some("5"),Some("a")]]);
+    let predicate=Cond::cmp("v",CondOp::Eq{value:Scalar::Text("a".into())});
+    for (from_end,remove,want) in [
+        (false,false,vec![json!(["1","a"]),json!(["2","a"])]),
+        (false,true,vec![json!(["3","x"]),json!(["4","a"]),json!(["5","a"])]),
+        (true,false,vec![json!(["4","a"]),json!(["5","a"])]),
+        (true,true,vec![json!(["1","a"]),json!(["2","a"]),json!(["3","x"])]),
+    ] {
+        let step=StepKind::SelectWhile{condition:predicate.clone(),from_end,remove};
+        let q=query(src.clone(),vec![step]);
+        assert_rows(&run(&q),&want);
+        round_trips(&q);
+    }
+    let q=query(src.clone(),vec![StepKind::RemoveTopRows{count:2},StepKind::SelectWhile{condition:predicate.clone(),from_end:false,remove:false}]);
+    assert_rows(&run(&q),&[]);
+    let q=query(src.clone(),vec![StepKind::SelectWhile{condition:Cond::cmp("v",CondOp::IsNotNull),from_end:false,remove:false}]);
+    assert_eq!(run(&q).rows.len(),5);
+    let q=query(src,vec![StepKind::SelectWhile{condition:Cond::cmp("v",CondOp::IsNotNull),from_end:true,remove:true}]);
+    assert_rows(&run(&q),&[]);
+}
