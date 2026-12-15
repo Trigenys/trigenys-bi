@@ -18,6 +18,8 @@ import { loadProjectFromStorage, ProjectState } from '../../lib/storage';
 import { APP_VERSION } from '../../version';
 import { PowerBiImportModal } from '../modals/PowerBiImportModal';
 import daxConformance from '../../data/daxConformance.json';
+import { useTranslation, type SupportedLanguage, type SupportedCurrency } from '../../i18n';
+import { firstReportLabels } from '../../lib/firstReport';
 
 export const WelcomeScreen: React.FC = () => {
   const {
@@ -44,6 +46,9 @@ export const WelcomeScreen: React.FC = () => {
     }))
   );
 
+  const { language, currency, languages, currencies, setLanguage, setCurrency, t } = useTranslation();
+  const copy = firstReportLabels[language];
+  const canReplace = () => !useBiStore.getState().hasUnsavedChanges() || window.confirm(copy.discard);
   const [pbiModalOpen, setPbiModalOpen] = useState(false);
   const [pbiInitialPath, setPbiInitialPath] = useState<string | null>(null);
   const [lastSavedSession, setLastSavedSession] = useState<ProjectState | null>(null);
@@ -63,25 +68,28 @@ export const WelcomeScreen: React.FC = () => {
     };
   }, []);
 
-  const handleNewBlank = () => {
-    newProject('Novo Projeto');
+  const handleNewBlank = (guided: boolean) => {
+    if (!canReplace()) return;
+    newProject(copy.project);
     setShowWelcomeScreen(false);
+    if (guided) useBiStore.getState().setDataSourceModalOpen(true);
   };
 
   const handleOpenTemplate = () => {
+    if (!canReplace()) return;
     loadInitialSampleData();
     setShowWelcomeScreen(false);
   };
 
   const handleContinueLastSession = () => {
-    if (!lastSavedSession) return;
+    if (!lastSavedSession || !canReplace()) return;
     loadStateFromProject(lastSavedSession);
     setShowWelcomeScreen(false);
   };
 
   const handleInsightFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !canReplace()) { e.target.value = ''; return; }
     const reader = new FileReader();
     reader.onload = ev => {
       try {
@@ -139,18 +147,23 @@ export const WelcomeScreen: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Business Intelligence nativo multiplataforma • Rust + DuckDB
+              {copy.native}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5">
-
-
+          <select aria-label={t.common.language} value={language} onChange={e => setLanguage(e.target.value as SupportedLanguage)} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs">
+            {languages.map(item => <option key={item.code} value={item.code}>{item.label}</option>)}
+          </select>
+          <select aria-label={t.common.currency} value={currency} onChange={e => setCurrency(e.target.value as SupportedCurrency)} className="rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 text-xs">
+            {currencies.map(item => <option key={item.code} value={item.code}>{item.code}</option>)}
+          </select>
           <button
             type="button"
             onClick={toggleThemeMode}
-            title={isDarkMode ? 'Alternar para Modo Claro' : 'Alternar para Modo Escuro'}
+            title={copy.theme}
+            aria-label={copy.theme}
             className="p-2 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-amber-500 cursor-pointer"
           >
             {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
@@ -163,11 +176,10 @@ export const WelcomeScreen: React.FC = () => {
         <div className="max-w-4xl w-full space-y-8">
           <div className="text-center space-y-2">
             <h1 className="text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Bem-vindo ao Trigenys BI
+              {copy.welcome}
             </h1>
             <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 max-w-xl mx-auto">
-              Escolha começar um modelo em branco ou abrir um projeto Power BI (<code className="font-mono">.pbip</code> /{' '}
-              <code className="font-mono">.pbix</code>) ou snapshot <code className="font-mono">.insight</code>.
+              {copy.intro}
             </p>
           </div>
 
@@ -175,7 +187,7 @@ export const WelcomeScreen: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <button
               type="button"
-              onClick={handleNewBlank}
+              onClick={() => handleNewBlank(true)}
               className="group text-left p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-500 dark:hover:border-amber-500 shadow-xs hover:shadow-md transition-all cursor-pointer flex flex-col justify-between gap-4"
             >
               <div className="p-3 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 w-fit group-hover:scale-105 transition-transform">
@@ -183,11 +195,11 @@ export const WelcomeScreen: React.FC = () => {
               </div>
               <div>
                 <h2 className="font-bold text-sm text-slate-900 dark:text-white flex items-center justify-between">
-                  <span>Novo Projeto em Branco</span>
+                  <span>{copy.start}</span>
                   <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-amber-500 transition-colors" />
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  Comece do zero conectando arquivos Excel, CSV, Parquet, JSON ou API REST via DuckDB.
+                  {copy.startHint}
                 </p>
               </div>
             </button>
@@ -205,11 +217,11 @@ export const WelcomeScreen: React.FC = () => {
               </div>
               <div>
                 <h2 className="font-bold text-sm text-slate-900 dark:text-white flex items-center justify-between">
-                  <span>Abrir .pbip ou .pbix</span>
+                  <span>{copy.powerBi}</span>
                   <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-500 transition-colors" />
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  Importe diretamente projetos Power BI completos com TMDL, PBIR, medidas DAX e Power Query.
+                  {copy.powerBiHint}
                 </p>
               </div>
             </button>
@@ -224,14 +236,18 @@ export const WelcomeScreen: React.FC = () => {
               </div>
               <div>
                 <h2 className="font-bold text-sm text-slate-900 dark:text-white flex items-center justify-between">
-                  <span>Abrir Snapshot .insight</span>
+                  <span>{copy.snapshot}</span>
                   <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-blue-500 transition-colors" />
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  Restaure rapidamente um arquivo salvo no formato portátil <code className="font-mono">.insight</code>.
+                  {copy.snapshotHint}
                 </p>
               </div>
             </button>
+          </div>
+
+          <div className="flex justify-center">
+            <button type="button" onClick={() => handleNewBlank(false)} className="text-xs font-medium text-slate-600 dark:text-slate-300 underline underline-offset-4">{copy.blank}</button>
           </div>
 
           {/* Last Saved Session + Recent Projects */}
@@ -239,7 +255,7 @@ export const WelcomeScreen: React.FC = () => {
             <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
                 <Clock className="w-4 h-4 text-amber-500" />
-                <span>Sessão Anterior</span>
+                <span>{copy.last}</span>
               </div>
               {lastSavedSession ? (
                 <button
@@ -249,25 +265,25 @@ export const WelcomeScreen: React.FC = () => {
                 >
                   <div className="overflow-hidden">
                     <div className="font-bold text-xs text-slate-900 dark:text-white truncate">
-                      {lastSavedSession.projectName || 'Projeto Salvo'}
+                      {lastSavedSession.projectName || copy.saved}
                     </div>
                     <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                       {lastSavedSession.tables?.length || 0} tabelas • {lastSavedSession.pages?.length || 0} páginas
                     </div>
                   </div>
                   <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-bold text-[11px] shrink-0">
-                    Continuar
+                    {copy.resume}
                   </span>
                 </button>
               ) : (
                 <p className="text-[11px] text-slate-400 dark:text-slate-500 py-3">
-                  Nenhuma sessão local salva encontrada ainda.
+                  {copy.noSession}
                 </p>
               )}
 
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Quer testar os gráficos e fórmulas antes?
+                  {copy.sampleHint}
                 </span>
                 <button
                   type="button"
@@ -275,7 +291,7 @@ export const WelcomeScreen: React.FC = () => {
                   className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                 >
                   <Play className="w-3 h-3 text-amber-500" />
-                  <span>Explorar Exemplo</span>
+                  <span>{copy.sample}</span>
                 </button>
               </div>
             </div>
@@ -283,12 +299,11 @@ export const WelcomeScreen: React.FC = () => {
             <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200">
                 <History className="w-4 h-4 text-blue-500" />
-                <span>Projetos Recentes</span>
+                <span>{copy.recent}</span>
               </div>
               {recentProjects.length === 0 ? (
                 <p className="text-[11px] text-slate-400 dark:text-slate-500 py-3">
-                  Os projetos <code className="font-mono">.pbip</code>, <code className="font-mono">.pbix</code> e{' '}
-                  <code className="font-mono">.insight</code> abertos aparecerão aqui.
+                  {copy.recentEmpty}
                 </p>
               ) : (
                 <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
@@ -319,7 +334,7 @@ export const WelcomeScreen: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => removeRecentProject(entry.id)}
-                        title="Remover dos recentes"
+                        title={copy.remove}
                         className="p-1 text-slate-400 hover:text-rose-500 opacity-60 group-hover:opacity-100 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -335,12 +350,12 @@ export const WelcomeScreen: React.FC = () => {
           <div className="text-center text-[11px] text-slate-400 dark:text-slate-500 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
             <span title="Casos do corpus de conformidade com resultado verificado (docs/DAX_CONFORMANCE.md)">
               <Sparkles className="w-3 h-3 inline text-amber-500 mr-1" />
-              DAX verificado: {daxConformance.passing}/{daxConformance.total} casos
+              {copy.verified}: {daxConformance.passing}/{daxConformance.total} casos
             </span>
             <span>•</span>
-            <span>Scroll do mouse pressionado: mover canvas livremente</span>
+            <span>{copy.pan}</span>
             <span>•</span>
-            <span>Ctrl + Scroll / Ctrl + = / - : Zoom</span>
+            <span>{copy.zoom}</span>
           </div>
         </div>
       </main>
