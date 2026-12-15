@@ -202,11 +202,8 @@ pub(crate) fn materialize_m_partition_legacy(
     }
 }
 
-/// Reapplies `m` (the table's own M partition) against the already-resolved
-/// local file path, through the same v0.9 ETL engine used when the Power
-/// Query editor is open (`etl_from_m` + `etl_load_raw_impl` + `etl_apply_inner`).
-/// `None` on anything the ETL engine can't yet handle (unsupported step,
-/// opaque source, …) — the caller falls back to the legacy raw import.
+/// A persisted M script must be executed in full or fail visibly.
+/// Never replace a transformed table with unfiltered raw rows on failure.
 fn refresh_via_etl(
     table_name: &str,
     m: &str,
@@ -214,24 +211,22 @@ fn refresh_via_etl(
     sheet_name: Option<&str>,
     pbip_root: Option<&Path>,
     db: &DuckDbStore,
-) -> Option<ImportedTablePayload> {
+) -> Result<ImportedTablePayload, String> {
     use crate::etl::model::{SourceKind, StepKind};
-    let parsed = crate::etl::m_from::query_from_m(table_name, m).ok()?;
+    let parsed = crate::etl::m_from::query_from_m(table_name, m)?;
     let mut q = parsed.query;
     if q.source.kind == SourceKind::OpaqueM {
-        return None;
+        return Err("Unsupported Power Query source; refresh refused".into());
     }
-    if q.steps.iter().any(|s| matches!(s.kind, StepKind::OpaqueM { .. })) {
-        return None;
+    if let Some(step) = q.steps.iter().find(|s| matches!(s.kind, StepKind::OpaqueM { .. })) {
+        return Err(format!("Unsupported Power Query step '{}'; refresh refused", step.name));
     }
-    // Point the source straight at the file we already resolved (handles the
-    // Windows-path-in-M case the same way the frontend does for `ensureQuery`).
     q.source.path = Some(resolved_path.to_string_lossy().to_string());
     if let Some(sheet) = sheet_name.filter(|s| !s.trim().is_empty()) {
         q.source.sheet = Some(sheet.to_string());
     }
-    crate::etl::commands::etl_load_raw_impl(db, &q.name, &q.source, pbip_root).ok()?;
-    crate::etl::commands::etl_apply_inner(db, &q, table_name).ok()?
+    crate::etl::commands::etl_load_raw_impl(db, &q.name, &q.source, pbip_root)?;
+    crate::etl::commands::etl_apply_refresh_impl(db, &q, table_name)
 }
 
 pub fn refresh_single_table(
@@ -279,52 +274,18 @@ pub fn refresh_single_table(
 
     let src_lower = req.source_type.trim().to_lowercase();
 
-    // Reapply the FULL Power Query (M) through the v0.9 ETL engine first, so
-    // "Atualizar" keeps every step — including "Changed Type" — instead of
-    // just reloading the raw file. Without this, a table refreshed outside
-    // the Power Query editor (so `hasEtlQuery` in the store is still false)
-    // fell back to the regex-based legacy interpreter below, which never
-    // parses `Table.TransformColumnTypes`: every column came back as its
-    // calamine-inferred raw type, and a `dummy_meta` with no TMDL columns
-    // meant `load_excel_partition`'s own type fallback (`tmdl_types`) was
-    // always empty too — so every column landed as TEXT (see docs bug #1).
-    let via_etl = req
-        .m_script
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .and_then(|m| refresh_via_etl(&req.table_name, m, &resolved_path, req.sheet_name.as_deref(), pbip_root.as_deref(), db));
-
-    let mut payload = match via_etl {
-        Some(p) => p,
-        None => match src_lower.as_str() {
-            "xlsx" | "xls" => {
-                if let Some(m) = req.m_script.as_deref().filter(|s| s.contains("Table.") || s.contains("Excel.Workbook")) {
-                    let dummy_meta = PbiTableMeta {
-                        name: req.table_name.clone(),
-                        columns: vec![],
-                        measures: vec![],
-                        partitions: vec![],
-                        is_calculated: false,
-                        is_hidden: false,
-                        calculation_group: None,
-                    };
-                    load_excel_partition(
-                        &dummy_meta,
-                        m,
-                        pbip_root.as_deref().unwrap_or_else(|| resolved_path.parent().unwrap_or(Path::new("."))),
-                        db,
-                        req.sheet_name.as_deref(),
-                        Some(&resolved_path),
-                    )?
-                } else {
-                    db.import_xlsx_sheet(&resolved_path, req.sheet_name.as_deref(), Some(&req.table_name))?
-                }
-            }
+    // The full persisted transformation is authoritative. Only a source
+    // without an M script may use direct file import.
+    let mut payload = if let Some(m) = req.m_script.as_deref().filter(|s| !s.trim().is_empty()) {
+        refresh_via_etl(&req.table_name, m, &resolved_path, req.sheet_name.as_deref(), pbip_root.as_deref(), db)?
+    } else {
+        match src_lower.as_str() {
+            "xlsx" | "xls" => db.import_xlsx_sheet(&resolved_path, req.sheet_name.as_deref(), Some(&req.table_name))?,
             "csv" | "tsv" => db.import_csv(&resolved_path, Some(&req.table_name))?,
             "parquet" => db.import_parquet(&resolved_path, Some(&req.table_name))?,
             "json" | "ndjson" => db.import_json_file(&resolved_path, Some(&req.table_name))?,
             _ => return Err(format!("Tipo de fonte não suportado para atualização: {}", req.source_type)),
-        },
+        }
     };
 
     payload.table_name = req.table_name.clone();
@@ -1160,6 +1121,29 @@ in
         let resolved = resolve_source_path(r"D:\Projetos\Empresa\base_fatos.xlsx", tmp.path())
             .expect("should find in dados subdir");
         assert_eq!(resolved, file);
+    }
+
+    #[test]
+    fn refresh_with_unsupported_m_preserves_previous_table_instead_of_importing_raw_data() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("source.csv");
+        std::fs::write(&path, "Amount\n10\n999\n").unwrap();
+        let db = DuckDbStore::new_in_memory().unwrap();
+        db.connection().lock().unwrap().execute_batch("CREATE TABLE model_fact AS SELECT 10 AS Amount").unwrap();
+        let mut req = RefreshTableRequest {
+            table_name: "model_fact".into(), source_type: "csv".into(),
+            file_path: Some(path.to_string_lossy().into_owned()), sheet_name: None,
+            m_script: Some("let Source = Csv.Document(File.Contents(\"source.csv\")), Hidden = Table.UnsupportedOperation(Source) in Hidden".into()),
+            pbip_root: None,
+        };
+        assert!(refresh_single_table(&req, &db).is_err());
+        let before = db.query_sql_typed("SELECT Amount FROM model_fact").unwrap();
+        assert_eq!(before.rows, vec![vec![Some("10".into())]]);
+        req.m_script = Some("let this is not valid M".into());
+        assert!(refresh_single_table(&req, &db).is_err());
+        assert_eq!(db.query_sql_typed("SELECT Amount FROM model_fact").unwrap().rows, before.rows);
+        req.m_script = None;
+        assert_eq!(refresh_single_table(&req, &db).unwrap().total_rows, 2);
     }
 
     #[test]

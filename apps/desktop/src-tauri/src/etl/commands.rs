@@ -181,6 +181,17 @@ fn ensure_raw(conn: &duckdb::Connection, q: &EtlQuery) -> Result<(), String> {
 /// Materializes the full query into `target_table` (CREATE OR REPLACE).
 /// Returns `Ok(None)` when the result has no columns (e.g. a measures host table).
 pub fn etl_apply_inner(db: &DuckDbStore, query: &EtlQuery, target_table: &str) -> Result<Option<ImportedTablePayload>, String> {
+    etl_apply_with_policy(db, query, target_table, true)
+}
+
+/// Refresh of an existing source must not drop its last valid table when
+/// a transformed script yields no visible columns.
+pub(crate) fn etl_apply_refresh_impl(db: &DuckDbStore, query: &EtlQuery, target_table: &str) -> Result<ImportedTablePayload, String> {
+    etl_apply_with_policy(db, query, target_table, false)?
+        .ok_or_else(|| "Power Query refresh produced no columns".into())
+}
+
+fn etl_apply_with_policy(db: &DuckDbStore, query: &EtlQuery, target_table: &str, allow_empty: bool) -> Result<Option<ImportedTablePayload>, String> {
     // Ler a própria tabela de destino tornaria a consulta cumulativa: cada
     // "Fechar e Aplicar" partiria do resultado anterior.
     if query.referenced_queries().iter().any(|r| r.eq_ignore_ascii_case(target_table)) {
@@ -197,6 +208,7 @@ pub fn etl_apply_inner(db: &DuckDbStore, query: &EtlQuery, target_table: &str) -
     }
     super::sql::check_user_name(target_table).map_err(|e| format!("tabela de destino inválida: {}", e))?;
     if compiled.chain.visible().is_empty() {
+        if !allow_empty { return Err("Power Query refresh produced no columns".into()); }
         conn.execute_batch(&format!("DROP TABLE IF EXISTS {}", quote_ident(target_table)))
             .map_err(|e| e.to_string())?;
         return Ok(None);
