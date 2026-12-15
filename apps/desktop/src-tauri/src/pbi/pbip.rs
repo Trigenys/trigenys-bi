@@ -243,7 +243,18 @@ fn discover_pbip_folders(
     if let Some(artifacts) = pbip_json.get("artifacts").and_then(|v| v.as_array()) {
         for art in artifacts {
             if let Some(rp) = art.pointer("/report/path").and_then(JsonValue::as_str) {
-                push_unique(&mut reports, project_artifact(root_dir, rp)?);
+                // A model-only PBIP may declare a report directory not present on disk.
+                // Keep path validation strict even when the optional directory is missing.
+                let rel = Path::new(rp);
+                if rel.as_os_str().is_empty() || !rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+                    return Err("Invalid project artifact path".into());
+                }
+                let candidate = root_dir.join(rel);
+                match fs::symlink_metadata(&candidate) {
+                    Ok(_) => push_unique(&mut reports, project_artifact(root_dir, rp)?),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+                    Err(e) => return Err(format!("Cannot inspect report artifact: {e}")),
+                }
             }
             if let Some(sp) = art.pointer("/semanticModel/path").and_then(JsonValue::as_str) {
                 push_unique(&mut models, project_artifact(root_dir, sp)?);
@@ -1757,6 +1768,21 @@ mod explicit_report_tests {
             assert_eq!(result.tables[0].name,"Sales");
             assert!(result.loaded_tables.is_empty());
         }
+    }
+    #[test]
+    fn model_only_project_with_absent_optional_report_remains_usable() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let pbip = root.join("Test.pbip");
+        fs::write(&pbip,r#"{"artifacts":[{"report":{"path":"Missing.Report"}},{"semanticModel":{"path":"Test.SemanticModel"}}]}"#).unwrap();
+        fs::create_dir_all(root.join("Test.SemanticModel/definition/tables")).unwrap();
+        fs::write(root.join("Test.SemanticModel/definition/tables/Sales.tmdl"),
+            "table Sales\n\tcolumn Amount\n\t\tdataType: double\n").unwrap();
+        assert!(list_pbip_reports(&pbip).unwrap().is_empty());
+        let result = open_pbip_project(&pbip,None).unwrap();
+        assert_eq!(result.tables[0].name,"Sales");
+        assert!(result.pages.is_empty());
+        assert!(!result.warnings.is_empty());
     }
     #[test]
     fn reject_manifest_traversal_before_reading_report() {
