@@ -1,0 +1,11 @@
+# Qualification only, never publish this image. Context is pinned upstream source.
+FROM rust:1-bookworm AS build
+WORKDIR /src
+COPY . .
+ENV CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=2
+RUN cargo build --locked --bin dax-rs
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates wget && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/target/debug/dax-rs /usr/local/bin/dax-rs
+WORKDIR /tmp
+USER 10001:10001

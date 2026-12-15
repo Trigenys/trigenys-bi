@@ -1,0 +1,28 @@
+diff --git a/src/server/models/mod.rs b/src/server/models/mod.rs
+--- a/src/server/models/mod.rs
++++ b/src/server/models/mod.rs
+@@ -341,21 +341,9 @@
+             let tables: Vec<EvaluateTable> = results
+                 .into_iter()
+                 .map(|qr| {
+-                    let n_cols = qr.columns.len();
+-                    let n_rows = qr.rows.first().map(|c| c.len()).unwrap_or(0);
+-                    let rows = (0..n_rows)
+-                        .map(|ri| {
+-                            (0..n_cols)
+-                                .map(|ci| {
+-                                    qr.rows
+-                                        .get(ci)
+-                                        .and_then(|col| col.get(ri))
+-                                        .cloned()
+-                                        .flatten()
+-                                })
+-                                .collect()
+-                        })
+-                        .collect();
++                    // QueryResult is already row-major (see dax_provider).
++                    // Preserve dimensions and null cells without transposition.
++                    let rows = qr.rows;
+                     EvaluateTable {
+                         columns: qr
+                             .columns
