@@ -5,7 +5,7 @@
 > Até a v0.11 havia também um motor TypeScript (legado) rodando os mesmos
 > casos para comparação; saiu na v0.12 Rodada 2 — o motor único agora é o Rust.
 
-**Casos:** 446 · **Rust:** 446/446 (100.0%)
+**Casos:** 474 · **Rust:** 474/474 (100.0%)
 
 | Categoria | Casos | Rust |
 | :--- | ---: | ---: |
@@ -13,6 +13,7 @@
 | calculated | 9 | 9 (100.0%) |
 | core | 52 | 52 (100.0%) |
 | filter | 92 | 92 (100.0%) |
+| metriccraft | 28 | 28 (100.0%) |
 | scalar | 112 | 112 (100.0%) |
 | stats | 73 | 73 (100.0%) |
 | time | 69 | 69 (100.0%) |

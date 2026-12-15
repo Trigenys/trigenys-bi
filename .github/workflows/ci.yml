@@ -91,6 +91,11 @@ jobs:
       - name: Run Rust tests (unit + DAX conformance corpus)
         working-directory: apps/desktop/src-tauri
         run: cargo test --locked --lib --test dax_corpus
+      - name: Verify generated DAX conformance report against native results
+        working-directory: apps/desktop
+        run: |
+          node scripts/dax-conformance-report.mjs
+          git diff --exit-code -- src/data/daxConformance.json docs/DAX_CONFORMANCE.md
       - name: Publish observed DAX parity characterization
         if: always()
         working-directory: apps/desktop/tests/dax-corpus

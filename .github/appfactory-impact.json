@@ -21,7 +21,8 @@
         "apps/desktop/index.html",
         "apps/desktop/vite.config.*",
         "apps/desktop/vitest.config.*",
-        "apps/desktop/tsconfig*.json"
+        "apps/desktop/tsconfig*.json",
+        "apps/desktop/tests/dax-corpus/**"
       ],
       "gates": [
         "frontend",

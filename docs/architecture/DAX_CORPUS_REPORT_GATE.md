@@ -1,0 +1,3 @@
+# Corpus report consistency and promotion candidate
+
+The main post-merge frontend test failed because the generated display count remained 446 while the Rust required baseline became 448. Both fixes passed separately. This branch proposes promotion of all 28 observed MetricCraft cases to the mandatory baseline (474 total) and updates the candidate generated report. The native harness MUST actually pass all 474 and regenerate byte-identical report files in CI before merge; these candidate counts are not yet a qualified combined-main result. The corpus now triggers frontend checks through shared CI Impact. No expected observation values modified. Refs #14 #15 #12.
