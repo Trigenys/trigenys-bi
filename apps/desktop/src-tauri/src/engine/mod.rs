@@ -15,3 +15,5 @@ pub use typed_import::TypedImportReceipt;
 pub mod arrow_import;
 
 pub(crate) mod sql_statement;
+
+pub(crate) mod sql_isolated;

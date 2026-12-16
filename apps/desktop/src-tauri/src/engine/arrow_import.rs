@@ -2,7 +2,8 @@
 //! Internal API: caller provides a complete, authorized RecordBatch stream.
 use super::{DuckDbStore,TypedImportReceipt};
 use super::duckdb_store::{quote_ident,bump_table_version};
-use duckdb::arrow::{datatypes::{DataType,SchemaRef,TimeUnit},record_batch::RecordBatch};
+use duckdb::arrow::{array::{Array,ArrayRef,StringArray,Time64NanosecondArray},datatypes::{DataType,Field,Schema,SchemaRef,TimeUnit},record_batch::RecordBatch};
+use std::sync::Arc;
 use std::collections::HashSet;
 
 #[derive(Clone,Copy,Debug)]
@@ -25,6 +26,7 @@ fn sql_type(t:&DataType)->Result<String,String>{
         UInt8=>"UTINYINT",UInt16=>"USMALLINT",UInt32=>"UINTEGER",UInt64=>"UBIGINT",
         Float32=>"FLOAT",Float64=>"DOUBLE",
         Utf8|LargeUtf8=>"VARCHAR",Binary|LargeBinary=>"BLOB",Date32=>"DATE",
+        Time64(TimeUnit::Nanosecond)=>"TIME_NS",
         Timestamp(TimeUnit::Second,None)=>"TIMESTAMP_S",
         Timestamp(TimeUnit::Millisecond,None)=>"TIMESTAMP_MS",
         Timestamp(TimeUnit::Microsecond,None)=>"TIMESTAMP",
@@ -35,6 +37,29 @@ fn sql_type(t:&DataType)->Result<String,String>{
         },
         _=>return Err("Unsupported Arrow import type".into()),
     }.into())
+}
+// duckdb-rs v1.20001.0 Arrow appender converts Time64(ns) through
+// microseconds. Carry the exact ISO clock as UTF8 to the native TIME_NS
+// cast in DuckDB instead; the physical destination remains TIME_NS.
+fn exact_clock_batch(b:RecordBatch)->Result<RecordBatch,String>{
+    if !b.schema().fields().iter().any(|f|matches!(f.data_type(),DataType::Time64(TimeUnit::Nanosecond))){return Ok(b);}
+    let mut fields=Vec::new();let mut arrays:Vec<ArrayRef>=Vec::new();
+    for (f,a) in b.schema().fields().iter().zip(b.columns()){
+        if matches!(f.data_type(),DataType::Time64(TimeUnit::Nanosecond)){
+            let a=a.as_any().downcast_ref::<Time64NanosecondArray>().ok_or("Invalid nanosecond clock array")?;
+            let mut values=Vec::with_capacity(a.len());
+            for i in 0..a.len(){
+                if a.is_null(i){values.push(None);continue;}
+                let n=a.value(i);
+                if !(0..86_400_000_000_000).contains(&n){return Err("Nanosecond clock out of range".into());}
+                let seconds=n/1_000_000_000;
+                values.push(Some(format!("{:02}:{:02}:{:02}.{:09}",seconds/3600,seconds/60%60,seconds%60,n%1_000_000_000)));
+            }
+            fields.push(Field::new(f.name(),DataType::Utf8,f.is_nullable()));
+            arrays.push(Arc::new(StringArray::from(values)));
+        }else{fields.push(f.as_ref().clone());arrays.push(a.clone());}
+    }
+    RecordBatch::try_new(Arc::new(Schema::new(fields)),arrays).map_err(|e|e.to_string())
 }
 fn valid_name(s:&str)->bool{!s.trim().is_empty()&&s.len()<=512&&!s.chars().any(char::is_control)}
 impl DuckDbStore{
@@ -50,6 +75,16 @@ impl DuckDbStore{
 
     /// The caller can validate the result payload before the transaction commits.
     pub(crate) fn import_arrow_batches_with<I,T,F>(&self,target:&str,schema:SchemaRef,expected_rows:usize,batches:I,budget:ArrowImportBudget,finish:F)->Result<T,String>
+    where I:IntoIterator<Item=Result<RecordBatch,String>>,F:FnOnce(&duckdb::Connection,TypedImportReceipt)->Result<T,String>{
+        self.import_arrow_batches_impl(target,schema,expected_rows,batches,budget,true,finish)
+    }
+
+    pub(crate) fn import_private_arrow_batches<I>(&self,target:&str,schema:SchemaRef,expected_rows:usize,batches:I,budget:ArrowImportBudget)->Result<TypedImportReceipt,String>
+    where I:IntoIterator<Item=Result<RecordBatch,String>>{
+        self.import_arrow_batches_impl(target,schema,expected_rows,batches,budget,false,|_,receipt|Ok(receipt))
+    }
+
+    fn import_arrow_batches_impl<I,T,F>(&self,target:&str,schema:SchemaRef,expected_rows:usize,batches:I,budget:ArrowImportBudget,publish_version:bool,finish:F)->Result<T,String>
     where I:IntoIterator<Item=Result<RecordBatch,String>>,F:FnOnce(&duckdb::Connection,TypedImportReceipt)->Result<T,String>{
         let defaults=ArrowImportBudget::default();
         if !valid_name(target)||schema.fields().is_empty()||schema.fields().len()>256||
@@ -87,6 +122,8 @@ impl DuckDbStore{
                     total_bytes>budget.max_total_bytes||rows>expected_rows||b.schema().as_ref()!=schema.as_ref(){
                     return Err("Arrow batch schema or budget mismatch".into());
                 }
+                let b=exact_clock_batch(b)?;
+                if b.get_array_memory_size()>budget.max_batch_bytes{return Err("Exact clock transport batch budget exceeded".into());}
                 app.append_record_batch(b).map_err(|_|"Arrow append failed")?;
                 // Upstream explicitly warns that Drop discards flush errors.
                 app.flush().map_err(|_|"Arrow appender flush failed")?;
@@ -99,7 +136,7 @@ impl DuckDbStore{
         if stored!=rows{return Err("Stored Arrow row count mismatch".into());}
         let result=finish(&tx,TypedImportReceipt{table_name:target.into(),row_count:rows,column_count:schema.fields().len()})?;
         tx.commit().map_err(|_|"Could not commit Arrow import")?;
-        bump_table_version(target);
+        if publish_version {bump_table_version(target);}
         Ok(result)
     }
 }

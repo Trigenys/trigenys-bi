@@ -48,6 +48,9 @@ export type DbConnectorKind = 'sqlite' | 'duckdb_file' | 'postgres' | 'mysql' | 
  * "Atualizar Dados", o Rust reconecta buscando a senha pelo
  * `credentialKey` (ver `db_refresh_import` em `connectors::manager`).
  */
+export type SqlPreviewParameter = {kind:'null'} | {kind:'text'|'integer';value:string} | {kind:'boolean';value:boolean};
+export type DbImportSource = { mode: 'table'; schema: string; table: string } | { mode: 'sql'; sql: string; params?: SqlPreviewParameter[] };
+
 export interface DbSourceConfig {
   kind: DbConnectorKind;
   /** Chave estável no keyring (gerada uma vez na primeira conexão); ausente para SQLite/.duckdb/Parquet (sem senha). */
@@ -55,7 +58,7 @@ export interface DbSourceConfig {
   /** Parâmetros de conexão sem senha, no mesmo shape de `ConnectorConfig` do Rust (tag "kind"). */
   config: Record<string, any>;
   /** Origem dos dados importados: tabela do catálogo ou consulta SQL livre. */
-  source: { mode: 'table'; schema: string; table: string } | { mode: 'sql'; sql: string };
+  source: DbImportSource;
 }
 
 export interface Table {
