@@ -94,3 +94,43 @@ fn natural_joins_preserve_duplicates_and_unmatched_rows() {
     assert!(m.evaluate_dax("COUNTROWS(NATURALINNERJOIN({1}, DATATABLE(\"Other\",INTEGER,{{1}})))",&c).is_err());
     assert_eq!(m.evaluate_dax("COUNTROWS(NATURALINNERJOIN({0.12345671},{0.12345672}))",&c).unwrap().as_f64(),Some(0.0));
 }
+
+#[test]
+fn groupby_currentgroup_aggregates_visible_rows(){
+    let m=fixture();let c=build_filter_context(&[],&m);
+    let src="DATATABLE(\"K\",INTEGER,\"V\",INTEGER,{{1,10},{1,20},{2,30}})";
+    let grouped=format!("GROUPBY({src},[K],\"Total\",SUMX(CURRENTGROUP(),[V]),\"N\",COUNTX(CURRENTGROUP(),[V]))");
+    assert_eq!(m.evaluate_dax(&format!("COUNTROWS({grouped})"),&c).unwrap().as_f64(),Some(2.0));
+    assert_eq!(m.evaluate_dax(&format!("SUMX({grouped},[Total])"),&c).unwrap().as_f64(),Some(60.0));
+    assert_eq!(m.evaluate_dax(&format!("SUMX({grouped},[N])"),&c).unwrap().as_f64(),Some(3.0));
+    assert!(m.evaluate_dax("COUNTROWS(CURRENTGROUP())",&c).is_err());
+    assert!(m.evaluate_dax("COUNTROWS(GROUPBY(Products,Products[ID],\"N\",COUNTROWS(Products)))",&c).is_err());
+    let filtered=build_filter_context(&[NativeFilterInput{table_id:"Products".into(),column:"ID".into(),values:vec![json!(2)],..Default::default()}],&m);
+    assert_eq!(m.evaluate_dax("SUMX(GROUPBY(Products,Products[ID],\"N\",SUMX(CURRENTGROUP(),Products[ID])),[N])",&filtered).unwrap().as_f64(),Some(2.0));
+}
+
+#[test]
+fn variadic_set_operations_and_cartesian_products(){
+    let m=fixture();let c=build_filter_context(&[],&m);
+    assert_eq!(m.evaluate_dax("COUNTROWS(UNION({1},{2},{2},{3}))",&c).unwrap().as_f64(),Some(4.0));
+    assert_eq!(m.evaluate_dax("COUNTROWS(INTERSECT({0.12345671},{0.12345672}))",&c).unwrap().as_f64(),Some(0.0));
+    assert_eq!(m.evaluate_dax("COUNTROWS(EXCEPT({1,1,2},{2}))",&c).unwrap().as_f64(),Some(2.0));
+    assert!(m.evaluate_dax("COUNTROWS(INTERSECT({1},{1},{1}))",&c).is_err());
+    let cart="CROSSJOIN(Products,Orders,DATATABLE(\"Extra\",INTEGER,{{4},{5}}))";
+    assert_eq!(m.evaluate_dax(&format!("COUNTROWS({cart})"),&c).unwrap().as_f64(),Some(12.0));
+    assert!(m.evaluate_dax("COUNTROWS(CROSSJOIN({1},{2}))",&c).is_err());
+    assert!(m.evaluate_dax("COUNTROWS(CROSSJOIN(SELECTCOLUMNS(GENERATESERIES(1,1001),\"A\",[Value]),SELECTCOLUMNS(GENERATESERIES(1,1001),\"B\",[Value])))",&c).is_err());
+}
+
+#[test]
+fn union_and_groupby_materialize_typed_columns(){
+    let m=fixture();let c=build_filter_context(&[],&m);
+    let run=|src:&str| evaluator::evaluate_table_ast("Result",&parser::parse_dax(src).unwrap(),&m,&c).unwrap();
+    let result=run("UNION(DATATABLE(\"X\", INTEGER, {{1}}), DATATABLE(\"Other\", DOUBLE, {{2.5}}), DATATABLE(\"X\", INTEGER, {{3}}))");
+    assert_eq!(result.col_types,vec![ColumnType::Decimal]);
+    assert_eq!(result.rows,vec![vec![DaxValue::Decimal(1.0)],vec![DaxValue::Decimal(2.5)],vec![DaxValue::Decimal(3.0)]]);
+    let text=run("UNION({1},{\"a\"},{BLANK()})");
+    assert_eq!(text.rows,vec![vec![DaxValue::Text("1".into())],vec![DaxValue::Text("a".into())],vec![DaxValue::Blank]]);
+    let grouped=run("GROUPBY(DATATABLE(\"K\",INTEGER,\"V\",INTEGER,{{1,10},{1,20}}),[K],\"N\",COUNTX(CURRENTGROUP(),[V]))");
+    assert_eq!(grouped.col_types,vec![ColumnType::Integer,ColumnType::Integer]);
+}
