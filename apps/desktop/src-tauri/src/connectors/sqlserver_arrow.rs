@@ -1,6 +1,6 @@
 //! Stage complete, bounded native SQL Server results in anonymous Arrow IPC,
 //! then reuse the existing atomic DuckDB Arrow appender. No network under DB lock.
-use super::{sqlserver_native::{config,ident,tables,money_scaled,temporal_scale,datetime2_epoch,small_datetime_epoch},sqlserver_profile::PreparedSqlServer};
+use super::{sqlserver_native::{config,ident,tables,money_scaled,temporal_scale,datetime2_epoch,small_datetime_epoch,time_nanos},sqlserver_profile::PreparedSqlServer};
 use crate::engine::{DuckDbStore,TypedImportReceipt,arrow_import::ArrowImportBudget};
 use duckdb::arrow::{array::*,datatypes::{DataType,Field,Schema,SchemaRef,TimeUnit},record_batch::RecordBatch};
 use arrow_ipc::{writer::FileWriter,reader::FileReader};
@@ -20,6 +20,7 @@ fn field(c:&Column)->Result<Field,String>{
         Money=>DataType::Decimal128(19,4),Money4=>DataType::Decimal128(10,4),
         Datetime2=>DataType::Timestamp(if temporal_scale(c)?<=6{TimeUnit::Microsecond}else{TimeUnit::Nanosecond},None),
         Datetime4=>DataType::Timestamp(TimeUnit::Microsecond,None),
+        Time=>DataType::Time64(TimeUnit::Nanosecond),
         Decimaln|Numericn=>{
             let p=c.precision().ok_or("Missing precision")?;let s=c.scale().ok_or("Missing scale")?;
             if p==0||p>38||s>p{return Err("Invalid decimal metadata".into());}
@@ -64,6 +65,11 @@ fn to_batch(schema:SchemaRef,rows:&[Vec<ColumnValues>])->Result<RecordBatch,Stri
             DataType::Timestamp(TimeUnit::Nanosecond,None)=>{
                 Arc::new(TimestampNanosecondArray::from(rows.iter().map(|r|match &r[i]{
                     Null=>Ok(None),DateTime2(d)=>datetime2_epoch(d,true).map(Some),_=>Err("Native timestamp mismatch".into())
+                }).collect::<Result<Vec<_>,std::string::String>>()?))
+            },
+            DataType::Time64(TimeUnit::Nanosecond)=>{
+                Arc::new(Time64NanosecondArray::from(rows.iter().map(|r|match &r[i]{
+                    Null=>Ok(None),Time(t)=>time_nanos(t).map(Some),_=>Err("Native time mismatch".into())
                 }).collect::<Result<Vec<_>,std::string::String>>()?))
             },
             DataType::Date32=>{
@@ -172,6 +178,27 @@ pub(super) async fn import_table(db:&DuckDbStore,p:&PreparedSqlServer,schema:&st
 mod tests{
     use super::*;
     use crate::connectors::{ConnectionManager,InMemoryCredentialStore,sqlserver_profile::SqlServerProfile};
+    #[test]
+    fn exact_tds_money_and_time_arrow_roundtrip_offline(){
+        use mssql_tds::datatypes::column_values::{SqlMoney,SqlSmallMoney,SqlTime,SqlDateTime2,SqlSmallDateTime};
+        let schema=Arc::new(Schema::new(vec![
+            Field::new("money",DataType::Decimal128(19,4),true),
+            Field::new("small",DataType::Decimal128(10,4),true),
+            Field::new("clock",DataType::Time64(TimeUnit::Nanosecond),true),
+            Field::new("ts",DataType::Timestamp(TimeUnit::Nanosecond,None),true),
+            Field::new("minute",DataType::Timestamp(TimeUnit::Microsecond,None),true)
+        ]));
+        let clock=SqlTime{time_nanoseconds:1234567,scale:7};
+        let data=vec![vec![ColumnValues::Money(SqlMoney::from((-1,i32::MAX))),
+            ColumnValues::SmallMoney(SqlSmallMoney::from(i32::MIN)),ColumnValues::Time(clock.clone()),
+            ColumnValues::DateTime2(SqlDateTime2{days:719162,time:clock}),
+            ColumnValues::SmallDateTime(SqlSmallDateTime{days:25567,time:1})],vec![ColumnValues::Null;5]];
+        let batch=to_batch(schema.clone(),&data).unwrap();
+        let db=DuckDbStore::new_in_memory().unwrap();
+        db.import_arrow_batches("exact_tds",schema,2,[Ok(batch)],ArrowImportBudget::default()).unwrap();
+        let r=db.query_sql_typed("SELECT * FROM exact_tds ORDER BY money DESC NULLS LAST").unwrap();
+        assert_eq!(r.rows,vec![vec![Some("922337203685477.5807".into()),Some("-214748.3648".into()),Some("123456700".into()),Some("123456700".into()),Some("60000000".into())],vec![None;5]]);
+    }
     #[tokio::test]
     #[ignore="requires isolated SQL Server with trusted test CA"]
     async fn live_native_arrow_end_to_end(){

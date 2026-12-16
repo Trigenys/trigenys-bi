@@ -98,6 +98,14 @@ describe('dbConnector (v0.8.0 native connectors)', () => {
     expect(sqliteSrc.credentialKey).toBeUndefined();
   });
 
+  it('round-trips explicitly supplied SQL parameters without numeric narrowing', () => {
+    const config = buildConnectorConfig({kind:'sqlite',path:'/tmp/x.sqlite'});
+    const source = {mode:'sql',sql:'SELECT $1, $2',params:[{kind:'integer',value:'9007199254740993'},{kind:'null'}]} as const;
+    const saved=buildDbSourceConfig(config,{...source,params:[...source.params]});
+    expect(JSON.parse(JSON.stringify(saved)).source).toEqual(source);
+    expect(buildDbSourceConfig(config,{mode:'sql',sql:'SELECT 1'}).source).toEqual({mode:'sql',sql:'SELECT 1'});
+  });
+
   it('buildTableFromDbImport maps columns/rows and tags sourceConfig as db', () => {
     const imported: NativeImportedTable = {
       tableName: 'clientes',
