@@ -234,6 +234,8 @@ export interface PbiPageMeta {
   width: number;
   height: number;
   visuals: PbiVisualMeta[];
+  isHidden?: boolean;
+  isTooltip?: boolean;
   filters?: PbiFilterMeta[];
 }
 
@@ -263,6 +265,7 @@ export interface PbiProjectSummary {
   tables: PbiTableMeta[];
   relationships: PbiRelationshipMeta[];
   pages: PbiPageMeta[];
+  activePageId?: string | null;
   powerQueryScripts: PbiPowerQueryScript[];
   loadedTables?: NativeImportedTable[];
   warnings: string[];
@@ -279,6 +282,7 @@ export interface ExportPbipFilter {
 }
 
 export interface ExportPbipPayload {
+  activePageId?: string | null;
   reportFilters?: { table: string; column: string; operator: 'in' | 'notIn'; values: string[] }[];
   projectName: string;
   tables: {
@@ -326,6 +330,8 @@ export interface ExportPbipPayload {
     name: string;
     width: number;
     height: number;
+    isHidden?: boolean;
+    isTooltip?: boolean;
     filters?: ExportPbipFilter[];
     visuals: {
       id: string;

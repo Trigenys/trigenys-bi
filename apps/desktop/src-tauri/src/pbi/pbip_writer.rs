@@ -292,6 +292,10 @@ pub struct ExportPagePayload {
     pub height: f64,
     pub visuals: Vec<ExportVisualPayload>,
     #[serde(default)]
+    pub is_hidden: bool,
+    #[serde(default)]
+    pub is_tooltip: bool,
+    #[serde(default)]
     pub filters: Vec<ExportFilterPayload>,
 }
 
@@ -305,6 +309,8 @@ pub struct ExportPbipPayload {
     pub relationships: Vec<ExportRelationshipPayload>,
     pub measures: Vec<ExportMeasurePayload>,
     pub pages: Vec<ExportPagePayload>,
+    #[serde(default)]
+    pub active_page_id: Option<String>,
     #[serde(default)]
     pub theme_name: Option<String>,
     #[serde(default)]
@@ -424,6 +430,25 @@ pub fn save_pbip_project(target_dir: &Path, payload: &ExportPbipPayload) -> Resu
             }) { return Err("Overlapping arrows are not supported".into()); }
         }
     }
+    let page_ids: Vec<String> = payload
+        .pages
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            let fallback = format!("page_{}", i + 1);
+            sanitize_fs_name(if p.id.is_empty() { &fallback } else { &p.id })
+        })
+        .collect();
+
+    let mut unique = std::collections::HashSet::new();
+    if page_ids.iter().any(|id| !unique.insert(id.to_lowercase())) {
+        return Err("Duplicate PBIR page ID after filesystem normalization".into());
+    }
+    let active_page = payload.active_page_id.as_ref()
+        .and_then(|id| payload.pages.iter().position(|p| &p.id == id))
+        .or_else(|| payload.pages.iter().position(|p| !p.is_hidden && !p.is_tooltip))
+        .or_else(|| (!page_ids.is_empty()).then_some(0))
+        .map(|i| page_ids[i].clone()).unwrap_or_default();
     let safe_project = sanitize_fs_name(&payload.project_name);
     let root = target_dir;
     fs::create_dir_all(root).map_err(|e| format!("Falha ao criar pasta '{}': {}", root.display(), e))?;
@@ -716,21 +741,11 @@ pub fn save_pbip_project(target_dir: &Path, payload: &ExportPbipPayload) -> Resu
             .map_err(|e|format!("Erro ao gravar report.json: {}",e))?;
     }
 
-    let page_ids: Vec<String> = payload
-        .pages
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let fallback = format!("page_{}", i + 1);
-            sanitize_fs_name(if p.id.is_empty() { &fallback } else { &p.id })
-        })
-        .collect();
-
     fs::write(
         pages_dir.join("pages.json"),
         serde_json::to_string_pretty(&json!({
             "pageOrder": page_ids,
-            "activePageName": page_ids.first().cloned().unwrap_or_default()
+            "activePageName": active_page
         }))
         .unwrap(),
     )
@@ -747,6 +762,8 @@ pub fn save_pbip_project(target_dir: &Path, payload: &ExportPbipPayload) -> Resu
         page_json.insert("displayName".into(), json!(page.name));
         page_json.insert("width".into(), json!(page.width));
         page_json.insert("height".into(), json!(page.height));
+        if page.is_hidden { page_json.insert("visibility".into(), json!("HiddenInViewMode")); }
+        if page.is_tooltip { page_json.insert("type".into(), json!("Tooltip")); }
         if !page.filters.is_empty() {
             page_json.insert("filterConfig".into(), build_pbir_filter_config(&page.filters));
         }
@@ -1560,11 +1577,34 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn page_navigation_roundtrips_and_rejects_colliding_ids_before_writes() {
+        let dir = tempdir().unwrap();
+        let page = |id: &str, is_hidden, is_tooltip| ExportPagePayload {
+            id: id.into(), name: id.into(), width: 1280.0, height: 720.0,
+            visuals: vec![], filters: vec![], is_hidden, is_tooltip,
+        };
+        let mut payload = ExportPbipPayload {
+            project_name: "Navigation".into(), active_page_id: Some("second/page".into()),
+            pages: vec![page("z-home", false, false), page("second/page", false, false), page("tooltip", true, true)],
+            ..Default::default()
+        };
+        let path = save_pbip_project(dir.path(), &payload).unwrap();
+        let roundtrip = open_pbip_project(Path::new(&path), None).unwrap();
+        assert_eq!(roundtrip.pages.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["z-home","second_page","tooltip"]);
+        assert_eq!(roundtrip.active_page_id.as_deref(), Some("second_page"));
+        assert!(roundtrip.pages[2].is_hidden && roundtrip.pages[2].is_tooltip);
+        payload.pages.push(page("SECOND_PAGE", false, false));
+        let rejected = dir.path().join("no-partial-output");
+        assert!(save_pbip_project(&rejected, &payload).unwrap_err().contains("Duplicate PBIR page ID"));
+        assert!(!rejected.exists());
+    }
+
+    #[test]
     fn test_pbip_round_trip_calculated_table_partition() {
         // v0.11 Frente C: a calculated table (TMDL `partition ... = calculated`)
         // round-trips through export -> TMDL -> import.
         let dir = tempdir().unwrap();
-        let payload = ExportPbipPayload {
+        let payload = ExportPbipPayload { active_page_id: None,
             project_name: "Projeto Calculada".into(),
             tables: vec![ExportTablePayload { calculation_group: None, 
                 name: "CalendarioCalc".into(),
@@ -1630,9 +1670,9 @@ mod tests {
             x:24.0,y:392.0,w:200.0,h:24.0,background_color:Some("#D9C9A3".into()),
             border_color:Some("#2F6B4F".into()),show_title:Some(false), ..Default::default()
         };
-        let mut payload = ExportPbipPayload {
+        let mut payload = ExportPbipPayload { active_page_id: None,
             project_name:"Decorations".into(),
-            pages:vec![ExportPagePayload{id:"p1".into(),name:"Overview".into(),width:1280.0,height:720.0,
+            pages:vec![ExportPagePayload{ is_hidden: false, is_tooltip: false,id:"p1".into(),name:"Overview".into(),width:1280.0,height:720.0,
                 visuals:vec![rectangle,arrow],filters:vec![]}], ..Default::default()
         };
         let path = save_pbip_project(dir.path(),&payload).unwrap();
@@ -1657,7 +1697,7 @@ mod tests {
     #[test]
     fn report_categorical_exclusion_roundtrip() {
         let dir=tempdir().unwrap();
-        let payload=ExportPbipPayload {
+        let payload=ExportPbipPayload { active_page_id: None,
             project_name:"Scoped Filters".into(),
             report_filters:vec![crate::pbi::PbiReportFilterMeta{
                 table:"Orders".into(),column:"Status".into(),operator:"notIn".into(),values:vec!["Cancelled".into()],
@@ -1673,7 +1713,7 @@ mod tests {
     #[test]
     fn test_pbip_round_trip_save_and_reopen() {
         let dir = tempdir().unwrap();
-        let payload = ExportPbipPayload {
+        let payload = ExportPbipPayload { active_page_id: None,
             project_name: "Projeto RoundTrip".into(),
             tables: vec![ExportTablePayload { calculation_group: None, 
                 name: "f_Vendas".into(),
@@ -1711,7 +1751,7 @@ mod tests {
                 display_folder: Some("KPIs".into()),
                 description: None,
             }],
-            pages: vec![ExportPagePayload {
+            pages: vec![ExportPagePayload { is_hidden: false, is_tooltip: false,
                 id: "pg_1".into(),
                 name: "Resumo".into(),
                 width: 1280.0,
@@ -1807,7 +1847,7 @@ mod tests {
     #[test]
     fn test_pbip_round_trip_condfmt_slicer_and_bookmarks() {
         let dir = tempdir().unwrap();
-        let payload = ExportPbipPayload {
+        let payload = ExportPbipPayload { active_page_id: None,
             project_name: "Projeto CondFmt2".into(),
             tables: vec![ExportTablePayload { calculation_group: None, 
                 name: "f_Vendas".into(),
@@ -1822,7 +1862,7 @@ mod tests {
             }],
             relationships: vec![],
             measures: vec![],
-            pages: vec![ExportPagePayload {
+            pages: vec![ExportPagePayload { is_hidden: false, is_tooltip: false,
                 id: "pg_1".into(),
                 name: "Resumo".into(),
                 width: 1280.0,
@@ -2024,7 +2064,7 @@ mod tests {
     #[test]
     fn test_pbip_round_trip_preserves_drill_hierarchy_beyond_first_field() {
         let dir = tempdir().unwrap();
-        let payload = ExportPbipPayload {
+        let payload = ExportPbipPayload { active_page_id: None,
             project_name: "Projeto Hierarquia".into(),
             tables: vec![ExportTablePayload { calculation_group: None, 
                 name: "f_Vendas".into(),
@@ -2062,7 +2102,7 @@ mod tests {
                 display_folder: None,
                 description: None,
             }],
-            pages: vec![ExportPagePayload {
+            pages: vec![ExportPagePayload { is_hidden: false, is_tooltip: false,
                 id: "pg_1".into(),
                 name: "Resumo".into(),
                 width: 1280.0,
@@ -2161,7 +2201,7 @@ mod tests {
         // then re-parse with the import side (`pbi::tmdl`) to prove the
         // round-trip -- same pattern as `test_pbip_round_trip_save_and_reopen`.
         let dir = tempdir().unwrap();
-        let payload = ExportPbipPayload {
+        let payload = ExportPbipPayload { active_page_id: None,
             project_name: "Projeto CalcGroups".into(),
             tables: vec![ExportTablePayload {
                 calculation_group: Some(ExportCalcGroupPayload {
@@ -2245,7 +2285,7 @@ mod tests {
         let dir = tempdir().unwrap();
         let merge_m = "let\n    Origem = Csv.Document(File.Contents(\"vendas.csv\")),\n    Mesclado = Table.NestedJoin(Origem, {\"ID_Cliente\"}, Clientes, {\"ID_Cliente\"}, \"Clientes\", JoinKind.LeftOuter),\n    Expandido = Table.ExpandTableColumn(Mesclado, \"Clientes\", {\"Nome\"}, {\"Clientes.Nome\"})\nin\n    Expandido";
 
-        let payload = ExportPbipPayload {
+        let payload = ExportPbipPayload { active_page_id: None,
             project_name: "Projeto Merge".into(),
             tables: vec![
                 ExportTablePayload {
@@ -2296,7 +2336,7 @@ mod tests {
                 display_folder: None,
                 description: None,
             }],
-            pages: vec![ExportPagePayload {
+            pages: vec![ExportPagePayload { is_hidden: false, is_tooltip: false,
                 id: "pg_1".into(),
                 name: "Resumo".into(),
                 width: 1280.0,
@@ -2360,7 +2400,7 @@ mod tests {
     #[test]
     fn test_pbip_round_trip_matrix_subtotals_and_totals() {
         let dir = tempdir().unwrap();
-        let payload = ExportPbipPayload {
+        let payload = ExportPbipPayload { active_page_id: None,
             project_name: "Projeto Matriz Subtotais".into(),
             tables: vec![ExportTablePayload {
                 calculation_group: None,
@@ -2382,7 +2422,7 @@ mod tests {
                 display_folder: None,
                 description: None,
             }],
-            pages: vec![ExportPagePayload {
+            pages: vec![ExportPagePayload { is_hidden: false, is_tooltip: false,
                 id: "page1".into(),
                 name: "Página 1".into(),
                 width: 1280.0,

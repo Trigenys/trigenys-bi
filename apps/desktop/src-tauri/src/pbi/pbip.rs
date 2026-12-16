@@ -49,6 +49,7 @@ pub fn open_pbip_report(input_path: &Path, db: Option<&DuckDbStore>, selected_re
     let mut tables = Vec::new();
     let mut relationships = Vec::new();
     let mut pages = Vec::new();
+    let mut active_page_id = None;
     let mut report_filters = Vec::new();
     let mut power_query_scripts = Vec::new();
     let mut warnings = Vec::new();
@@ -146,6 +147,7 @@ pub fn open_pbip_report(input_path: &Path, db: Option<&DuckDbStore>, selected_re
     if let Some(rep_dir) = &report_dir {
         let pbir_pages_dir = rep_dir.join("definition").join("pages");
         if pbir_pages_dir.is_dir() {
+            let pbir_pages_dir = canonical_member(root_dir, &pbir_pages_dir, true)?;
             let report_json = rep_dir.join("definition/report.json");
             if report_json.exists() {
                 let report = fs::read_to_string(&report_json).ok()
@@ -156,7 +158,7 @@ pub fn open_pbip_report(input_path: &Path, db: Option<&DuckDbStore>, selected_re
                     warnings.push("PBIR: report filter metadata could not be read; report filters not imported.".into());
                 }
             }
-            pages = parse_pbir_pages(&pbir_pages_dir, &mut warnings);
+            (pages, active_page_id) = parse_pbir_pages(&pbir_pages_dir, &mut warnings)?;
         } else {
             let legacy_report = rep_dir.join("report.json");
             if legacy_report.is_file() {
@@ -185,6 +187,7 @@ pub fn open_pbip_report(input_path: &Path, db: Option<&DuckDbStore>, selected_re
         tables,
         relationships,
         pages,
+        active_page_id,
         power_query_scripts,
         loaded_tables,
         warnings,
@@ -331,11 +334,21 @@ fn discover_pbip_folders(
     Ok((reports, model))
 }
 
-fn parse_pbir_pages(pages_dir: &Path, warnings: &mut Vec<String>) -> Vec<PbiPageMeta> {
+// Resolve parsed report metadata within its authorized artifact. The logical
+// page order is never interpreted as a filesystem path.
+fn canonical_member(root: &Path, path: &Path, directory: bool) -> Result<PathBuf, String> {
+    let canonical = path.canonicalize().map_err(|e| format!("Cannot resolve report metadata: {e}"))?;
+    if !canonical.starts_with(root) || (directory && !canonical.is_dir()) || (!directory && !canonical.is_file()) {
+        return Err("PBIR: metadata outside authorized report root or wrong file type".into());
+    }
+    Ok(canonical)
+}
+
+fn parse_pbir_pages(pages_dir: &Path, warnings: &mut Vec<String>) -> Result<(Vec<PbiPageMeta>, Option<String>), String> {
     let mut pages = Vec::new();
-    let Ok(entries) = fs::read_dir(pages_dir) else {
-        return pages;
-    };
+    let pages_root = pages_dir.canonicalize().map_err(|e| e.to_string())?;
+    let pages_dir = pages_root.as_path();
+    let entries = fs::read_dir(pages_dir).map_err(|e| format!("Cannot read PBIR pages: {e}"))?;
 
     let mut page_dirs: Vec<PathBuf> = entries
         .flatten()
@@ -345,10 +358,12 @@ fn parse_pbir_pages(pages_dir: &Path, warnings: &mut Vec<String>) -> Vec<PbiPage
     page_dirs.sort();
 
     for pdir in page_dirs {
+        let pdir = canonical_member(pages_dir, &pdir, true)?;
         let page_json_path = pdir.join("page.json");
         if !page_json_path.is_file() {
             continue;
         }
+        let page_json_path = canonical_member(pages_dir, &page_json_path, false)?;
         let Ok(raw) = fs::read_to_string(&page_json_path) else {
             continue;
         };
@@ -379,6 +394,7 @@ fn parse_pbir_pages(pages_dir: &Path, warnings: &mut Vec<String>) -> Vec<PbiPage
         let mut omitted = std::collections::BTreeMap::<&'static str, usize>::new();
         let visuals_dir = pdir.join("visuals");
         if visuals_dir.is_dir() {
+            let visuals_dir = canonical_member(pages_dir, &visuals_dir, true)?;
             if let Ok(v_entries) = fs::read_dir(&visuals_dir) {
                 let mut v_dirs: Vec<PathBuf> = v_entries
                     .flatten()
@@ -388,7 +404,10 @@ fn parse_pbir_pages(pages_dir: &Path, warnings: &mut Vec<String>) -> Vec<PbiPage
                 v_dirs.sort();
 
                 for (v_idx, vdir) in v_dirs.into_iter().enumerate() {
+                    let vdir = canonical_member(pages_dir, &vdir, true)?;
                     let vj_path = vdir.join("visual.json");
+                    if !vj_path.is_file() { continue; }
+                    let vj_path = canonical_member(pages_dir, &vj_path, false)?;
                     if let Ok(vraw) = fs::read_to_string(&vj_path) {
                         if let Ok(vj) = serde_json::from_str::<JsonValue>(&vraw) {
                             if let Some(vmeta) = parse_pbir_visual_json(&vj, &id, v_idx) {
@@ -442,11 +461,77 @@ fn parse_pbir_pages(pages_dir: &Path, warnings: &mut Vec<String>) -> Vec<PbiPage
             width,
             height,
             visuals,
+            is_hidden: pj.get("visibility").and_then(JsonValue::as_str) == Some("HiddenInViewMode"),
+            is_tooltip: pj.get("type").and_then(JsonValue::as_str) == Some("Tooltip")
+                || pj.pointer("/pageBinding/type").and_then(JsonValue::as_str) == Some("Tooltip"),
             filters: page_filters,
         });
     }
 
-    pages
+    // Page identities must be unique before ordering or mapping the active page.
+    let mut ids = std::collections::HashSet::new();
+    if pages.iter().any(|page| page.id.is_empty() || !ids.insert(page.id.clone())) {
+        return Err("PBIR: duplicate or empty page identity".into());
+    }
+    let active = apply_page_navigation(pages_dir, &mut pages, warnings)?;
+    Ok((pages, active))
+}
+
+/// The metadata contains logical page IDs, not filesystem paths. Invalid or
+/// incomplete order entries cannot suppress a readable page.
+fn apply_page_navigation(pages_dir: &Path, pages: &mut [PbiPageMeta], warnings: &mut Vec<String>) -> Result<Option<String>, String> {
+    use std::io::Read;
+    const MAX_NAVIGATION_BYTES: u64 = 1024 * 1024;
+    let metadata_path = pages_dir.join("pages.json");
+    let metadata = match fs::symlink_metadata(&metadata_path) {
+        Ok(_) => {
+            let file = fs::File::open(canonical_member(pages_dir, &metadata_path, false)?).map_err(|e| e.to_string())?;
+            let mut bytes = Vec::new();
+            file.take(MAX_NAVIGATION_BYTES + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+            if bytes.len() > MAX_NAVIGATION_BYTES as usize {
+                return Err("PBIR: page navigation metadata exceeds size limit".into());
+            }
+            match serde_json::from_slice::<JsonValue>(&bytes) {
+                Ok(value) if value.is_object() => Some(value),
+                _ => { warnings.push("PBIR: invalid pages.json; default page order retained.".into()); None }
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("Cannot read PBIR navigation metadata: {e}")),
+    };
+    if let Some(metadata) = metadata {
+        let known: std::collections::HashSet<_> = pages.iter().map(|p| p.id.clone()).collect();
+        let mut ranks = std::collections::HashMap::new();
+        if let Some(order) = metadata.get("pageOrder").and_then(JsonValue::as_array) {
+            let mut ignored = 0;
+            for (rank, value) in order.iter().enumerate() {
+                match value.as_str() {
+                    Some(id) if known.contains(id) && !ranks.contains_key(id) => { ranks.insert(id.to_owned(), rank); }
+                    _ => ignored += 1,
+                }
+            }
+            if ignored > 0 {
+                warnings.push(format!("PBIR: {ignored} unknown, duplicate or invalid pageOrder entries ignored."));
+            }
+            if ranks.len() != pages.len() {
+                warnings.push("PBIR: unlisted pages appended in deterministic order.".into());
+            }
+            // Stable sort preserves the directory order of unlisted pages.
+            pages.sort_by_key(|p| ranks.get(&p.id).copied().unwrap_or(usize::MAX));
+        } else if metadata.get("pageOrder").is_some() {
+            warnings.push("PBIR: invalid pageOrder; default page order retained.".into());
+        }
+        if let Some(active) = metadata.get("activePageName") {
+            if let Some(id) = active.as_str().filter(|id| known.contains(*id)) {
+                return Ok(Some(id.to_owned()));
+            }
+            // Empty activePageName is valid for an empty report.
+            if !pages.is_empty() || active.as_str() != Some("") {
+                warnings.push("PBIR: unknown or invalid activePageName; default page selected.".into());
+            }
+        }
+    }
+    Ok(pages.iter().find(|p| !p.is_hidden && !p.is_tooltip).or_else(|| pages.first()).map(|p| p.id.clone()))
 }
 
 /// Narrow import contract: an opaque, solid, axis-aligned rectangle on the
@@ -1593,6 +1678,64 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn navigation_respects_manifest_order_active_and_hidden_pages() {
+        let dir = tempdir().unwrap();
+        for (id, hidden, tooltip) in [("a", true, false), ("b", false, true), ("z", false, false)] {
+            let folder = dir.path().join(id);
+            fs::create_dir(&folder).unwrap();
+            let mut meta = serde_json::json!({"name":id,"displayName":id});
+            if hidden { meta["visibility"] = serde_json::json!("HiddenInViewMode"); }
+            if tooltip { meta["type"] = serde_json::json!("Tooltip"); }
+            fs::write(folder.join("page.json"), meta.to_string()).unwrap();
+        }
+        fs::write(dir.path().join("pages.json"), r#"{"pageOrder":["z","a","b"],"activePageName":"a"}"#).unwrap();
+        let mut warnings = vec![];
+        let (pages, active) = parse_pbir_pages(dir.path(), &mut warnings).unwrap();
+        assert_eq!(pages.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["z","a","b"]);
+        assert_eq!(active.as_deref(), Some("a"));
+        assert!(pages[1].is_hidden && pages[2].is_tooltip);
+        assert!(warnings.is_empty());
+
+        fs::write(dir.path().join("pages.json"), r#"{"pageOrder":["b","b","missing","../outside",42],"activePageName":"missing"}"#).unwrap();
+        let (pages, active) = parse_pbir_pages(dir.path(), &mut warnings).unwrap();
+        assert_eq!(pages.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["b","a","z"]);
+        assert_eq!(active.as_deref(), Some("z"));
+        assert_eq!(warnings.len(), 3);
+        fs::write(dir.path().join("pages.json"), "{broken").unwrap();
+        let mut warnings = vec![];
+        let (pages, active) = parse_pbir_pages(dir.path(), &mut warnings).unwrap();
+        assert_eq!(pages.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["a","b","z"]);
+        assert_eq!(active.as_deref(), Some("z"));
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn navigation_refuses_outside_metadata_symlinks() {
+        use std::os::unix::fs::symlink;
+        let dir = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        fs::write(outside.path().join("pages.json"), r#"{"pageOrder":[]}"#).unwrap();
+        symlink(outside.path().join("pages.json"), dir.path().join("pages.json")).unwrap();
+        assert!(parse_pbir_pages(dir.path(), &mut vec![]).unwrap_err().contains("outside authorized"));
+        fs::remove_file(dir.path().join("pages.json")).unwrap();
+        fs::create_dir(outside.path().join("page")).unwrap();
+        fs::write(outside.path().join("page/page.json"), r#"{"name":"outside"}"#).unwrap();
+        symlink(outside.path().join("page"), dir.path().join("page")).unwrap();
+        assert!(parse_pbir_pages(dir.path(), &mut vec![]).unwrap_err().contains("outside authorized"));
+    }
+
+    #[test]
+    fn navigation_refuses_duplicate_page_identity() {
+        let dir = tempdir().unwrap();
+        for folder in ["one","two"] {
+            fs::create_dir(dir.path().join(folder)).unwrap();
+            fs::write(dir.path().join(folder).join("page.json"), r#"{"name":"duplicate"}"#).unwrap();
+        }
+        assert!(parse_pbir_pages(dir.path(), &mut vec![]).unwrap_err().contains("duplicate"));
+    }
+
+    #[test]
     fn pbir_reports_omitted_visuals_without_creating_placeholders() {
         let dir = tempdir().unwrap();
         let p = dir.path().join("page1");
@@ -1610,7 +1753,7 @@ mod tests {
             fs::write(v.join("visual.json"), raw).unwrap();
         }
         let mut warnings = Vec::new();
-        let pages = parse_pbir_pages(dir.path(), &mut warnings);
+        let (pages, _) = parse_pbir_pages(dir.path(), &mut warnings).unwrap();
         assert_eq!(pages.len(), 1);
         assert_eq!(pages[0].visuals.len(), 1);
         assert_eq!(pages[0].visuals[0].id, "c");

@@ -25,6 +25,7 @@ import { useBiStore } from '../../store/useBiStore';
 import { Filter, Measure, Page, Relationship, Table, Visual, VisualType } from '../../types/bi';
 import { CURRENT_ENGINE_VERSION } from '../../lib/migrations';
 import { drillConfigFromPbiMeta } from '../report/drill/pbiImport';
+import { resolveImportedActivePage } from '../report/tooltipPage/navigation';
 import { useTranslation } from '../../i18n';
 import { DashcraftDiagnostics } from './DashcraftDiagnostics';
 import { formatPbipOmissionWarning } from './pbipOmissionWarning';
@@ -278,6 +279,8 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
             id: p.id || `pbi_page_${pIdx + 1}`,
             name: p.name || `Página ${pIdx + 1}`,
             order: pIdx,
+            isHidden: p.isHidden ?? false,
+            tooltipPage: p.isTooltip ? { enabled: true } : undefined,
             canvasSize: {
               preset: 'custom',
               width: Math.round(p.width || 1280),
@@ -389,7 +392,7 @@ export const PowerBiImportModal: React.FC<PowerBiImportModalProps> = ({
       relationships: mappedRelationships,
       measures: mappedMeasures,
       pages: mappedPages,
-      activePageId: mappedPages[0]?.id || 'page_1',
+      activePageId: resolveImportedActivePage(mappedPages, summary.activePageId),
       filters: importedFilters,
       bookmarks: [],
       dashboardTiles: [],

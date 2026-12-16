@@ -348,6 +348,7 @@ export const Ribbon: React.FC<{
           values: Array.isArray(f.value) ? f.value : [f.value],
         })),
         projectName: state.projectName || projectName || 'Trigenys BI',
+        activePageId: state.activePageId,
         tables: state.tables.map(t => ({
           name: t.name,
           isHidden: t.isHidden,
@@ -382,7 +383,9 @@ export const Ribbon: React.FC<{
           displayFolder: m.displayFolder,
           description: m.description,
         })),
-        pages: state.pages.map(p => ({
+        pages: [...state.pages].sort((a, b) => a.order - b.order).map(p => ({
+          isHidden: p.isHidden,
+          isTooltip: p.tooltipPage?.enabled,
           id: p.id,
           name: p.name,
           width: p.canvasSize?.width || 1280,
