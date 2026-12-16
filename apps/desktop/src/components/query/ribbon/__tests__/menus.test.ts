@@ -3,7 +3,7 @@
 // exatamente com o contrato de docs/ETL_V09.md (sem contar `id`).
 
 import { describe, it, expect, vi } from 'vitest';
-import { homeTab, transformTab, addColumnTab, viewTab, MenuNode, RibbonCtx, RibbonTabDef } from '../menus';
+import { homeTab, transformTab, addColumnTab, viewTab, MenuNode, RibbonCtx, RibbonTabDef, orderedRowDialogs, orderedRowDialogKind, isOrderedRowDialog } from '../menus';
 
 function findNode(nodes: MenuNode[], id: string): MenuNode | undefined {
   for (const n of nodes) {
@@ -70,6 +70,22 @@ describe('Home tab: direct-step actions produce the exact contract JSON', () => 
     expect(fields[0].key).toBe('count');
     onSubmit({ count: 50 });
     expect(ctx.addStep).toHaveBeenCalledWith({ op: 'keepTopRows', count: 50, name: 'Linhas Superiores Mantidas' });
+  });
+
+  it.each([
+    ['keepFirstWhile', false, false],
+    ['keepLastWhile', true, false],
+    ['removeFirstWhile', false, true],
+    ['removeLastWhile', true, true],
+  ] as const)('%s opens its ordered predicate mode and roundtrips edit flags', (kind, fromEnd, remove) => {
+    const ctx = makeCtx();
+    const node = findInTab(homeTabDef(), kind);
+    run(node, ctx);
+    expect(ctx.openDialog).toHaveBeenCalledWith(kind);
+    expect(isOrderedRowDialog(kind)).toBe(true);
+    expect(orderedRowDialogs[kind]).toMatchObject({fromEnd, remove});
+    expect(orderedRowDialogKind(fromEnd, remove)).toBe(kind);
+    if (node.kind === 'action') expect(node.enabled?.(makeCtx({allColumns: []}))).toBe(false);
   });
 
   it('removeRange collects nonnegative zero-based offset and count', () => {

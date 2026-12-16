@@ -58,8 +58,17 @@ pub(super) fn eval_table_expr<'a>(
             let n=table.rows.len();
             return Ok((TableEval::Owned(table),(0..n).collect(),ctx.clone()));
         }
+        if upper=="CURRENTGROUP"{
+            if !args.is_empty(){return Err("CURRENTGROUP takes no arguments".into());}
+            return match vars.get("<currentgroup>"){
+                Some(VarValue::Table(t))=>Ok((TableEval::Shared(t.clone()),(0..t.rows.len()).collect(),ctx.clone())),
+                _=>Err("CURRENTGROUP is only allowed in GROUPBY extension aggregates".into()),
+            };
+        }
+        if upper=="GROUPBY"{return eval_groupby(args,model,ctx,row_stack,vars);}
         if upper=="DATATABLE"{
-            let table=eval_datatable(args)?;
+            let mut table=eval_datatable(args)?;
+            table.name=virtual_name(model,&table.name);
             let n=table.rows.len();
             return Ok((TableEval::Owned(table),(0..n).collect(),ctx.clone()));
         }
@@ -138,78 +147,67 @@ pub(super) fn eval_table_expr<'a>(
                 return Ok((TableEval::Owned(synth), (0..n).collect(), base_ctx));
             }
         }
-        if matches!(upper.as_str(), "UNION" | "INTERSECT" | "EXCEPT") && args.len() >= 2 {
-            let (t1, i1, c1) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
-            let (t2, i2, _) = eval_table_expr(&args[1], model, ctx, row_stack, vars)?;
-            let t1 = t1.as_ref();
-            let t2 = t2.as_ref();
-            if t1.columns.len()!=t2.columns.len(){return Err(format!("{upper} requires equal table widths"));}
-            let row_key = |t: &DaxTableData, idx: usize| -> Vec<String> {
-                t.rows[idx].iter().map(|v| v.canonical_key()).collect()
-            };
-            let rows: Vec<Vec<DaxValue>> = match upper.as_str() {
-                "UNION" => i1
-                    .iter()
-                    .map(|&i| t1.rows[i].clone())
-                    .chain(i2.iter().map(|&i| t2.rows[i].clone()))
-                    .collect(),
-                "INTERSECT" => {
-                    let keys2: HashSet<Vec<String>> = i2.iter().map(|&i| row_key(t2, i)).collect();
-                    i1.iter()
-                        .filter(|&&i| keys2.contains(&row_key(t1, i)))
-                        .map(|&i| t1.rows[i].clone())
-                        .collect()
+        if matches!(upper.as_str(), "UNION" | "INTERSECT" | "EXCEPT") {
+            if args.len()<2 || (upper!="UNION"&&args.len()!=2){return Err(format!("{upper} invalid table arity"));}
+            let (first,indices,c1)=eval_table_expr(&args[0],model,ctx,row_stack,vars)?;
+            let first=first.as_ref();
+            let width=first.columns.len();
+            let mut rows=Vec::new();
+            if upper=="UNION"{
+                let mut lineage=(0..width).map(|i|column_lineage(model,first,i)).collect::<Vec<_>>();
+                let mut types=first.col_types.clone();
+                for &i in &indices{push_combined(&mut rows,&first.rows[i],std::iter::empty(),width)?;}
+                for arg in &args[1..]{
+                    let (next,ii,_)=eval_table_expr(arg,model,ctx,row_stack,vars)?;
+                    let next=next.as_ref();
+                    if next.columns.len()!=width{return Err("UNION requires equal table widths".into());}
+                    for i in 0..width{
+                        if lineage[i]!=column_lineage(model,next,i){lineage[i]=None;}
+                        if types[i]!=next.col_types[i]{types[i]=ColumnType::Text;}
+                    }
+                    for i in ii{push_combined(&mut rows,&next.rows[i],std::iter::empty(),width)?;}
                 }
-                _ => {
-                    // EXCEPT
-                    let keys2: HashSet<Vec<String>> = i2.iter().map(|&i| row_key(t2, i)).collect();
-                    i1.iter()
-                        .filter(|&&i| !keys2.contains(&row_key(t1, i)))
-                        .map(|&i| t1.rows[i].clone())
-                        .collect()
+                let columns=first.columns.iter().enumerate().map(|(i,c)|{
+                    lineage[i].as_ref().map(|(t,c)|qualified_col_name(t,c)).unwrap_or_else(||split_qualified_col(c).map_or_else(||c.clone(),|(_,c)|c.to_owned()))
+                }).collect::<Vec<_>>();
+                combinator_schema(&columns)?;
+                for i in 0..width { types[i]=normalize_table_column(&mut rows,i,types[i])?; }
+                let n=rows.len();let mut result=synth_table(virtual_name(model,"__union"),columns,rows);result.col_types=types;
+                return Ok((TableEval::Owned(result),(0..n).collect(),c1));
+            }
+            let (second,ii,_)=eval_table_expr(&args[1],model,ctx,row_stack,vars)?;
+            let second=second.as_ref();
+            if second.columns.len()!=width{return Err(format!("{upper} requires equal table widths"));}
+            let key=|row:&[DaxValue]|row.iter().map(exact_join_key).collect::<Result<Vec<_>,_>>();
+            if ii.len().saturating_mul(width)>COMBINATOR_MAX_CELLS{return Err(format!("{upper} index exceeds cell budget"));}
+            let keys=ii.iter().map(|&i|key(&second.rows[i])).collect::<Result<HashSet<_>,_>>()?;
+            for i in indices{
+                if keys.contains(&key(&first.rows[i])?)==(upper=="INTERSECT"){
+                    push_combined(&mut rows,&first.rows[i],std::iter::empty(),width)?;
                 }
-            };
-            let n = rows.len();
-            // The result keeps the first table's columns, name and therefore lineage, so
-            // `T[c]` references and context transition keep working on it when nested.
-            let synth = DaxTableData { is_calculated: false, 
-                name: t1.name.clone(),
-                columns: t1.columns.clone(),
-                col_index: t1.col_index.clone(),
-                col_types: t1.col_types.clone(),
-                rows,
-                sort_by_columns: t1.sort_by_columns.clone(),
-            };
-            return Ok((TableEval::Owned(synth), (0..n).collect(), c1));
+            }
+            let n=rows.len();let result=DaxTableData{rows,name:first.name.clone(),columns:first.columns.clone(),col_index:first.col_index.clone(),col_types:first.col_types.clone(),sort_by_columns:first.sort_by_columns.clone(),is_calculated:false};
+            return Ok((TableEval::Owned(result),(0..n).collect(),c1));
         }
         if matches!(upper.as_str(), "GENERATE" | "GENERATEALL" | "NATURALINNERJOIN" | "NATURALLEFTOUTERJOIN") {
             return eval_table_combinator(&upper, args, model, ctx, row_stack, vars);
         }
-        if upper == "CROSSJOIN" && args.len() >= 2 {
-            let (t1, i1, c1) = eval_table_expr(&args[0], model, ctx, row_stack, vars)?;
-            let (t2, i2, _) = eval_table_expr(&args[1], model, ctx, row_stack, vars)?;
-            let t1 = t1.as_ref();
-            let t2 = t2.as_ref();
-            // Columns keep their lineage as `Table[Column]` (already-qualified ones as-is).
-            let qualify = |t: &DaxTableData| -> Vec<String> {
-                t.columns
-                    .iter()
-                    .map(|c| if split_qualified_col(c).is_some() { c.clone() } else { qualified_col_name(&t.name, c) })
-                    .collect()
-            };
-            let mut columns = qualify(t1);
-            columns.extend(qualify(t2));
-            let mut rows = Vec::with_capacity(i1.len() * i2.len());
-            for &a in &i1 {
-                for &b in &i2 {
-                    let mut row = t1.rows[a].clone();
-                    row.extend(t2.rows[b].clone());
-                    rows.push(row);
-                }
+        if upper == "CROSSJOIN" {
+            if args.len()<2{return Err("CROSSJOIN requires two or more tables".into());}
+            let mut columns=Vec::new();let mut types=Vec::new();let mut rows=vec![Vec::new()];
+            for arg in args{
+                let (table,indices,_)=eval_table_expr(arg,model,ctx,row_stack,vars)?;
+                let table=table.as_ref();
+                columns.extend(combinator_columns(model,table));types.extend(table.col_types.iter().copied());
+                combinator_schema(&columns)?;
+                let count=rows.len().checked_mul(indices.len()).ok_or("CROSSJOIN row count overflow")?;
+                if count>COMBINATOR_MAX_ROWS||count.saturating_mul(columns.len())>COMBINATOR_MAX_CELLS{return Err("CROSSJOIN output budget exceeded".into());}
+                let mut next=Vec::with_capacity(count);
+                for l in &rows{for &i in &indices{push_combined(&mut next,l,table.rows[i].iter().cloned(),columns.len())?;}}
+                rows=next;
             }
-            let n = rows.len();
-            let synth = synth_table(format!("CROSSJOIN_{}_{}", t1.name, t2.name), columns, rows);
-            return Ok((TableEval::Owned(synth), (0..n).collect(), c1));
+            let n=rows.len();let mut result=synth_table(virtual_name(model,"__crossjoin"),columns,rows);result.col_types=types;
+            return Ok((TableEval::Owned(result),(0..n).collect(),ctx.clone()));
         }
         if upper == "SUMMARIZE" && !args.is_empty() {
             return eval_summarize(args, model, ctx, row_stack, vars);
@@ -289,6 +287,57 @@ pub(super) fn eval_table_expr<'a>(
 const COMBINATOR_MAX_ROWS: usize = 1_000_000;
 const COMBINATOR_MAX_CELLS: usize = 8_000_000;
 
+/// Allocate a virtual table identity that cannot be mistaken for a physical model table.
+fn virtual_name(model:&DaxModel, base:&str)->String {
+    let mut name=base.to_owned();
+    while model.get_table(&name).is_some(){name.push('_');}
+    name
+}
+
+/// Table constructor and UNION share one promotion policy. Format exact
+/// integer/currency values without routing them through floating point.
+fn coercion_text(value:&DaxValue)->String{
+    match value {
+        DaxValue::Currency(scaled)=>{
+            let n=scaled.unsigned_abs();
+            let sign=if *scaled<0{"-"}else{""};
+            let fraction=format!("{:04}",n%10_000);
+            if n%10_000==0{format!("{sign}{}",n/10_000)}
+            else{format!("{sign}{}.{}",n/10_000,fraction.trim_end_matches('0'))}
+        }
+        DaxValue::Decimal(n)=>n.to_string(),
+        v=>v.as_display_string(),
+    }
+}
+fn normalize_table_column(rows:&mut [Vec<DaxValue>],i:usize,fallback:ColumnType)->Result<ColumnType,String>{
+        let mut kind=None;
+        for row in rows.iter(){
+            let next=match row[i]{
+                DaxValue::Blank=>continue,DaxValue::Integer(_)=>ColumnType::Integer,DaxValue::Decimal(_)=>ColumnType::Decimal,
+                DaxValue::Currency(_)=>ColumnType::Currency,DaxValue::Text(_)=>ColumnType::Text,DaxValue::Boolean(_)=>ColumnType::Boolean,
+                DaxValue::DateTime(_)=>ColumnType::Date,
+            };
+            kind=Some(match (kind,next){
+                (None,t)=>t,(Some(t),u) if t==u=>t,
+                (Some(ColumnType::Integer),ColumnType::Decimal)|(Some(ColumnType::Decimal),ColumnType::Integer)=>ColumnType::Decimal,
+                (Some(ColumnType::Currency),ColumnType::Integer)|(Some(ColumnType::Integer),ColumnType::Currency)=>ColumnType::Currency,
+                (Some(ColumnType::Decimal),ColumnType::Currency)|(Some(ColumnType::Currency),ColumnType::Decimal)=>ColumnType::Decimal,
+                _=>ColumnType::Text,
+            });
+        }
+        let kind=kind.unwrap_or(fallback);
+        for row in rows.iter_mut(){
+            if row[i].is_blank(){continue;}
+            row[i]=match (kind,&row[i]){
+                (ColumnType::Text,v)=>DaxValue::Text(coercion_text(v)),
+                (ColumnType::Decimal,v)=>DaxValue::Decimal(v.as_f64().ok_or("Invalid table number")?),
+                (ColumnType::Currency,DaxValue::Integer(v))=>DaxValue::Currency(v.checked_mul(10_000).ok_or("Table currency overflow")?),
+                _=>row[i].clone(),
+            };
+        }
+        Ok(kind)
+}
+
 fn combinator_columns(model: &DaxModel, table: &DaxTableData) -> Vec<String> {
     table.columns.iter().enumerate().map(|(i, name)| {
         column_lineage(model, table, i).map(|(t,c)|qualified_col_name(&t,&c)).unwrap_or_else(||name.clone())
@@ -325,6 +374,61 @@ fn exact_join_key(value: &DaxValue) -> Result<JoinKey, String> {
         DaxValue::Text(s) => JoinKey::Text(s.to_lowercase()),
     })
 }
+// Reuse the DashCraft GROUPBY design: partition visible source rows once,
+// bind the current subset in a private table variable, and evaluate X
+// aggregators without introducing SUMMARIZE's implicit context transition.
+fn eval_groupby<'a>(args:&[Expr],model:&'a DaxModel,ctx:&FilterContext,row_stack:&[RowContext<'_>],vars:&VarScope)
+ ->Result<(TableEval<'a>,Vec<usize>,FilterContext),String>{
+    let source=args.first().ok_or("GROUPBY requires a table")?;
+    let (base,indices,_)=eval_table_expr(source,model,ctx,row_stack,vars)?;
+    let table=base.as_ref();
+    let qualified=combinator_columns(model,table);
+    let mut keys=Vec::new();let mut columns=Vec::new();let mut types=Vec::new();let mut pos=1;
+    while let Some(expr)=args.get(pos){
+        let index=match expr{
+            Expr::TableColRef{table:t,column:c}=>row_col_idx(table,t,c).ok_or("GROUPBY requires a direct source column")?,
+            Expr::BracketRef(c)=>bare_col_idx(table,c).ok_or("GROUPBY requires a direct source column")?,
+            _=>break,
+        };
+        keys.push(index);columns.push(qualified[index].clone());types.push(table.col_types[index]);pos+=1;
+    }
+    let extensions=parse_name_expr_pairs("GROUPBY",&args[pos..])?;
+    for (name,expr) in &extensions{
+        match expr{
+            Expr::Call{name:fun,args:a} if a.len()==2 && matches!(fun.to_ascii_uppercase().as_str(),
+                "SUMX"|"AVERAGEX"|"MINX"|"MAXX"|"COUNTX"|"COUNTAX"|"PRODUCTX"|"GEOMEANX"|"STDEVX.S"|"STDEVX.P"|"VARX.S"|"VARX.P")
+                && matches!(&a[0],Expr::Call{name,args} if name.eq_ignore_ascii_case("CURRENTGROUP")&&args.is_empty())=>{},
+            _=>return Err("GROUPBY extensions must be supported X aggregators over CURRENTGROUP()".into()),
+        }
+        columns.push(name.clone());types.push(ColumnType::Text);
+    }
+    combinator_schema(&columns)?;
+    let mut groups:Vec<(Vec<DaxValue>,Vec<usize>)>=Vec::new();
+    let mut lookup:HashMap<Vec<JoinKey>,usize>=HashMap::new();
+    for index in indices{
+        let row=table.rows.get(index).ok_or("GROUPBY source row missing")?;
+        let values=keys.iter().map(|&i|row.get(i).cloned().ok_or("GROUPBY source width mismatch")).collect::<Result<Vec<_>,_>>()?;
+        let key=values.iter().map(exact_join_key).collect::<Result<Vec<_>,_>>()?;
+        let g=if let Some(&g)=lookup.get(&key){g}else{
+            if groups.len()>=COMBINATOR_MAX_ROWS||(groups.len()+1).saturating_mul(columns.len())>COMBINATOR_MAX_CELLS{return Err("GROUPBY group budget exceeded".into());}
+            let g=groups.len();lookup.insert(key,g);groups.push((values,Vec::new()));g
+        };
+        groups[g].1.push(index);
+    }
+    let mut rows=Vec::with_capacity(groups.len());
+    for (mut values,indices) in groups{
+        if !extensions.is_empty(){
+            let subset=DaxTableData{name:table.name.clone(),columns:table.columns.clone(),col_index:table.col_index.clone(),col_types:table.col_types.clone(),rows:indices.iter().map(|&i|table.rows[i].clone()).collect(),sort_by_columns:table.sort_by_columns.clone(),is_calculated:false};
+            let mut local=vars.clone();local.insert("<currentgroup>".into(),VarValue::Table(std::sync::Arc::new(subset)));
+            for (_,expr) in &extensions{values.push(evaluate_scoped(expr,model,ctx,row_stack,&local)?);}
+        }
+        rows.push(values);
+    }
+    for i in keys.len()..columns.len(){ types[i]=normalize_table_column(&mut rows,i,types[i])?; }
+    let n=rows.len();let mut result=synth_table(virtual_name(model,"__groupby"),columns,rows);result.col_types=types;
+    Ok((TableEval::Owned(result),(0..n).collect(),ctx.clone()))
+}
+
 fn eval_table_combinator<'a>(
     name: &str, args: &[Expr], model: &'a DaxModel, ctx: &FilterContext,
     row_stack: &[RowContext<'_>], vars: &VarScope,
@@ -408,9 +512,7 @@ fn eval_table_combinator<'a>(
         }
     }
     combinator_schema(&columns)?;
-    let mut synthetic_name=format!("__{name}_result");
-    while model.get_table(&synthetic_name).is_some(){synthetic_name.push('_');}
-    let mut result=synth_table(synthetic_name,columns,rows);
+    let mut result=synth_table(virtual_name(model,&format!("__{name}_result")),columns,rows);
     result.col_types=types;
     let n=result.rows.len();
     Ok((TableEval::Owned(result),(0..n).collect(),ctx.clone()))
@@ -1336,37 +1438,9 @@ fn eval_constructor(args:&[Expr],model:&DaxModel,ctx:&FilterContext,row_stack:&[
     }
     let width=width.unwrap_or(1);
     let columns:Vec<String>=(0..width).map(|i|if width==1{"Value".into()}else{format!("Value{}",i+1)}).collect();
-    let mut types=Vec::with_capacity(width);
-    for i in 0..width{
-        let mut kind=None;
-        for row in &rows{
-            let next=match row[i]{
-                DaxValue::Blank=>continue,DaxValue::Integer(_)=>ColumnType::Integer,DaxValue::Decimal(_)=>ColumnType::Decimal,
-                DaxValue::Currency(_)=>ColumnType::Currency,DaxValue::Text(_)=>ColumnType::Text,DaxValue::Boolean(_)=>ColumnType::Boolean,
-                DaxValue::DateTime(_)=>ColumnType::Date,
-            };
-            kind=Some(match (kind,next){
-                (None,t)=>t,(Some(t),u) if t==u=>t,
-                (Some(ColumnType::Integer),ColumnType::Decimal)|(Some(ColumnType::Decimal),ColumnType::Integer)=>ColumnType::Decimal,
-                (Some(ColumnType::Currency),ColumnType::Integer)|(Some(ColumnType::Integer),ColumnType::Currency)=>ColumnType::Currency,
-                (Some(ColumnType::Decimal),ColumnType::Currency)|(Some(ColumnType::Currency),ColumnType::Decimal)=>ColumnType::Decimal,
-                _=>ColumnType::Text,
-            });
-        }
-        let kind=kind.unwrap_or(ColumnType::Text);
-        for row in &mut rows{
-            if row[i].is_blank(){continue;}
-            row[i]=match (kind,&row[i]){
-                (ColumnType::Text,v)=>DaxValue::Text(v.as_display_string()),
-                (ColumnType::Decimal,v)=>DaxValue::Decimal(v.as_f64().ok_or("Invalid constructor number")?),
-                (ColumnType::Currency,DaxValue::Integer(v))=>DaxValue::Currency(v.checked_mul(10_000).ok_or("Constructor currency overflow")?),
-                _=>row[i].clone(),
-            };
-        }
-        types.push(kind);
-    }
+    let types=(0..width).map(|i|normalize_table_column(&mut rows,i,ColumnType::Text)).collect::<Result<Vec<_>,_>>()?;
     let col_index=columns.iter().enumerate().map(|(i,c)|(c.to_lowercase(),i)).collect();
-    Ok(DaxTableData{name:"__anonymous_constructor".into(),columns,col_index,col_types:types,rows,sort_by_columns:HashMap::new(),is_calculated:false})
+    Ok(DaxTableData{name:virtual_name(model,"__anonymous_constructor"),columns,col_index,col_types:types,rows,sort_by_columns:HashMap::new(),is_calculated:false})
 }
 
 #[cfg(test)]

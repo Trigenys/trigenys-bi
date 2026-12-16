@@ -1179,9 +1179,8 @@ export interface DbPreviewResult {
   rowCount: number;
 }
 
-export type DbImportSource =
-  | { mode: 'table'; schema: string; table: string }
-  | { mode: 'sql'; sql: string };
+import type { DbImportSource, SqlPreviewParameter } from '../types/bi';
+export type { DbImportSource, SqlPreviewParameter } from '../types/bi';
 
 export async function dbConnect(
   config: DbConnectorConfig,
@@ -1223,6 +1222,10 @@ export async function dbQueryPreview(
   return await invoke<DbPreviewResult>('db_query_preview', { connectionId, sql, limit: limit ?? null });
 }
 
+export async function dbQueryPreviewTyped(connectionId:string,sql:string,limit?:number,params:SqlPreviewParameter[]=[]):Promise<TypedSqlResult>{
+  return validateTypedSqlResult(await invoke<unknown>('db_query_preview_typed',{connectionId,sql,limit:limit??null,params}));
+}
+
 export async function dbImportTable(
   connectionId: string,
   source: DbImportSource,
@@ -1232,7 +1235,7 @@ export async function dbImportTable(
     connectionId,
     source: source.mode === 'table'
       ? { mode: 'table', schema: source.schema, table: source.table }
-      : { mode: 'sql', sql: source.sql },
+      : { mode: 'sql', sql: source.sql, params: source.params ?? [] },
     targetTableName,
   });
 }
@@ -1257,7 +1260,7 @@ export async function dbRefreshImport(
     credentialKey: credentialKey ?? null,
     source: source.mode === 'table'
       ? { mode: 'table', schema: source.schema, table: source.table }
-      : { mode: 'sql', sql: source.sql },
+      : { mode: 'sql', sql: source.sql, params: source.params ?? [] },
     targetTableName,
   });
 }

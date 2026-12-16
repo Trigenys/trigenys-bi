@@ -411,7 +411,7 @@ pub(super) fn apply_calculate_modifier(
                                 name.trim().to_uppercase().as_str(),
                                 "FILTER" | "VALUES" | "DISTINCT" | "SUMMARIZE" | "ADDCOLUMNS" | "SELECTCOLUMNS"
                                     | "UNION" | "INTERSECT" | "EXCEPT" | "CROSSJOIN" | "TOPN" | "CALCULATETABLE"
-                                    | "RELATEDTABLE" | "TREATAS" | "GENERATE" | "GENERATEALL" | "NATURALINNERJOIN" | "NATURALLEFTOUTERJOIN"
+                                    | "RELATEDTABLE" | "TREATAS" | "GROUPBY" | "GENERATE" | "GENERATEALL" | "NATURALINNERJOIN" | "NATURALLEFTOUTERJOIN"
                             )
                         );
                         if is_table_filter {
@@ -609,7 +609,7 @@ pub(super) fn apply_calculate_modifier(
                 // same table.
                 "VALUES" | "DISTINCT" | "SUMMARIZE" | "SUMMARIZECOLUMNS" | "ADDCOLUMNS"
                 | "SELECTCOLUMNS" | "UNION" | "INTERSECT" | "EXCEPT" | "CROSSJOIN"
-                | "GENERATE" | "GENERATEALL" | "NATURALINNERJOIN" | "NATURALLEFTOUTERJOIN"
+                | "GROUPBY" | "GENERATE" | "GENERATEALL" | "NATURALINNERJOIN" | "NATURALLEFTOUTERJOIN"
                 | "GENERATESERIES" | "TOPN" | "CALCULATETABLE" | "RELATEDTABLE" | "CALENDAR"
                 | "CALENDARAUTO" | "OFFSET" | "INDEX" | "WINDOW" => {
                     apply_table_filter(expr, model, outer_ctx, next_ctx, row_stack, vars, false)?;

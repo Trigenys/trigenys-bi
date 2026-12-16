@@ -7,7 +7,7 @@ const LIMIT = 5000;
 const PAGE_SIZE = 50;
 type Load = (tableName: string, limit: number) => Promise<TypedSqlResult>;
 
-export function TypedSqlGrid({ result, totalRows }: { result: TypedSqlResult; totalRows?: number }) {
+export function TypedSqlGrid({ result, totalRows, maxRows=LIMIT }: { result: TypedSqlResult; totalRows?: number; maxRows?:number }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   const filtered = useMemo(() => {
@@ -26,7 +26,7 @@ export function TypedSqlGrid({ result, totalRows }: { result: TypedSqlResult; to
           onChange={e => { setSearch(e.target.value); setPage(0); }}
           className="border border-slate-300 dark:border-slate-700 rounded px-2 py-1 bg-transparent"/>
       </label>
-      <span className="text-slate-600 dark:text-slate-400">Amostra nativa: {result.rowCount} linhas{totalRows !== undefined ? ` de ${totalRows}` : ''} · máximo {LIMIT}</span>
+      <span className="text-slate-600 dark:text-slate-400">Amostra nativa: {result.rowCount} linhas{totalRows !== undefined ? ` de ${totalRows}` : ''} · máximo {maxRows}</span>
       <span className="text-slate-500">Valores exatos, sem conversão numérica</span>
     </div>
     <div className="flex-1 overflow-auto bg-white dark:bg-slate-900">

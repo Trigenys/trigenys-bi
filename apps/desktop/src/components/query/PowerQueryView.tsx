@@ -19,7 +19,7 @@ import { QualityBar } from './profiling/QualityBar';
 import { DistributionBar } from './profiling/DistributionBar';
 import { ProfilePanel } from './profiling/ProfilePanel';
 import { Ribbon } from './ribbon/Ribbon';
-import { homeTab, transformTab, addColumnTab, viewTab, RibbonCtx, RibbonDialogKind, RibbonTabDef, ViewToggles } from './ribbon/menus';
+import { homeTab, transformTab, addColumnTab, viewTab, RibbonCtx, RibbonDialogKind, RibbonTabDef, ViewToggles, orderedRowDialogs, orderedRowDialogKind, isOrderedRowDialog } from './ribbon/menus';
 import { ParamFieldSpec } from './ribbon/opDefs';
 import { ChangeTypeDialog } from './dialogs/ChangeTypeDialog';
 import { FilterRowsDialog } from './dialogs/FilterRowsDialog';
@@ -317,7 +317,6 @@ export const PowerQueryView: React.FC = () => {
   const openEditDialog = (stepId: string) => {
     const step = query.steps.find(s => s.id === stepId);
     if (!step) return;
-    setEditingStepId(stepId);
     const dialogForOp: Record<string, DialogKind> = {
       changeType: 'changeType',
       filterRows: 'filterRows',
@@ -332,7 +331,9 @@ export const PowerQueryView: React.FC = () => {
       appendQueries: 'appendQueries',
       pivot: 'pivot',
     };
-    setDialog(dialogForOp[step.op] || null);
+    const kind = step.op === 'selectWhile' ? orderedRowDialogKind(step.fromEnd, step.remove) : dialogForOp[step.op] || null;
+    setEditingStepId(kind ? stepId : null);
+    setDialog(kind);
   };
 
   const updateOrAddStep = (opBuilder: DistributiveOmit<EtlStep, 'id' | 'name'> & { name?: string }) => {
@@ -385,6 +386,7 @@ export const PowerQueryView: React.FC = () => {
     allColumns: columnNames,
     addStep,
     openDialog: kind => {
+      setEditingStepId(null);
       if (kind === 'chooseColumns' || kind === 'goToColumn') setActiveColumn(selectedColumns[0] || activeColumn);
       setDialog(kind);
     },
@@ -478,6 +480,7 @@ export const PowerQueryView: React.FC = () => {
   // suporta edição recebe os parâmetros dessa MESMA etapa (`initial*`), em
   // vez de abrir vazio — bug relatado no print v0.11 Rodada 2.
   const editingStep = editingStepId ? query.steps.find(s => s.id === editingStepId) : undefined;
+  const orderedMode = isOrderedRowDialog(dialog) ? orderedRowDialogs[dialog] : undefined;
 
   return (
     <div className="flex flex-col flex-1 w-full h-full min-w-0 bg-slate-50 dark:bg-slate-950 text-xs" data-testid="power-query-view">
@@ -690,15 +693,20 @@ export const PowerQueryView: React.FC = () => {
           onApply={type => updateOrAddStep({ op: 'changeType', columns: [{ column: editingStep?.op === 'changeType' ? editingStep.columns[0]?.column ?? activeColumn : activeColumn, type }] })}
         />
       )}
-      {dialog === 'filterRows' && (
+      {(dialog === 'filterRows' || orderedMode) && (
         <FilterRowsDialog
+          key={dialog}
           columns={columnNames}
-          initialCondition={editingStep?.op === 'filterRows' ? editingStep.condition : undefined}
+          title={orderedMode?.title}
+          subtitle={orderedMode ? 'A condição é avaliada em ordem, a partir da extremidade escolhida, até a primeira linha que não corresponde.' : undefined}
+          initialCondition={editingStep?.op === 'filterRows' || editingStep?.op === 'selectWhile' ? editingStep.condition : undefined}
           onClose={() => {
             setDialog(null);
             setEditingStepId(null);
           }}
-          onApply={condition => updateOrAddStep({ op: 'filterRows', condition })}
+          onApply={condition => orderedMode
+            ? updateOrAddStep({ op: 'selectWhile', condition, fromEnd: orderedMode.fromEnd, remove: orderedMode.remove, name: editingStep?.name ?? orderedMode.title })
+            : updateOrAddStep({ op: 'filterRows', condition })}
         />
       )}
       {dialog === 'groupBy' && (

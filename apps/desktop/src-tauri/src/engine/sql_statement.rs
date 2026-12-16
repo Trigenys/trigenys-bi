@@ -3,7 +3,7 @@
 use duckdb::Connection;
 use serde_json::Value;
 
-pub(crate) fn single_select(conn:&Connection,sql:&str)->Result<String,String>{
+pub(crate) fn parse_single_select(conn:&Connection,sql:&str)->Result<(String,Value),String>{
     if sql.trim().is_empty()||sql.len()>128*1024{return Err("Invalid SQL statement length".into());}
     let ast:String=conn.query_row("SELECT CAST(json_serialize_sql(CAST(? AS VARCHAR)) AS VARCHAR)",[sql],|r|r.get(0))
         .map_err(|_|"SQL parser unavailable or statement invalid")?;
@@ -12,6 +12,13 @@ pub(crate) fn single_select(conn:&Connection,sql:&str)->Result<String,String>{
     if parsed.get("error").and_then(Value::as_bool)!=Some(false)||parsed.get("statements").and_then(Value::as_array).map(Vec::len)!=Some(1){
         return Err("Exactly one SELECT statement is required".into());
     }
+    Ok((ast,parsed))
+}
+pub(crate) fn single_select(conn:&Connection,sql:&str)->Result<String,String>{
+    let (ast,_)=parse_single_select(conn,sql)?;
+    render_select(conn,&ast)
+}
+pub(crate) fn render_select(conn:&Connection,ast:&str)->Result<String,String>{
     // Render the verified AST, not the original text, before embedding in
     // a preview subquery or CTAS. A trailing comment/semicolon cannot escape.
     let canonical:String=conn.query_row("SELECT json_deserialize_sql(CAST(? AS JSON))",[ast],|r|r.get(0))

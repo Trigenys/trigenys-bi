@@ -1,3 +1,7 @@
 # Native correlated generation and natural joins
 
 Refs #41 #69 #72 #73. Adapt the existing pinned DashCraft implementation (https://github.com/Jxck-S/dashcraft/blob/31343b2f366d665f43a0658191df960ab87eee75/crates/pbi-dax/src/eval/functions/tables.rs) to native VetroBI row-stack iteration, schema, typed values, and filter context. GENERATE evaluates the right table per left row; GENERATEALL pads unmatched rows with BLANK. Natural joins use a typed hash index, preserve duplicates, reject incompatible lineage and heterogeneous nonblank key kinds, and avoid rounded legacy key collisions. Qualified names preserve existing lineage conventions. Row/cell and schema bounds reject oversize materialization; no new dependencies. Existing name-based lineage and synthetic metadata limitations remain; empty correlated left input requires the right schema to be evaluable without a left row. Tests cover correlated iteration, outer padding, duplicates, incompatible types and missing keys. Exact CI required before promotion.
+
+## Variadic set operations and group extensions
+
+Reuse the existing typed table constructor promotion for UNION and GROUPBY extension values. Mixed numeric UNION inputs use a common numeric kind; mixed heterogeneous values use text with exact integer and scaled-currency formatting. Preserve BLANK values. Keep virtual identities disjoint from physical tables, and bound the INTERSECT/EXCEPT hash index before allocation. DashCraft supplies the variadic positional and lineage pattern; native VetroBI supplies the common type policy. Exact CI pending.
