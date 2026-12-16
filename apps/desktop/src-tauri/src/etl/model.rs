@@ -256,6 +256,12 @@ pub enum StepKind {
     FilterRows {
         condition: Cond,
     },
+    /// Keep or remove the contiguous matching prefix/suffix, not every matching row.
+    SelectWhile {
+        condition: Cond,
+        from_end: bool,
+        remove: bool,
+    },
     RemoveBlankRows,
     RemoveRowsWithErrors {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -380,6 +386,10 @@ pub enum StepKind {
         offset: u64,
         count: u64,
     },
+    RemoveRange {
+        offset: u64,
+        count: u64,
+    },
     RemoveAlternateRows {
         offset: u64,
         remove: u64,
@@ -416,6 +426,7 @@ impl StepKind {
             StepKind::SelectColumns { .. } => "selectColumns",
             StepKind::DuplicateColumn { .. } => "duplicateColumn",
             StepKind::FilterRows { .. } => "filterRows",
+            StepKind::SelectWhile { .. } => "selectWhile",
             StepKind::RemoveBlankRows => "removeBlankRows",
             StepKind::RemoveRowsWithErrors { .. } => "removeRowsWithErrors",
             StepKind::KeepTopRows { .. } => "keepTopRows",
@@ -446,6 +457,7 @@ impl StepKind {
             StepKind::Transpose => "transpose",
             StepKind::ReverseRows => "reverseRows",
             StepKind::KeepRange { .. } => "keepRange",
+            StepKind::RemoveRange { .. } => "removeRange",
             StepKind::RemoveAlternateRows { .. } => "removeAlternateRows",
             StepKind::KeepDuplicates { .. } => "keepDuplicates",
             StepKind::ReplaceErrors { .. } => "replaceErrors",
@@ -463,6 +475,7 @@ impl StepKind {
             StepKind::SelectColumns { .. } => "Removed Other Columns",
             StepKind::DuplicateColumn { .. } => "Duplicated Column",
             StepKind::FilterRows { .. } => "Filtered Rows",
+            StepKind::SelectWhile { .. } => "Selected Contiguous Rows",
             StepKind::RemoveBlankRows => "Removed Blank Rows",
             StepKind::RemoveRowsWithErrors { .. } => "Removed Errors",
             StepKind::KeepTopRows { .. } => "Kept First Rows",
@@ -493,6 +506,7 @@ impl StepKind {
             StepKind::Transpose => "Transposed Table",
             StepKind::ReverseRows => "Reversed Rows",
             StepKind::KeepRange { .. } => "Kept Range of Rows",
+            StepKind::RemoveRange { .. } => "Removed Range of Rows",
             StepKind::RemoveAlternateRows { .. } => "Removed Alternate Rows",
             StepKind::KeepDuplicates { .. } => "Kept Duplicates",
             StepKind::ReplaceErrors { .. } => "Replaced Errors",

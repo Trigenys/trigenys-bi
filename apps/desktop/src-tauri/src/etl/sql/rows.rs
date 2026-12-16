@@ -10,6 +10,16 @@ pub(super) fn compile_rows_step(_ctx: &mut CompileCtx<'_>, chain: &Chain, p: Str
             &format!("WHERE COALESCE({}, FALSE)", cond_sql(chain, condition)?),
         ),
 
+        StepKind::SelectWhile { condition, from_end, remove } => {
+            // bool_and over the ordered prefix stops matching after the first false.
+            // Traverse descending for the suffix, preserve original row order in output.
+            let predicate=cond_sql(chain,condition)?;
+            let direction=if *from_end{"DESC"}else{"ASC"};
+            let negate=if *remove{"NOT "}else{""};
+            sel(&chain.passthrough(),&p,&format!(
+                "QUALIFY {negate}bool_and(COALESCE({predicate}, FALSE)) OVER (ORDER BY {} {direction} ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)",qi(ROW_IDX)))
+        }
+
         StepKind::RemoveBlankRows => {
             if vis.is_empty() {
                 return Ok(sel(&chain.passthrough(), &p, ""));
@@ -118,19 +128,16 @@ pub(super) fn compile_rows_step(_ctx: &mut CompileCtx<'_>, chain: &Chain, p: Str
             sel(&items, &p, "")
         }
 
-        StepKind::KeepRange { offset, count } => sel(
-            &chain.passthrough(),
-            &p,
-            &format!(
-                "QUALIFY row_number() OVER (ORDER BY {r}) > {o} AND row_number() OVER (ORDER BY {r}) <= {o} + {c}",
-                r = qi(ROW_IDX),
-                o = offset,
-                c = count
-            ),
-        ),
+        StepKind::KeepRange { offset, count } | StepKind::RemoveRange { offset, count } => {
+            let end=offset.saturating_add(*count);
+            let negate=if matches!(kind,StepKind::RemoveRange{..}){"NOT "}else{""};
+            sel(&chain.passthrough(),&p,&format!(
+                "QUALIFY {negate}(row_number() OVER (ORDER BY {r}) > {offset} AND row_number() OVER (ORDER BY {r}) <= {end})",
+                r=qi(ROW_IDX)))
+        }
 
         StepKind::RemoveAlternateRows { offset, remove, keep } => {
-            let cycle = remove + keep;
+            let cycle = remove.checked_add(*keep).ok_or("removeAlternateRows cycle exceeds u64")?;
             if cycle == 0 {
                 return Err("removeAlternateRows: 'remove' + 'keep' deve ser maior que zero".into());
             }

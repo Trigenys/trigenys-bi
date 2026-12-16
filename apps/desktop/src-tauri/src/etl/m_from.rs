@@ -1307,6 +1307,15 @@ impl<'a> Converter<'a> {
             ("Table.RemoveRowsWithErrors", [c]) => StepKind::RemoveRowsWithErrors {
                 columns: Some(text_list(c)?),
             },
+            ("Table.FirstN" | "Table.LastN" | "Table.Skip" | "Table.RemoveFirstN" | "Table.RemoveLastN", [pred])
+                if matches!(&pred.unparen().kind, ExprKind::Each(_)) => {
+                let ExprKind::Each(body) = &pred.unparen().kind else { return None; };
+                StepKind::SelectWhile {
+                    condition: cond_of(body)?,
+                    from_end: matches!(f,"Table.LastN" | "Table.RemoveLastN"),
+                    remove: matches!(f,"Table.Skip" | "Table.RemoveFirstN" | "Table.RemoveLastN"),
+                }
+            }
             ("Table.FirstN", [n]) => StepKind::KeepTopRows { count: u64_of(n)? },
             ("Table.Skip", [n]) | ("Table.RemoveFirstN", [n]) => StepKind::RemoveTopRows { count: u64_of(n)? },
             ("Table.LastN", [n]) => StepKind::KeepBottomRows { count: u64_of(n)? },
@@ -1366,9 +1375,13 @@ impl<'a> Converter<'a> {
                     Some(v) => v,
                     None => {
                         let n = u64_of(into)?;
+                        // Numeric split width is attacker-controlled in imported M.
+                        // Reject before constructing an unbounded column-name vector.
+                        if n==0 || n>4096 {return None;}
                         (1..=n).map(|i| format!("{}.{}", column, i)).collect()
                     }
                 };
+                if into.is_empty() || into.len()>4096 {return None;}
                 StepKind::SplitColumn {
                     column,
                     mode,
@@ -1537,7 +1550,13 @@ impl<'a> Converter<'a> {
             ("Table.DemoteHeaders", []) => StepKind::DemoteHeaders,
             ("Table.Transpose", []) => StepKind::Transpose,
             ("Table.ReverseRows", []) => StepKind::ReverseRows,
+            ("Table.Range", [o]) => StepKind::RemoveTopRows { count: u64_of(o)? },
+            ("Table.Range", [o, c]) if c.is_null() => StepKind::RemoveTopRows { count: u64_of(o)? },
             ("Table.Range", [o, c]) => StepKind::KeepRange { offset: u64_of(o)?, count: u64_of(c)? },
+            ("Table.RemoveRows", [o]) => StepKind::RemoveRange { offset: u64_of(o)?, count: 1 },
+            ("Table.RemoveRows", [o, c]) => StepKind::RemoveRange {
+                offset: u64_of(o)?, count: if c.is_null(){1}else{u64_of(c)?},
+            },
             ("Table.AlternateRows", [o, r, k]) => StepKind::RemoveAlternateRows {
                 offset: u64_of(o)?,
                 remove: u64_of(r)?,

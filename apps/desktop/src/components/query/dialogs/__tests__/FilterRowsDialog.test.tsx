@@ -4,6 +4,15 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { FilterRowsDialog } from '../FilterRowsDialog';
 
 describe('FilterRowsDialog', () => {
+  it('reuses the prefilled condition editor for ordered row operations', () => {
+    const onApply = vi.fn();
+    render(<FilterRowsDialog columns={['Regiao']} title="Remover Últimas Linhas Enquanto" subtitle="Até a primeira linha não correspondente" initialCondition={{column:'Regiao', op:'eq', value:'SP'}} onClose={() => {}} onApply={onApply}/>);
+    expect(screen.getByText('Remover Últimas Linhas Enquanto')).toBeTruthy();
+    expect(screen.getByText('Até a primeira linha não correspondente')).toBeTruthy();
+    fireEvent.click(screen.getByText('Aplicar'));
+    expect(onApply).toHaveBeenCalledWith({column:'Regiao', op:'eq', value:'SP'});
+  });
+
   it('produces an exact Cond JSON for a single basic rule', () => {
     const onApply = vi.fn();
     render(<FilterRowsDialog columns={['Regiao', 'Valor']} onClose={() => {}} onApply={onApply} />);

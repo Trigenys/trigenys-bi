@@ -20,7 +20,21 @@ import {
   buildCombineStep,
 } from './opDefs';
 
+export const orderedRowDialogs = {
+  keepFirstWhile: { fromEnd: false, remove: false, title: 'Manter Primeiras Linhas Enquanto' },
+  keepLastWhile: { fromEnd: true, remove: false, title: 'Manter Últimas Linhas Enquanto' },
+  removeFirstWhile: { fromEnd: false, remove: true, title: 'Remover Primeiras Linhas Enquanto' },
+  removeLastWhile: { fromEnd: true, remove: true, title: 'Remover Últimas Linhas Enquanto' },
+} as const;
+
+export type OrderedRowDialogKind = keyof typeof orderedRowDialogs;
+export const orderedRowDialogKind = (fromEnd: boolean, remove: boolean): OrderedRowDialogKind =>
+  remove ? (fromEnd ? 'removeLastWhile' : 'removeFirstWhile') : (fromEnd ? 'keepLastWhile' : 'keepFirstWhile');
+export const isOrderedRowDialog = (kind: RibbonDialogKind | null): kind is OrderedRowDialogKind =>
+  kind !== null && Object.prototype.hasOwnProperty.call(orderedRowDialogs, kind);
+
 export type RibbonDialogKind =
+  | OrderedRowDialogKind
   | 'changeType'
   | 'filterRows'
   | 'groupBy'
@@ -258,6 +272,8 @@ export function homeTab(extra: { onCloseAndApply: () => void; onApply: () => voi
             items: [
               action('keepTop', 'Primeiras Linhas', ctx => ctx.openParamDialog('Manter Primeiras Linhas', [{ key: 'count', label: 'Número de linhas', type: 'integer', defaultValue: 1000 }], p => ctx.addStep({ op: 'keepTopRows', count: p.count, name: 'Linhas Superiores Mantidas' }))),
               action('keepBottom', 'Últimas Linhas', ctx => ctx.openParamDialog('Manter Últimas Linhas', [{ key: 'count', label: 'Número de linhas', type: 'integer', defaultValue: 1000 }], p => ctx.addStep({ op: 'keepBottomRows', count: p.count, name: 'Linhas Inferiores Mantidas' }))),
+              dialogAction('keepFirstWhile', 'Primeiras Linhas Enquanto…', 'keepFirstWhile', ctx => ctx.allColumns.length > 0),
+              dialogAction('keepLastWhile', 'Últimas Linhas Enquanto…', 'keepLastWhile', ctx => ctx.allColumns.length > 0),
               action('keepRange', 'Intervalo de Linhas', ctx => ctx.openParamDialog('Manter Intervalo de Linhas', [{ key: 'offset', label: 'Primeira linha (0-based)', type: 'integer', defaultValue: 0 }, { key: 'count', label: 'Número de linhas', type: 'integer', defaultValue: 100 }], p => ctx.addStep({ op: 'keepRange', offset: p.offset, count: p.count, name: 'Intervalo de Linhas Mantido' }))),
               action('keepDup', 'Duplicatas', ctx => ctx.addStep({ op: 'keepDuplicates', columns: ctx.selectedColumns.length ? ctx.selectedColumns : undefined, name: 'Duplicatas Mantidas' })),
               action('keepErrors', 'Erros', ctx => ctx.addStep({ op: 'keepRowsWithErrors', columns: ctx.selectedColumns.length ? ctx.selectedColumns : undefined, name: 'Linhas com Erros Mantidas' })),
@@ -270,6 +286,9 @@ export function homeTab(extra: { onCloseAndApply: () => void; onApply: () => voi
             items: [
               action('removeTop', 'Primeiras Linhas', ctx => ctx.openParamDialog('Remover Primeiras Linhas', [{ key: 'count', label: 'Número de linhas', type: 'integer', defaultValue: 1 }], p => ctx.addStep({ op: 'removeTopRows', count: p.count, name: 'Linhas Superiores Removidas' }))),
               action('removeBottom', 'Últimas Linhas', ctx => ctx.openParamDialog('Remover Últimas Linhas', [{ key: 'count', label: 'Número de linhas', type: 'integer', defaultValue: 1 }], p => ctx.addStep({ op: 'removeBottomRows', count: p.count, name: 'Linhas Inferiores Removidas' }))),
+              dialogAction('removeFirstWhile', 'Primeiras Linhas Enquanto…', 'removeFirstWhile', ctx => ctx.allColumns.length > 0),
+              dialogAction('removeLastWhile', 'Últimas Linhas Enquanto…', 'removeLastWhile', ctx => ctx.allColumns.length > 0),
+              action('removeRange', 'Intervalo de Linhas', ctx => ctx.openParamDialog('Remover Intervalo de Linhas', [{ key: 'offset', label: 'Primeira linha (0-based)', type: 'integer', defaultValue: 0, min: 0 }, { key: 'count', label: 'Número de linhas', type: 'integer', defaultValue: 1, min: 0 }], p => ctx.addStep({ op: 'removeRange', offset: p.offset, count: p.count, name: 'Intervalo de Linhas Removido' }))),
               action('removeAlternate', 'Linhas Alternadas', ctx => ctx.openParamDialog('Remover Linhas Alternadas', [{ key: 'offset', label: 'A partir da linha', type: 'integer', defaultValue: 0 }, { key: 'remove', label: 'Remover (nº de linhas)', type: 'integer', defaultValue: 1 }, { key: 'keep', label: 'Manter (nº de linhas)', type: 'integer', defaultValue: 1 }], p => ctx.addStep({ op: 'removeAlternateRows', offset: p.offset, remove: p.remove, keep: p.keep, name: 'Linhas Alternadas Removidas' }))),
               action('removeDup', 'Duplicatas', ctx => ctx.addStep({ op: 'removeDuplicates', columns: ctx.selectedColumns.length ? ctx.selectedColumns : undefined, name: 'Duplicadas Removidas' })),
               action('removeBlank', 'Em Branco', ctx => ctx.addStep({ op: 'removeBlankRows', name: 'Linhas em Branco Removidas' })),

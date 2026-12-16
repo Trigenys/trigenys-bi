@@ -60,9 +60,11 @@ function combinatorOf(cond: Cond): 'and' | 'or' {
 export const FilterRowsDialog: React.FC<{
   columns: string[];
   initialCondition?: Cond;
+  title?: string;
+  subtitle?: string;
   onClose: () => void;
   onApply: (condition: Cond) => void;
-}> = ({ columns, initialCondition, onClose, onApply }) => {
+}> = ({ columns, initialCondition, title = 'Filtrar Linhas', subtitle, onClose, onApply }) => {
   const simpleRules = initialCondition ? condToRules(initialCondition) : null;
   // Condição complexa demais pro construtor básico (not/aninhada): abre direto
   // no modo JSON avançado, em vez de mostrar uma cláusula em branco enganosa.
@@ -90,7 +92,7 @@ export const FilterRowsDialog: React.FC<{
   };
 
   return (
-    <DialogShell title="Filtrar Linhas" onClose={onClose} onConfirm={handleApply} confirmLabel="Aplicar">
+    <DialogShell title={title} subtitle={subtitle} onClose={onClose} onConfirm={handleApply} confirmLabel="Aplicar">
       <div className="flex items-center justify-between">
         <span className="font-semibold text-slate-600 dark:text-slate-300">Modo</span>
         <button
