@@ -63,6 +63,19 @@ fn synthetic_converted_pbip_metadata() {
     for (name, pages) in oracle {
         let native = open_pbip_report(&pbips[0],None,Some(name)).unwrap();
         assert_eq!(native.pages.len(),pages.len(), "{name}: page count");
+        // Independent pinned Acme pages.json, not the importer output or directory order.
+        let expected_order: &[&str] = match name {
+            "Acme Outfitters - Online.Report" => &["a60af4d6244c3a6206a5","95c48410a9ac03ae2a38"],
+            "Acme Outfitters - Overview.Report" => &["ef796b39c816a4afa4f1","59126dbf5023ae95f4dc","de11804d145ce7e78111"],
+            "Acme Outfitters - Stores.Report" => &["ef3ce6b6fadf22960137","50c645140e8e10eea677","58db5b3f75d059fec1fb"],
+            _ => panic!("Unexpected report"),
+        };
+        assert_eq!(native.pages.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), expected_order);
+        assert_eq!(native.active_page_id.as_deref(), expected_order.first().copied());
+        for p in &native.pages {
+            assert_eq!(p.is_hidden, matches!(p.id.as_str(), "50c645140e8e10eea677" | "58db5b3f75d059fec1fb"));
+            assert_eq!(p.is_tooltip, p.id == "58db5b3f75d059fec1fb");
+        }
         assert!(native.loaded_tables.is_empty());
         assert_eq!(native.tables.iter().map(|t|t.name.clone()).collect::<BTreeSet<_>>(),expected_tables);
         assert_eq!(native.relationships.len(),8);

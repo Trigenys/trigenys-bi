@@ -311,6 +311,10 @@ pub struct PbiPageMeta {
     pub height: f64,
     pub visuals: Vec<PbiVisualMeta>,
     #[serde(default)]
+    pub is_hidden: bool,
+    #[serde(default)]
+    pub is_tooltip: bool,
+    #[serde(default)]
     pub filters: Vec<PbiFilterMeta>,
 }
 
@@ -332,6 +336,8 @@ pub struct PbiProjectSummary {
     pub tables: Vec<PbiTableMeta>,
     pub relationships: Vec<PbiRelationshipMeta>,
     pub pages: Vec<PbiPageMeta>,
+    #[serde(default)]
+    pub active_page_id: Option<String>,
     pub power_query_scripts: Vec<PbiPowerQueryScript>,
     #[serde(default)]
     pub loaded_tables: Vec<ImportedTablePayload>,
@@ -738,6 +744,8 @@ pub fn parse_legacy_report_json(json_str: &str) -> Result<Vec<PbiPageMeta>, Stri
         pages.push(PbiPageMeta {
             id: page_id,
             name: page_name,
+            is_hidden: false,
+            is_tooltip: false,
             width,
             height,
             visuals,

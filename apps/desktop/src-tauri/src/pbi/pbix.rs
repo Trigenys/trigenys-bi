@@ -81,6 +81,7 @@ pub fn open_pbix_file(path: &Path) -> Result<PbiProjectSummary, String> {
         tables,
         relationships,
         pages,
+        active_page_id: None,
         power_query_scripts,
         loaded_tables: Vec::new(),
         warnings,
